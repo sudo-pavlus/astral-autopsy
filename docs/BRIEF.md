@@ -74,6 +74,15 @@ The verdict asks two separate questions:
    correction, same test-period condition). Constant leverage cannot change Sharpe; only informative conviction can.
 Build after the MVP, together with the Machine.
 
+**Detection limit (power) — reported for every oracle/rule.** "No evidence" is not "no effect". Each verdict states
+the smallest effect the test could have detected, so readers can tell the two apart. Measured 2026-12-01 on the
+development period: BTC daily log-return s.d. 3.63% (mean 0.12%), ETH 4.74%. A rule active on n days can only resolve
+a mean daily difference of roughly 2.8 × s.d. / √n (two-sided 5%, 80% power); e.g. Mercury retrograde, 288 days →
+≈ 0.6%/day, versus ≈ 0.013%/day reported for equities. The report computes this per rule from the actual window days
+(and from the permutation distribution for the Sharpe-based verdict) and prints it on the death certificate:
+"Cause of death: chance. This autopsy cannot see wounds smaller than X% per day." Amplifying signals or leverage does
+not change it; only more market days do.
+
 ## The idea
 
 Three incompatible parts stitched together:
