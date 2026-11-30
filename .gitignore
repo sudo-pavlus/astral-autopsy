@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.hypothesis/
+*.egg-info/
+dist/
+build/
+
+# Local data caches (a small sample lives in data/sample/ and IS committed)
+data/cache/
+*.bsp
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# NOTE: never add .kiro/ here — the hackathon requires it in the repo.
