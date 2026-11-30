@@ -12,6 +12,68 @@ predicts returns. Equity literature reports small, contested lunar-phase and Mer
 explained as investor-belief channels, not causation); crypto evidence is weak. **Paper trading only**: no exchange
 accounts, no API keys, no order endpoints, ever.
 
+## Decisions (2026-12-01) — these override anything below that conflicts
+
+**Three oracles compete.**
+1. **The Astrologer** — rules taken from financial-astrology tradition and published studies, written down and
+   committed *before* any backtest (pre-registration). We do not invent or tune them.
+2. **The Machine** — an interpretable ML model (shallow decision tree / logistic regression) that sees every sky
+   feature and learns its own "horoscope" for next-day direction. Trained walk-forward only. Its learned rules are
+   printed as readable astrology ("IF Mars retrograde AND Moon waning → SHORT").
+3. **Chance** — the null: 1000 permutations / shifted calendars for rules, 1000 label-shuffled retrainings for the
+   Machine. An oracle is only "alive" if it beats Chance.
+
+Build order: Astrologer + Chance first (MVP), Machine second (it must not block the MVP).
+
+**Trading mechanics.**
+- Rule shape: **state window** — a rule describes a sky state and the position held while that state lasts
+  (e.g. new→full moon LONG, full→new SHORT; Mercury retrograde active SHORT). Entry and exit come from the same rule.
+- One rule per test; no voting, no priority stacking. A "combo" rule is still one rule.
+- Positions: **LONG, FLAT and SHORT** (spot mode = long/flat, futures mode = long/short). Short costs are modelled.
+- Timing: signal on day t (UTC) → fill at day t+1 open. Daily candles. Commission 0.1% + 5 bps slippage.
+- Data: BTCUSDT and ETHUSDT daily, 2020-01..2026-10. Develop on 2020–2023, test 2024–2026 once, at the end.
+
+**Experience.** An **interactive, scroll-driven story** in which the three oracles clash, with a **heavy atmosphere**
+(séance theme, zodiac wheel, animation). Five acts:
+1. *The Summoning* — tonight's real sky on a slowly turning zodiac wheel; the narrator opens the autopsy.
+2. *The Astrologer speaks* — pre-registered rules play out on 2020–2023 prices; each sky event lights up the wheel and
+   drops a trade on the chart. Plausible, ordinary.
+3. *The Machine awakens* — the decision tree grows on screen and prints its learned "horoscope"; in-sample equity
+   shoots up. The user should be impressed.
+4. *Chance enters* — 1000 fake astrologers and 1000 label-shuffled machines appear as a pale cloud of equity curves;
+   where do the two oracles sit inside it?
+5. *The Autopsy* — 2024–2026, unseen by every oracle; each gets a death certificate ("cause of death: chance" or
+   "alive, for now"). Then: "Do you have a belief?" — the user picks their own rule and gets its autopsy.
+Verdict texts are **never pre-written**: they are generated from the computed results.
+
+**Architecture: Python lab, browser theatre (single-language logic).** All computation happens in Python, offline:
+sky events, Astrologer backtests, Machine walk-forward training, all null distributions, and every combination the
+user can pick in act 5 (a menu: sky state × position mapping × asset × mode, roughly 180 combos, each with its 1000
+permutations). Results are exported as static JSON. The browser **computes nothing** — JavaScript only renders the
+story, the wheel, the charts and looks up precomputed results. Hosted as a static site on GitHub Pages (free, no
+server, must stay up until 2027-01-29). Streamlit is dropped. The user-rule form is a menu, not free text.
+
+**Short cost:** historical Binance USDⓈ-M perpetual funding rates (data.binance.vision, futures/um/monthly/fundingRate,
+no key), applied daily to open positions (shorts pay or receive as recorded; longs in futures mode too).
+**Leverage:** user-selectable 1x, 2x or 3x in futures mode, with liquidation when equity hits zero (reported, never a
+negative balance). The oracles' verdicts are computed at **1x**; leverage is a viewer option, never tuned.
+**Verdict ("alive") — fixed now, before any result is seen:** metric is the annualised Sharpe ratio of daily returns.
+An oracle is alive only if (a) its development-period (2020–2023) Sharpe beats Chance with a Holm-corrected p < 0.05
+across all oracles/rules tested, and (b) on the untouched 2024–2026 test period its Sharpe is above the median of
+Chance. Anything else is "cause of death: chance".
+
+**Conviction sizing (second question).** Oracles may scale leverage by how strong the sky signal is. The mapping is
+fixed now, before any result:
+- Astrologer: strength 1 = a single event → 1x; strength 2 = an exact aspect (orb < 1°) or two events pointing the
+  same way → 2x; strength 3 = a "cosmic storm" (eclipse, a retrograde and a hard aspect in the same week) → 3x.
+- Machine: predicted probability of its chosen direction 0.50–0.55 → 1x, 0.55–0.60 → 2x, ≥ 0.60 → 3x.
+The verdict asks two separate questions:
+1. **Direction (1x):** does the oracle know which way the market goes? (the verdict above)
+2. **Confidence (conviction-sized):** does the oracle know *when* it is right? Null: keep the directions, shuffle the
+   strength levels across days 1000 times; the real conviction-sized Sharpe must beat that distribution (same Holm
+   correction, same test-period condition). Constant leverage cannot change Sharpe; only informative conviction can.
+Build after the MVP, together with the Machine.
+
 ## The idea
 
 Three incompatible parts stitched together:

@@ -4,15 +4,18 @@
 
 Astral Autopsy is an entertainment and educational project. It is **not financial advice**. There is no scientific evidence that astrology predicts returns. The literature reports small, contested lunar-phase and Mercury-retrograde effects in equities, usually explained by investor beliefs and not by causation, and crypto evidence is weak. The project is **paper trading only**: no exchange accounts, no API keys, no order endpoints.
 
-The sky-events feature is the astronomy part of the app. It turns the NASA JPL ephemeris (Skyfield with `de421.bsp`) into a time-ordered list of discrete, named sky events that the `rules` module can match against. It answers one question: "What happened in the sky between `t0` and `t1`?"
+The sky-events feature is the astronomy part of the app. It turns the NASA JPL ephemeris (Skyfield with `de421.bsp`) into a time-ordered list of discrete, named sky events. The `rules` module derives its state windows from these events (for example "between a new moon and the next full moon"), and the `machine` module derives its sky features from them. It answers one question: "What happened in the sky between `t0` and `t1`?"
+
+All of this runs offline in the Python lab. Its results reach the static site only through the exported JSON; the browser never computes sky positions.
 
 The feature provides:
 
 - the `SkyEvent` data model, with a stable unique id that downstream modules store as `reason_event_id`;
 - `detect(ephemeris, t0, t1) -> list[SkyEvent]`, which is pure and deterministic;
 - six event kinds: `moon_phase`, `moon_sign_ingress`, `mercury_retrograde`, `aspect`, `lunar_eclipse`, `sun_ingress`;
-- ephemeris loading with a local cache for `de421.bsp`;
-- input validation.
+- ephemeris loading with a local cache for `de421.bsp`, in the separate sky_ephemeris module so that `sky.py` stays pure;
+- input validation;
+- a test budget that keeps the sky test suite fast.
 
 All positions are geocentric, tropical ecliptic (of date), and all timestamps are UTC.
 
@@ -26,6 +29,7 @@ Out of scope:
 ## Glossary
 
 - **sky_events module**: The `astral_autopsy.sky` module (`src/astral_autopsy/sky.py`) and the types it exports. The module name in the structure steering is `sky`. Requirements refer to it as "the sky_events module".
+- **sky_ephemeris module**: The `astral_autopsy.sky_ephemeris` module (`src/astral_autopsy/sky_ephemeris.py`). It loads and caches `de421.bsp` and is the only part of this feature that performs file or network I/O. The sky_events module does not import it; callers pass the loaded Ephemeris in.
 - **Ephemeris**: A loaded Skyfield kernel (`de421.bsp`) that gives body positions for a bounded time span.
 - **Ephemeris coverage**: The closed time span `[coverage_start_utc, coverage_end_utc]` for which the loaded Ephemeris can compute positions.
 - **SkyEvent**: An immutable record of one detected event: `event_id`, `ts_utc`, `kind`, `subtype`, `bodies`, `exact_angle`, `orb`, and `details`.
@@ -158,7 +162,7 @@ Out of scope:
 
 1. THE sky_events module SHALL support the Aspect angles 0° (`conjunction`), 60° (`sextile`), 90° (`square`), 120° (`trine`), and 180° (`opposition`), and no others.
 2. THE sky_events module SHALL accept a Pair list of unordered body-name pairs and an Orb allowance in degrees, with default Orb allowance `DEFAULT_ORB_DEG = 3.0`.
-3. THE sky_events module SHALL define `DEFAULT_PAIRS` as a documented constant over the bodies `sun`, `mercury`, `venus`, `mars`, `jupiter`, and `saturn`.
+3. THE sky_events module SHALL define `DEFAULT_PAIRS` as a documented constant equal to exactly `(("jupiter", "venus"), ("mars", "saturn"), ("jupiter", "saturn"))`, in that order. This list is fixed before any backtest and SHALL NOT be changed on the basis of results.
 4. THE sky_events module SHALL support the bodies `sun`, `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`, and `pluto`. For planets with satellites in `de421.bsp`, it SHALL use the planetary system barycenter.
 5. WHEN the Separation of a pair equals an Aspect angle at a moment inside the Time range, THE sky_events module SHALL emit one `aspect` event at that moment, with `exact_angle` equal to the Aspect angle and `orb` equal to 0.0.
 6. THE sky_events module SHALL record the Orb allowance used and the moments at which the pair entered and left the Orb allowance window around that exact moment, as `orb_allowance`, `enter_utc`, and `leave_utc` in `details`.
@@ -229,31 +233,48 @@ Every criterion below quantifies over all valid inputs: any Time range `[t0, t1)
 
 #### Acceptance Criteria
 
-1. THE sky_events module SHALL expose `load_ephemeris(cache_dir: Path | None = None)` that returns a loaded Ephemeris object for `de421.bsp`. This function is the only function of the module that performs file or network I/O.
-2. WHEN `de421.bsp` exists in the Ephemeris cache and passes the integrity check, THE sky_events module SHALL load it and SHALL NOT use the network.
-3. WHEN `de421.bsp` does not exist in the Ephemeris cache, THE sky_events module SHALL download it once from `https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de421.bsp` and store it in the Ephemeris cache.
-4. THE sky_events module SHALL download to a temporary file in the Ephemeris cache and move it into place only after the integrity check passes, so that an interrupted download never leaves a partial `de421.bsp`.
-5. THE sky_events module SHALL verify integrity by checking that the file loads as a valid SPK kernel and that its size is within 5% of the expected 16.8 MB.
-6. IF the download fails or the integrity check fails, THEN THE sky_events module SHALL delete the temporary file and raise an error whose message names the URL and the cache path, and SHALL NOT silently fall back to another source.
-7. THE sky_events module SHALL use `cache_dir` when given, else the directory in the environment variable `ASTRAL_AUTOPSY_CACHE` when set, else a user-level cache directory (`~/.cache/astral_autopsy`).
-8. THE sky_events module SHALL NOT write `de421.bsp` inside the `src/`, `data/sample/`, or `.kiro/` directories by default, and SHALL NOT stage it for version control. The repository `.gitignore` SHALL exclude `*.bsp` and SHALL NOT exclude `.kiro/`.
-9. THE sky_events module SHALL use only the single JPL URL above, send no credentials, and use no API keys or tokens.
-10. THE sky_events module SHALL log at INFO level when a download starts and when it finishes, and SHALL NOT print to stdout.
-11. THE sky_events module SHALL expose the Ephemeris coverage of a loaded Ephemeris as `coverage(ephemeris) -> tuple[datetime, datetime]` in UTC.
+1. THE sky_ephemeris module SHALL expose `load_ephemeris(cache_dir: Path | None = None)` that returns a loaded Ephemeris object for `de421.bsp`. The sky_ephemeris module is the only module of this feature that performs file or network I/O, and the sky_events module SHALL NOT import it.
+2. WHEN `de421.bsp` exists in the Ephemeris cache and passes the integrity check, THE sky_ephemeris module SHALL load it and SHALL NOT use the network.
+3. WHEN `de421.bsp` does not exist in the Ephemeris cache, THE sky_ephemeris module SHALL download it once from `https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de421.bsp` and store it in the Ephemeris cache.
+4. THE sky_ephemeris module SHALL download to a temporary file in the Ephemeris cache and move it into place only after the integrity check passes, so that an interrupted download never leaves a partial `de421.bsp`.
+5. THE sky_ephemeris module SHALL verify integrity by checking that the file loads as a valid SPK kernel and that its size is within 5% of the expected 16.8 MB.
+6. IF the download fails or the integrity check fails, THEN THE sky_ephemeris module SHALL delete the temporary file and raise an error whose message names the URL and the cache path, and SHALL NOT silently fall back to another source.
+7. THE sky_ephemeris module SHALL use `cache_dir` when given, else the directory in the environment variable `ASTRAL_AUTOPSY_CACHE` when set, else a user-level cache directory (`~/.cache/astral_autopsy`).
+8. THE sky_ephemeris module SHALL NOT write `de421.bsp` inside the `src/`, `data/sample/`, `web/`, or `.kiro/` directories by default, and SHALL NOT stage it for version control. The repository `.gitignore` SHALL exclude `*.bsp` and SHALL NOT exclude `.kiro/`.
+9. THE sky_ephemeris module SHALL use only the single JPL URL above, send no credentials, and use no API keys or tokens.
+10. THE sky_ephemeris module SHALL log at INFO level when a download starts and when it finishes, and SHALL NOT print to stdout.
+11. THE sky_events module SHALL expose the Ephemeris coverage of a loaded Ephemeris as `coverage(ephemeris) -> tuple[datetime, datetime]` in UTC, computed from the loaded object without file or network I/O.
 12. WHILE the test suite runs, THE test suite SHALL use a pre-provisioned or injected Ephemeris and SHALL NOT trigger a download. IF `de421.bsp` is not available locally, THEN ephemeris-dependent tests SHALL be skipped with an explicit reason, and pure-math tests (for example Requirement 11.6 and 11.7) SHALL still run.
 
 ### Requirement 13: Performance and scope guardrails
 
-**User Story:** As a user running the app, I want a multi-year range to return quickly, so that the Streamlit page stays responsive.
+**User Story:** As a maintainer running the offline build, I want the full project range to be detected quickly, so that rebuilding the exported JSON stays practical.
 
 #### Acceptance Criteria
 
-1. WHEN `detect` is called for a 6-year Time range with the default Pair list on a typical developer laptop, THE sky_events module SHALL return in under 30 seconds.
-2. THE sky_events module SHALL NOT import `pandas`, `streamlit`, or `plotly`.
-3. THE sky_events module SHALL NOT import from `rules`, `market`, `engine`, `report`, or `seance`.
+1. WHEN `detect` is called for the full lab range (2020-01-01 to 2027-02-01 UTC, which covers the market data and the act-1 sky snapshots until the site's end date) with the default Pair list on a typical developer laptop, THE sky_events module SHALL return in under 30 seconds.
+2. THE sky_events module SHALL NOT import `pandas` or `plotly`.
+3. THE sky_events module SHALL NOT import from `sky_ephemeris`, `rules`, `market`, `machine`, `engine`, `report`, `seance`, `export`, or `cli`.
 4. THE sky_events module SHALL contain no exchange, trading, or API-key code.
+
+### Requirement 14: Test budget
+
+**User Story:** As a maintainer, I want the sky tests to stay fast, so that the pytest hook on every `.py` save remains usable.
+
+#### Acceptance Criteria
+
+1. THE test suite SHALL run every Hypothesis property test that needs the Ephemeris with at most 20 examples (`@settings(max_examples=20)` or lower).
+2. THE test suite SHALL generate Time ranges of at most 90 days for every Hypothesis property test that needs the Ephemeris.
+3. THE test suite SHALL run pure-math property tests that need no Ephemeris (for example Requirement 11.6 and 11.7) with Hypothesis default settings.
+4. WHEN the full sky test suite (`tests/test_sky.py` and `tests/test_sky_ephemeris.py`) runs on a typical developer laptop with `de421.bsp` already cached, THE test suite SHALL finish in under 2 minutes.
+5. WHERE a criterion needs a Time range longer than 90 days (Requirement 11.15 needs at least 366 days, Requirement 13.1 needs the full lab range), THE test suite SHALL check it with a fixed-range example test instead of a Hypothesis property test, and that test SHALL count toward the 2-minute limit.
+6. THE test suite SHALL NOT trigger a network download (see Requirement 12.12).
+
+## Resolved decisions
+
+- **Ephemeris loading location.** `load_ephemeris` and the download and cache logic live in `src/astral_autopsy/sky_ephemeris.py` (Requirement 12). `sky.py` stays pure and receives a loaded Ephemeris as an argument. `coverage` stays in `sky.py` because it reads only the loaded object and `detect` needs it for validation.
+- **Default pairs.** `DEFAULT_PAIRS = (("jupiter", "venus"), ("mars", "saturn"), ("jupiter", "saturn"))` (Requirement 8.3), fixed before any backtest.
 
 ## Open Questions for design.md
 
-- The structure steering keeps core modules free of I/O except `market` and `cli`, yet Requirement 12 puts ephemeris loading in the sky_events module. The design should either keep `load_ephemeris` in a small separate submodule (for example `sky_ephemeris.py`) or accept this as a documented exception.
-- Requirement 8.3 names the bodies of `DEFAULT_PAIRS`, but the actual pairs are a design choice. They must be fixed in the design before any backtest, because rules and their parameters are never tuned on results.
+- State windows that are already open at `t0`. Requirement 7.4 forbids synthesized stations at range boundaries, and an aspect whose exact moment lies before `t0` is not emitted even if its orb window reaches into the range. The `rules` design must decide how to get the state at `t0`: call `detect` with a warm-up margin before `t0`, or use `is_retrograde` and `moon_phase_angle` for the starting state.
