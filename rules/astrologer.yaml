@@ -1,0 +1,73 @@
+# Astrologer oracle — PRE-REGISTERED RULES
+#
+# Frozen on 2026-12-01, before any backtest was run and before any price data was examined against sky events.
+# The commit that adds this file is the pre-registration record. These rules must never be edited, added to or
+# tuned after seeing results. A changed rule is a new oracle and must be reported as such.
+#
+# Sources and direction notes: docs/astrologer-sources.md
+# Not financial advice. Paper trading only.
+
+version: 1
+preregistered_on: "2026-12-01"
+oracle: astrologer
+assets: [BTCUSDT, ETHUSDT]
+orb_deg: 3.0
+
+# How a window becomes a daily position:
+# - Every UTC day t is evaluated at its close (00:00 UTC of day t+1).
+# - If a rule's window is active at that instant, the rule's position applies; otherwise the position is FLAT.
+# - The trade fills at the open of day t+1 (no look-ahead).
+# - In spot mode SHORT is replaced by FLAT. Verdicts are computed at 1x leverage.
+evaluation:
+  decision_time: day_close_utc
+  fill: next_day_open
+  outside_windows: FLAT
+
+rules:
+  - id: lunar-new-long-full-short
+    claim: Returns are higher in the half of the lunar cycle around the new moon and lower around the full moon.
+    windows:
+      - from: {kind: moon_phase, subtype: last_quarter}
+        to: {kind: moon_phase, subtype: first_quarter}
+        position: LONG
+      - from: {kind: moon_phase, subtype: first_quarter}
+        to: {kind: moon_phase, subtype: last_quarter}
+        position: SHORT
+
+  - id: mercury-retrograde-short
+    claim: Returns are lower while Mercury is retrograde.
+    windows:
+      - from: {kind: mercury_retrograde, subtype: start}
+        to: {kind: mercury_retrograde, subtype: end}
+        position: SHORT
+
+  - id: lunar-eclipse-bearish-window
+    claim: Markets fall in the days around a lunar eclipse (penumbral, partial or total).
+    windows:
+      - around: {kind: lunar_eclipse}
+        days_before: 3
+        days_after: 3
+        position: SHORT
+
+  - id: venus-jupiter-benefic-long
+    claim: A harmonious Venus-Jupiter aspect (the two benefics) is bullish.
+    windows:
+      - while_aspect:
+          bodies: [jupiter, venus]
+          angles: [0, 60, 120]
+          orb_deg: 3.0
+        position: LONG
+
+  - id: mars-saturn-hard-aspect-short
+    claim: A hard Mars-Saturn aspect brings sharp sell-offs. (Older sources disagree; see docs/astrologer-sources.md.)
+    windows:
+      - while_aspect:
+          bodies: [mars, saturn]
+          angles: [0, 90, 180]
+          orb_deg: 3.0
+        position: SHORT
+
+# Considered and excluded before any backtest:
+# - jupiter-saturn-hard-aspect-short: no occurrence in the 2020-2023 development period (0 windows), so it cannot be
+#   developed or checked before the test period.
+# - Sun in Libra/Scorpio season, waxing/waning (direction unresolved), Moon-sign rules (no source with a direction).
