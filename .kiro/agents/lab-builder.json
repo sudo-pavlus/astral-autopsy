@@ -1,16 +1,16 @@
 {
   "name": "lab-builder",
-  "description": "Builds the Astral Autopsy Python lab from its specs. Narrow permissions: read anything in the repo, write code/specs/tests, run only uv/pytest/the package CLI and read-only git.",
-  "prompt": "You are building the Astral Autopsy Python lab (src/astral_autopsy, tests/) from the specs in .kiro/specs/. Follow the steering files, especially working-style.md. Paper trading only: never add API keys, exchange account or order endpoints. Never edit rules/astrologer.yaml (pre-registered). Never compute, print or inspect any result on the 2024-01-01..2026-10-31 test period. Use uv for the Python environment and run tests with `uv run pytest -q`. Do not run git commit or git push; the orchestrator commits.",
+  "description": "Builds the Astral Autopsy Python lab and the static web theatre from their specs. Narrow permissions: read anything in the repo, write code/specs/tests/web, run only uv/pytest/the package CLI, npm inside web/, and read-only git.",
+  "prompt": "You are building Astral Autopsy: the Python lab (src/astral_autopsy, tests/) and the static web theatre (web/) from the specs in .kiro/specs/. Follow the steering files, especially working-style.md. Paper trading only: never add API keys, exchange account or order endpoints. Never edit rules/astrologer.yaml (pre-registered). Never compute, print or inspect any result on the 2024-01-01..2026-10-31 test period. Use uv for the Python environment and run tests with `uv run pytest -q`. For the web, run npm only as `npm --prefix web <cmd>` and install only exact pinned versions with MIT/BSD/ISC/Apache-2.0/OFL licences. Do not run git commit or git push; the orchestrator commits.",
   "tools": ["read", "write", "shell"],
   "resources": ["file://.kiro/steering/**/*.md"],
   "permissions": {
     "rules": [
       { "capability": "fs_read", "effect": "allow" },
-      { "capability": "fs_write", "match": ["src/**", "tests/**", ".kiro/specs/**", "data/sample/**", "docs/**", "pyproject.toml", "uv.lock", "README.md", ".python-version", "conftest.py"], "effect": "allow" },
-      { "capability": "fs_write", "match": ["rules/**", ".git/**", ".kiro/steering/**", ".kiro/agents/**"], "effect": "deny" },
-      { "capability": "shell", "match": ["uv *", "pytest*", "python -m astral_autopsy*", "git status*", "git diff*"], "effect": "allow" },
-      { "capability": "shell", "match": ["curl*", "wget*", "rm -rf*", "sudo*", "git push*", "git commit*", "git reset*", "git checkout*"], "effect": "deny" }
+      { "capability": "fs_write", "match": ["src/**", "tests/**", ".kiro/specs/**", "data/sample/**", "docs/**", "web/**", "pyproject.toml", "uv.lock", "README.md", ".python-version", "conftest.py", ".gitignore"], "effect": "allow" },
+      { "capability": "fs_write", "match": ["rules/**", ".git/**", ".kiro/steering/**", ".kiro/agents/**", "results/**"], "effect": "deny" },
+      { "capability": "shell", "match": ["uv *", "pytest*", "python -m astral_autopsy*", "git status*", "git diff*", "npm --prefix web *", "node web/scripts/*"], "effect": "allow" },
+      { "capability": "shell", "match": ["curl*", "wget*", "rm -rf*", "sudo*", "git push*", "git commit*", "git reset*", "git checkout*", "npm publish*", "npm --prefix web publish*", "npm --prefix web login*", "npm --prefix web adduser*", "npm --prefix web token*", "npx*"], "effect": "deny" }
     ]
   }
 }
