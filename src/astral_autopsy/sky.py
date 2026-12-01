@@ -389,6 +389,34 @@ def ecliptic_longitude(ephemeris: SpiceKernel, body: str, t: datetime) -> float:
     return float(_lons_at_x(ephemeris, (body,), _x_from_datetime(t))[body][0])
 
 
+def ecliptic_longitudes(ephemeris: SpiceKernel, body: str, times: Sequence[datetime]) -> np.ndarray:
+    """Vectorised :func:`ecliptic_longitude`: geocentric apparent, ecliptic of date, degrees in [0, 360).
+
+    Added for the ``rules`` spec. Every element is validated like ``t`` of ``ecliptic_longitude``
+    (aware, zero offset, inside coverage); coverage is computed once. Returns a read-only array.
+    """
+    body = _check_body(body)
+    if isinstance(times, (str, bytes)) or not isinstance(times, Sequence):
+        raise TypeError(f"times must be a sequence of datetimes, got {type(times).__name__}")
+    cov0, cov1 = coverage(ephemeris) if len(times) else (None, None)
+    xs = []
+    for i, t in enumerate(times):
+        name = f"times[{i}]"
+        t = _check_utc(t, name)
+        if not cov0 <= t <= cov1:
+            raise ValueError(
+                f"{name}={t.isoformat()} is outside the ephemeris coverage "
+                f"[{cov0.isoformat()}, {cov1.isoformat()}]"
+            )
+        xs.append(_x_from_datetime(t))
+    if xs:
+        out = np.array(_lons_at_x(ephemeris, (body,), np.asarray(xs, dtype=float))[body], dtype=float)
+    else:
+        out = np.empty(0, dtype=float)
+    out.flags.writeable = False
+    return out
+
+
 def moon_phase_angle(ephemeris: SpiceKernel, t: datetime) -> float:
     """Elongation: Moon longitude minus Sun longitude, mod 360, degrees in [0, 360)."""
     t = _check_instant(ephemeris, t)

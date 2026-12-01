@@ -1657,3 +1657,49 @@ def test_test_budget_settings() -> None:
     for node in ast.walk(tree):
         if isinstance(node, ast.keyword) and node.arg == "max_examples":
             assert isinstance(node.value, ast.Constant) and node.value.value <= 20
+
+
+# =============================================================================================
+# rules spec task 7: additive vectorised ecliptic_longitudes
+# =============================================================================================
+
+
+def test_ecliptic_longitudes_matches_scalar(ephemeris) -> None:
+    # A year of midnights for two bodies. Agreement within 1e-9 deg is required; bit equality is
+    # not promised (measured when added: not bit-equal, max difference about 1e-12 deg).
+    times = [_dt(2021, 1, 1) + timedelta(days=i) for i in range(365)]
+    for body in ("venus", "moon"):
+        vec = sky.ecliptic_longitudes(ephemeris, body, times)
+        assert vec.shape == (365,) and vec.dtype == np.float64
+        assert np.all((vec >= 0.0) & (vec < 360.0))
+        scalar = np.array([sky.ecliptic_longitude(ephemeris, body, t) for t in times])
+        diff = np.abs(sky._wrap180(vec - scalar))
+        assert diff.max() < 1e-9, (body, diff.max())
+
+
+def test_ecliptic_longitudes_empty(ephemeris) -> None:
+    out = sky.ecliptic_longitudes(ephemeris, "mars", [])
+    assert out.shape == (0,) and out.dtype == np.float64 and not out.flags.writeable
+
+
+def test_ecliptic_longitudes_rejects_bad_input(ephemeris) -> None:
+    ok = _dt(2020, 1, 1)
+    with pytest.raises(ValueError, match="naive"):
+        sky.ecliptic_longitudes(ephemeris, "sun", [ok, datetime(2020, 1, 2)])
+    with pytest.raises(ValueError, match=r"times\[1\].*outside the ephemeris coverage"):
+        sky.ecliptic_longitudes(ephemeris, "sun", [ok, _dt(2060, 1, 1)])
+    with pytest.raises(ValueError, match="offset"):
+        sky.ecliptic_longitudes(ephemeris, "sun", [datetime(2020, 1, 1, tzinfo=timezone(timedelta(hours=1)))])
+    with pytest.raises(ValueError, match="unknown body"):
+        sky.ecliptic_longitudes(ephemeris, "Mars", [ok])
+    with pytest.raises(ValueError, match="unknown body"):
+        sky.ecliptic_longitudes(ephemeris, "vulcan", [ok])
+    with pytest.raises(TypeError):
+        sky.ecliptic_longitudes(ephemeris, "sun", ok)  # type: ignore[arg-type]
+
+
+def test_ecliptic_longitudes_read_only(ephemeris) -> None:
+    out = sky.ecliptic_longitudes(ephemeris, "jupiter", [_dt(2020, 1, 1), _dt(2020, 1, 2)])
+    assert not out.flags.writeable
+    with pytest.raises(ValueError):
+        out[0] = 1.0

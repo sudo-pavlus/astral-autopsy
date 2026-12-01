@@ -374,6 +374,13 @@ def parse_event_id(event_id: str) -> tuple[str, str, tuple[str, ...], datetime]
 The single-instant functions validate `t` the same way as `detect` (aware, zero offset, inside coverage) and raise
 `ValueError` otherwise.
 
+`ecliptic_longitudes(ephemeris, body, times: Sequence[datetime]) -> numpy.ndarray` was added later for the `rules`
+spec (rules design, "Addition to the sky-events API"). It is additive and changes no existing function: the
+vectorised form of `ecliptic_longitude` through the same `_lons_at_x`, each element validated like `t` (coverage
+computed once per call), returned as a read-only float array. Measured on adding it: agreement with the scalar
+function within about 1e-12 deg, not bit-equal; `rules` computes it in fixed one-year blocks so the value at an
+instant never depends on the requested span.
+
 ## Algorithms per event kind
 
 All searches use the padded anchored grid and `_refine` from the pipeline above. `wrap180(x)` maps to `(-180, 180]`.
