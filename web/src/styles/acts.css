@@ -443,8 +443,11 @@
 }
 
 .wheel__rotor {
+  /* With transform-box: view-box the reference box starts at user-space (0, 0), not at the
+     viewBox's min corner (-500, -500); 50% 50% would be (500, 500) and the rotor would orbit
+     the lower-right corner, leaving the static brass plate off-centre. (0, 0) is the wheel centre. */
   transform-box: view-box;
-  transform-origin: 50% 50%;
+  transform-origin: 0 0;
   animation: wheel-turn var(--wheel-turn) linear infinite;
 }
 

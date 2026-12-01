@@ -90,8 +90,8 @@
   /* Candle light. Sits only under text set in --c-text or brighter (design "Contrast"). */
   --c-light: rgb(224 194 120 / 0.08);
   --c-light-edge: rgb(224 194 120 / 0);
-  /* Chance cloud curve: still a pale texture, but readable at a glance (screenshot review finding 7) */
-  --c-chance-curve: rgb(140 119 100 / 0.24);
+  /* Chance cloud curve: a pale texture under the rule's gold curve (second screenshot review) */
+  --c-chance-curve: rgb(140 119 100 / 0.14);
   --c-grid: rgb(140 119 100 / 0.15);
   --c-hatch-muted: rgb(140 119 100 / 0.45);
   --c-reference: rgb(232 216 187 / 0.5);
@@ -227,6 +227,7 @@
   --marker-hit-w: 1rem;
   --marker-hit-h: 1.75rem;
   --chart-axis-w: 3.75rem;          /* left gutter for tick and lane labels */
+  --chart-eq-min: 0rem;             /* minimum equity pane height (set on phones) */
   --chart-rail-h: 0.875rem;
   --line-chance: 1.25px;
   --marker-shadow: drop-shadow(0 0 0.125rem rgb(9 8 7 / 0.95));
@@ -256,10 +257,11 @@
 /* Phones and tablets: the chart Stage is at most 60vh tall, so its furniture is tighter. */
 @media (max-width: 959px) {
   :root {
-    --chart-lane-h: 0.875rem;
+    --chart-lane-h: 0.625rem;
     --chart-gap: 0.75rem;
     --chart-axis-h: 1.75rem;
     --chart-axis-w: 3.75rem;
+    --chart-eq-min: 7rem;           /* about 112 px: room for three ticks and two direct labels */
     --caveat-max-h: 3.1em;
     --step-gap: 35vh;
   }

@@ -421,14 +421,14 @@ Roles:
 | Secondary text, axis labels, captions | `--c-muted` (on `--c-bg` or `--c-bg-darker` only) |
 | Astrologer | `--c-gold-bright` line, `--c-gold` labels and hairlines |
 | Machine | `--c-verdigris`; in-sample dashed, walk-forward solid |
-| Chance | `--c-muted` at alpha 0.10 per cloud curve (`--c-chance-curve`); histogram bars `--c-muted` at alpha 1 |
+| Chance | `--c-muted` at alpha 0.14 per cloud curve (`--c-chance-curve`); histogram bars `--c-muted` at alpha 1 |
 | Verdict cause, liquidation markers | `--c-blood` |
 | Buy-and-hold reference | `--c-text` at alpha 0.5, dotted (`--c-reference`), labelled "reference only" |
 | LONG / SHORT windows (bands) | `--c-sage` / `--c-bruise` at alpha 0.12 fills, with full-alpha edge ticks and text labels |
 | Sealed state | `--c-gold` wax-seal glyph on `--c-raised` |
 | Focus ring | `--c-gold-bright`, 2 px, 2 px offset |
 
-Derived alpha Tokens are defined in `tokens.css` only (`--c-chance-curve: rgb(140 119 100 / 0.10)` etc., Req 15.1).
+Derived alpha Tokens are defined in `tokens.css` only (`--c-chance-curve: rgb(140 119 100 / 0.14)` etc., Req 15.1).
 
 ### Contrast
 
@@ -453,7 +453,7 @@ Consequences:
 - Muted is 0.06 above the 4.5:1 limit on bg. It must never sit on a texture, a gradient light or `--c-raised`. Axis labels and captions in muted are placed on plain `--c-bg`.
 - The verdict cause (blood red) on a certificate (`--c-raised`) is set at ≥ 24 px display size, which needs 3:1; 4.23 passes. Smaller blood-red text on certificates is not allowed; use `--c-text` with a blood-red rule or mark instead.
 - Dark text on light fills (buttons in gold bright with `--c-bg-darker` text) has the same ratio as the reverse pair: 11.58.
-- Chart lines need 3:1 against their background (Req 19.2): every oracle colour passes on all three backgrounds. Individual Chance cloud curves at alpha 0.10 are deliberately below 3:1; they are a texture whose information (the distribution) is also given by the histogram, the rank text and the table view, so no information depends on seeing one curve.
+- Chart lines need 3:1 against their background (Req 19.2): every oracle colour passes on all three backgrounds. Individual Chance cloud curves at alpha 0.14 are deliberately below 3:1; they are a texture whose information (the distribution) is also given by the histogram, the rank text and the table view, so no information depends on seeing one curve.
 - Textures and the candle light may raise the background luminance under text by at most the amount that keeps `--c-text` above 7:1 (a composite background no lighter than `#3a332c`, contrast about 7.6:1 against text; to be computed by the check script). No texture or light sits under muted, blood red or bruise text (Req 15.5).
 
 ### Typography scale

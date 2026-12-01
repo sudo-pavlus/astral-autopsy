@@ -115,7 +115,10 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
     const laneTop = (i: number): number => pad * 0.25 + i * (laneH + 4);
     const priceTop = laneTop(2) + gap * 0.5;
     const avail = H - axisH - priceTop - railH - gap * 1.5;
-    const priceH = Math.round(avail * 0.56);
+    // The equity pane is the run's result: on phones it keeps at least --chart-eq-min, and the
+    // price pane gives up the rest (screenshot review: a 60 px equity pane had one tick).
+    const eqMin = tokenPx("--chart-eq-min");
+    const priceH = Math.round(Math.max(labelH * 2.5, Math.min(avail * 0.56, avail + gap * 0.5 - eqMin)));
     const priceBottom = priceTop + priceH;
     const railY = priceBottom + gap * 0.5 + railH / 2;
     const eqTop = priceBottom + gap * 0.5 + railH + gap * 0.5;
@@ -270,7 +273,7 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
       labelsG.append(node);
       return { node, values: lb.values, lastPos: lastPositiveIndex(lb.values, T), y: (v: number) => yE(v), width: 0 };
     });
-    plot = { x0, x1, top: eqTop + labelH * 1.6, bottom: eqBottom - labelH * 0.6, labelH };
+    plot = { x0, x1, top: eqTop + labelH * 1.85, bottom: eqBottom - labelH * 0.6, labelH };
 
     // year axis under the equity pane
     frameG.append(svg("line", { class: "run-chart__baseline", x1: x0, x2: x1, y1: eqBottom, y2: eqBottom }));
@@ -333,6 +336,10 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
       const mid = (a.py + b.py) / 2;
       a.py = mid - labelH / 2;
       b.py = mid + labelH / 2;
+      // keep the pair inside the plot, clear of the pane title above
+      const shift = a.py < top ? top - a.py : b.py > bottom ? bottom - b.py : 0;
+      a.py += shift;
+      b.py += shift;
     }
     const space = tokenPx("--s-2");
     for (const { d, px, py } of placed) {

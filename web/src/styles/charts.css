@@ -606,14 +606,10 @@
   stroke-linejoin: round;
 }
 
+/* The rule's curve is the subject of act 4: it is shown on every Step, never held back. */
 .cloud__oracle-layer,
 .cloud__bah-layer {
   transition: opacity var(--d-long) var(--ease-out);
-}
-
-.stage[data-step="0"] .cloud__oracle-layer,
-.stage:not([data-step]) .cloud__oracle-layer {
-  opacity: 0;
 }
 
 .cloud[data-state="loading"]::after {
