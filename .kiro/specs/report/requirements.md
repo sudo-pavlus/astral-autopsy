@@ -354,7 +354,7 @@ Each choice is fixed here before any result. None was chosen by looking at a Sha
 
 ## Open questions for the owner
 
-1. **The Family (blocking for the final verdict, not for the code).** `DEFAULT_FAMILY` is marked `DEFAULT_FAMILY_PENDING_OWNER = True`. Options:
+1. **The Family — RESOLVED 2026-12-01: the owner confirmed option (a), m = 12, before any development-period result was computed; `DEFAULT_FAMILY_PENDING_OWNER = False`.** Options that were offered:
    - (a) proposed: 5 Astrologer rules × 2 assets × futures 1x + 2 reserved Machine Tests = 12; spot reported as `descriptive`;
    - (b) 5 × 2 × {spot, futures} = 20 + 2 Machine = 22, of which 6 spot Tests are all-FLAT and untestable;
    - (c) (b) without the 6 untestable spot Tests = 14 + 2 = 16.

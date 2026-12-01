@@ -53,7 +53,7 @@ DEFAULT_FAMILY: tuple[str, ...] = (
     "machine|machine|BTCUSDT|futures|1|dev|direction",
     "machine|machine|ETHUSDT|futures|1|dev|direction",
 )
-DEFAULT_FAMILY_PENDING_OWNER = True  # requirements.md, "Open questions for the owner" 1
+DEFAULT_FAMILY_PENDING_OWNER = False  # confirmed by the owner on 2026-12-01 (option a, m = 12), before any dev result
 
 QUESTIONS = ("direction", "conviction")
 PERIODS = ("dev", "test")

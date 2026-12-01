@@ -59,7 +59,8 @@ def test_constants_pinned() -> None:
     assert R.POWER_Z == 2.8
     assert R.NULL_QUANTILES == (0.05, 0.25, 0.5, 0.75, 0.95)
     assert R.CLOUD_SAMPLE_SIZE == 100
-    assert R.DEFAULT_FAMILY_PENDING_OWNER is True
+    assert R.DEFAULT_FAMILY_PENDING_OWNER is False  # owner confirmed option (a) on 2026-12-01
+    assert len(R.DEFAULT_FAMILY) == 12
 
 
 def test_default_family_shape() -> None:
@@ -796,7 +797,7 @@ def test_apply_family_placeholders() -> None:
     codes = rs.random_run_codes(np.random.default_rng(1), 200, 5, 20)
     vs = [_eval(codes, o, f, rule_id=r, asset=a) for r in R.ASTROLOGER_RULE_IDS for a in ("BTCUSDT", "ETHUSDT")]
     out, summ = R.apply_family(vs)
-    assert summ.family_complete is False and summ.m == 12 and summ.pending_owner is True
+    assert summ.family_complete is False and summ.m == 12 and summ.pending_owner is R.DEFAULT_FAMILY_PENDING_OWNER
     assert summ.pending == R.DEFAULT_FAMILY[10:]
     for key in summ.pending:
         assert summ.holm[key].p_raw == 1.0 and summ.holm[key].p_holm == 1.0
@@ -961,7 +962,7 @@ def test_build_dev_report_synthetic() -> None:
     assert meta["versions"]["numpy"] == np.__version__ and "Not financial advice" in meta["disclaimer"]
     assert meta["period"] == {"name": "dev", "start_utc": "2020-01-01T00:00:00Z",
                               "end_utc_exclusive": "2024-01-01T00:00:00Z"}
-    assert meta["family"]["pending_owner"] is True
+    assert meta["family"]["pending_owner"] is R.DEFAULT_FAMILY_PENDING_OWNER
     # determinism of the whole report
     assert json.dumps(R._build_dev_report(_dev_inputs(), n_null=20).to_dict(), sort_keys=True) == \
         json.dumps(d, sort_keys=True)
@@ -999,7 +1000,7 @@ def _forbid_loading(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_cli_refuses_while_family_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _forbid_loading(monkeypatch)
     out = tmp_path / "r.json"
-    assert R.DEFAULT_FAMILY_PENDING_OWNER is True
+    monkeypatch.setattr(R, "DEFAULT_FAMILY_PENDING_OWNER", True)
     assert cli.main(["dev-report", "--out", str(out)]) == 5
     assert not out.exists()
 
