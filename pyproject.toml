@@ -29,4 +29,7 @@ packages = ["src/astral_autopsy"]
 testpaths = ["tests"]
 addopts = "-ra"
 xfail_strict = true
-markers = ["integration: needs data/cache (development period only)"]
+markers = [
+    "integration: needs data/cache (development period only)",
+    "slow: ephemeris-heavy, full-range or end-to-end tests; deselect with -m \"not slow\" for the on-save hook",
+]

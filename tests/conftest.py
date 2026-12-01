@@ -40,6 +40,19 @@ def _network_disabled(*args, **kwargs):
     raise RuntimeError("network disabled in tests")
 
 
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Mark every test that needs the real ephemeris, and every integration test, as ``slow``.
+
+    The on-save hook runs ``pytest -q -m "not slow"``; the full ``pytest -q`` still runs everything.
+    Tests that do not use the fixture but are slow for other reasons carry an explicit
+    ``@pytest.mark.slow`` in their module.
+    """
+    slow = pytest.mark.slow
+    for item in items:
+        if "ephemeris" in getattr(item, "fixturenames", ()) or item.get_closest_marker("integration"):
+            item.add_marker(slow)
+
+
 @pytest.fixture(autouse=True)
 def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket.socket, "connect", _network_disabled)

@@ -1259,6 +1259,7 @@ def _perf_market(T=1461, seed=7):
     return ohlcv, funding, codes, rng
 
 
+@pytest.mark.slow  # performance test
 def test_perf_single():
     ohlcv, funding, codes, _ = _perf_market()
     cfg = EngineConfig(mode="futures", leverage=3)
@@ -1274,6 +1275,7 @@ def test_perf_single():
     assert med < 1e-3
 
 
+@pytest.mark.slow  # performance test
 def test_perf_batch():
     ohlcv, funding, codes, rng = _perf_market()
     cfg = EngineConfig(mode="futures", leverage=1)
@@ -1287,6 +1289,7 @@ def test_perf_batch():
     assert out.shape == (1000, 1460) and dt < 1.5
 
 
+@pytest.mark.slow  # performance test
 def test_perf_run():
     ohlcv, funding, codes, _ = _perf_market()
     cfg = EngineConfig(mode="futures", leverage=2)

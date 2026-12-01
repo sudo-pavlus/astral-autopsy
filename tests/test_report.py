@@ -431,6 +431,7 @@ def _offsets_fixture() -> np.ndarray:
     return rs.random_run_codes(np.random.default_rng(7), 1461, 5, 40)
 
 
+@pytest.mark.slow  # spawns a fresh interpreter
 def test_null_offsets_stable_across_processes() -> None:
     key = "astrologer|x|BTCUSDT|futures|1|dev|direction"
     here = R.null_offsets(_offsets_fixture(), key)[0].tolist()
@@ -769,6 +770,7 @@ def test_exhaustive_null_warns_in_verdict() -> None:
     assert len(v.warnings) == 1 and "exhaustive" in v.warnings[0]
 
 
+@pytest.mark.slow  # performance test
 def test_perf_null_one_test() -> None:
     o, f, mkt = _market(1461, seed=8)
     codes = rs.random_run_codes(np.random.default_rng(8), 1461, 7, 22)
@@ -1236,6 +1238,7 @@ def test_null_summary_fields() -> None:
     assert not null.sharpes.flags.writeable and not null.offsets.flags.writeable
 
 
+@pytest.mark.slow  # performance test
 def test_perf_build_dev_report_synthetic() -> None:
     """Req 16.1 second part on synthetic data: 5 rules x 2 assets x 2 modes x N_NULL = 1000 under 60 s."""
     inp = _dev_inputs(rule_ids=R.ASTROLOGER_RULE_IDS)
@@ -1300,6 +1303,7 @@ def _regime_returns(rng: np.random.Generator, T: int, sd_calm: float = 0.01, sd_
 CALIBRATION: dict[str, float] = {}
 
 
+@pytest.mark.slow  # calibration over hundreds of synthetic rules
 def test_calibration_no_effect() -> None:
     rng = np.random.default_rng(CAL_SEED)
     ps = []
@@ -1324,6 +1328,7 @@ def _regime_shares(seed: int, sd_stressed: float, prefix: str) -> tuple[float, f
     return float(np.mean(np.asarray(circ) < 0.05)), float(np.mean(np.asarray(iid) < 0.05))
 
 
+@pytest.mark.slow  # calibration over hundreds of synthetic rules
 def test_regime_vol_clustering_circular_calibrated() -> None:
     """design.md regime model as pinned (calm sd 0.01, stressed sd 0.05).
 
@@ -1337,6 +1342,7 @@ def test_regime_vol_clustering_circular_calibrated() -> None:
     assert 0.02 <= c_share <= 0.09
 
 
+@pytest.mark.slow  # calibration over hundreds of synthetic rules
 def test_iid_null_too_narrow_under_regimes() -> None:
     """Drift regimes (same drifts and block lengths as design.md, sd 0.01 in both regimes).
 
