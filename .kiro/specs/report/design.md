@@ -382,3 +382,100 @@ With the proposed `m = 12`, a rule passes for certain when at most 3 of its 1000
 - The analytic limit ignores serial dependence and the Holm bar; it follows the brief and is shown for comparison.
 - `numpy.random.Generator.choice` streams are stable within a numpy version but not promised across versions; the version is recorded in the report meta.
 - Sharpe values computed with a different annualisation are not comparable with ours; p-values and statuses are (Req 2.9).
+
+## Implementation notes (added during implementation, before any real result)
+
+Nothing below contains a Sharpe, p-value or null value of a real rule. The development report has not been run on
+real market data; the Family is still pending owner confirmation.
+
+### Rules interface (replaces open question 6's assumed `rules.positions_frame(rule, events, index)`)
+
+The rules spec (`.kiro/specs/rules/design.md`) defines:
+
+```python
+rs  = rules.parse_rule_file(text, source="rules/astrologer.yaml")
+ctx = rules.build_sky_context(ephemeris, days, rs.rules)      # one sky.detect over days ± 400-Day margin
+sig = rules.positions(rule, days, ctx)                          # -> Signal(rule_id, frame)
+frame = sig.to_positions_frame()                                # paper-engine Positions frame (deep copy)
+```
+
+The CLI uses exactly this (warm-up is handled inside `rules`). The report module still never imports `rules`: every
+function that takes positions accepts either a Positions frame or any object with a `to_positions_frame()` method
+(duck typing, so a `Signal` can be passed directly). `DevInputs.positions` therefore maps `(rule_id, asset)` to a
+frame or a `Signal`.
+
+### Deviations from the text above
+
+1. **Constant non-zero series (Req 3.2).** The pseudo-code tested `sd == 0`. The float `sd` of ten equal values
+   `0.01` is not exactly 0, because their mean is not exactly 0.01, so that test missed the case Req 3.2 names. The
+   code tests exact equality of the values instead. It also raises when `sd` underflows to 0 on a series that is
+   not constant, so that 0.0 is never returned for a series that moved. Found by `test_sharpe_constant_nonzero_raises`.
+2. **`null_fn` call.** `evaluate_rule` calls `null_fn(codes, market, cfg, test_key, n_null=n_null)`, so a custom
+   null must accept the `n_null` keyword (Req 14.1 lists the four positional arguments only).
+3. **Family fields before `apply_family`.** `evaluate_rule` returns `in_family = False`, `p_holm = None`,
+   `holm_pass = None` and `status = "descriptive"`. `apply_family` sets the final values. `Verdict` also has
+   `untestable_reason` (in the JSON shape above, not in the Req 11.1 list). `FamilySummary` also carries the
+   per-key `HolmResult`s.
+4. **Active Days.** `n_active`, `n_long_days` and `n_short_days` count the non-FLAT values among the decisions of
+   Days `0 .. T − 2`, i.e. the positions held on Days `1 .. T − 1` as decided, before any Liquidation (Req glossary).
+   After a Liquidation the engine holds FLAT, but these counts do not change.
+5. **Buy-and-hold block** also records `mode` and `leverage` (always 1).
+6. **`dev-report` refuses to run while `DEFAULT_FAMILY_PENDING_OWNER` is True** (exit code 5, before any load).
+   This puts the "no results before the Family is confirmed" rule of tasks.md into code. Other exit codes:
+   2 = forbidden `--out`, 3 = market loader failure (no file written), 4 = unreadable rules file. `--out` is
+   required, so the command never writes into `web/data/` by default.
+7. **Version in meta.** `report` imports the package root `astral_autopsy` for `__version__`, in addition to
+   `engine` and `market`.
+8. **Small public helpers** not in the API list: `k_max_for`, `beats_and_rank`, `position_codes`, `sigma_asset`,
+   `buy_and_hold`, `dev_days`. Unit tests use the private `_build_dev_report(inputs, n_null=...)` as the small-null
+   hook; `build_dev_report(inputs)` always uses `N_NULL`.
+
+### Calibration findings (Req 19, synthetic data, seeds fixed in the tests)
+
+| check | rules | n_null | share p < 0.05 circular | share p < 0.05 i.i.d. |
+|---|---|---|---|---|
+| no effect, i.i.d. normal returns (Req 19.1) | 400 | 199 | 0.0675 | not run |
+| regime model as pinned above (calm sd 0.01, stressed sd 0.05) | 300 | 199 | 0.0567 | 0.0567 |
+| drift regimes only (same drifts and blocks, sd 0.01 in both) | 300 | 199 | 0.0733 | 0.1567 |
+
+Diagnostic runs with more rules, not part of the suite: pinned model, 2000 rules: circular 0.058 and i.i.d. 0.0615.
+Drift-only model, 2000 rules: circular 0.070 and i.i.d. 0.151. A model with strong drift (±1%/day, sd 0.03),
+2000 rules: circular 0.063 and i.i.d. 0.168.
+
+What this shows, flagged for the owner:
+
+- **The pinned regime model does not show the i.i.d. null as too narrow.** On that model the stressed regime's
+  noise (sd 0.05) swamps the drift difference, and the Sharpe ratio normalises much of the volatility clustering
+  away. Both nulls give the same false-positive share. Req 19.2 as written (one model with both volatility
+  clustering and drift regimes) is therefore **not** met by the pinned parameters. The suite instead runs
+  (a) the pinned model, asserting that the circular null stays in `[0.02, 0.09]`, and (b) a drift-regime variant
+  (`test_iid_null_too_narrow_under_regimes`), where i.i.d. clearly over-rejects (about 3×) and circular does not.
+  The variant was added **after** the pinned model's outcome was seen. It uses synthetic data only. It changes no
+  pinned constant and no rule.
+- **The circular-shift null is slightly liberal.** It rejects at about 6–7% at a nominal 5% on these synthetic
+  models: 0.070 ± 0.006 over 2000 drift-regime rules. This fits the known limitation above (the admissible offsets
+  form a subset of rotations, not a group, and the wrap point splits one window per draw). It stays inside the
+  pre-registered `[0.02, 0.09]` band.
+
+### Admissible offsets of the pre-registered rules (positions only, no prices; Development period)
+
+Counted with `admissible_offsets` on the code series from `rules.positions`. No OHLCV or funding was loaded.
+
+| rule | futures | spot |
+|---|---|---|
+| lunar-new-long-full-short | 1304 | 1304 |
+| mercury-retrograde-short | 1328 | constant (degenerate) |
+| lunar-eclipse-bearish-window | 1390 | constant (degenerate) |
+| venus-jupiter-benefic-long | 1402 | 1402 |
+| mars-saturn-hard-aspect-short | 1402 | constant (degenerate) |
+
+The lunar rule has 1304 admissible offsets, against the estimate of about 1050 in Req 5.2. Every non-constant
+Test therefore draws 1000 offsets without replacement; the exhaustive branch is not needed on the Development period.
+
+### Measured runtimes (this laptop, synthetic 1461-Day market)
+
+- One rule's 1000-shift null (`circular_shift_null`, one batched `returns_fast`): about 0.1 s, against the
+  estimate of 1.5 s.
+- `build_dev_report` for 5 rules × 2 assets × 2 modes × N = 1000 on synthetic data: about 1.8 s.
+- `tests/test_report.py`: about 11 s in total.
+- The 2-minute end-to-end target (Req 16.1) has not been measured, because that would run the real report.
