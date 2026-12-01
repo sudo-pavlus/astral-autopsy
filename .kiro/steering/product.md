@@ -66,7 +66,7 @@ Oracles may scale leverage by signal strength, with mappings fixed now:
 The report asks two separate questions:
 
 1. **Direction (1x):** does the oracle know which way the market goes? This is the verdict above.
-2. **Confidence (conviction-sized):** does the oracle know *when* it is right? Null: keep the directions and shuffle the strength levels across days 1000 times. The real conviction-sized Sharpe must beat that distribution, with the same Holm correction and the same test-period condition. Constant leverage cannot change Sharpe; only informative conviction can.
+2. **Confidence (conviction-sized):** does the oracle know *when* it is right? Null: keep the directions and shuffle the strength levels across days 1000 times. The real conviction-sized Sharpe must beat that distribution, with the same Holm correction and the same test-period condition. Constant leverage changes risk, not skill: in this engine it can move Sharpe a little (costs, funding, units fixed at entry) and can trigger liquidation, but it cannot turn a rule with no edge into one with an edge. Verdicts use 1x; only informative conviction can earn a better conviction-sized result than its shuffled null.
 
 ## The experience: five acts
 

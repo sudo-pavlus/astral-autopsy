@@ -80,7 +80,8 @@ The verdict asks two separate questions:
 1. **Direction (1x):** does the oracle know which way the market goes? (the verdict above)
 2. **Confidence (conviction-sized):** does the oracle know *when* it is right? Null: keep the directions, shuffle the
    strength levels across days 1000 times; the real conviction-sized Sharpe must beat that distribution (same Holm
-   correction, same test-period condition). Constant leverage cannot change Sharpe; only informative conviction can.
+   correction, same test-period condition). Constant leverage changes risk, not skill (in the fixed-units engine it
+   can move Sharpe a little and can trigger liquidation); verdicts use 1x; only informative conviction can beat its null.
 Build after the MVP, together with the Machine.
 
 **Detection limit (power) — reported for every oracle/rule.** "No evidence" is not "no effect". Each verdict states
