@@ -1,0 +1,631 @@
+"""Sky events: discrete, named astronomical events from the JPL ephemeris.
+
+Entertainment and educational project. Not financial advice. There is no scientific evidence that
+astrology predicts returns. Paper trading only. This module computes astronomy only and makes no claim
+that any event moves a market.
+
+All positions are geocentric apparent, tropical ecliptic of date. All timestamps are UTC.
+The module is pure: no file or network I/O, no clock, no randomness. The caller passes in a loaded
+ephemeris (see ``astral_autopsy.sky_ephemeris``).
+
+Design: ``.kiro/specs/sky-events/design.md``.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from numbers import Real
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+from skyfield.api import load
+from skyfield.framelib import ecliptic_frame
+
+if TYPE_CHECKING:  # pragma: no cover
+    from skyfield.jpllib import SpiceKernel
+
+# ---------------------------------------------------------------------------------------------
+# Public constants (Req 1.6, 1.7, 8.3)
+# ---------------------------------------------------------------------------------------------
+
+KIND_MOON_PHASE = "moon_phase"
+KIND_MOON_SIGN_INGRESS = "moon_sign_ingress"
+KIND_MERCURY_RETROGRADE = "mercury_retrograde"
+KIND_ASPECT = "aspect"
+KIND_LUNAR_ECLIPSE = "lunar_eclipse"
+KIND_SUN_INGRESS = "sun_ingress"
+EVENT_KINDS = (
+    KIND_MOON_PHASE,
+    KIND_MOON_SIGN_INGRESS,
+    KIND_MERCURY_RETROGRADE,
+    KIND_ASPECT,
+    KIND_LUNAR_ECLIPSE,
+    KIND_SUN_INGRESS,
+)
+
+SIGNS = (
+    "aries", "taurus", "gemini", "cancer", "leo", "virgo",
+    "libra", "scorpio", "sagittarius", "capricorn", "aquarius", "pisces",
+)
+MOON_PHASES: Mapping[str, float] = MappingProxyType(
+    {"new": 0.0, "first_quarter": 90.0, "full": 180.0, "last_quarter": 270.0}
+)
+ASPECT_ANGLES: Mapping[str, float] = MappingProxyType(
+    {"conjunction": 0.0, "sextile": 60.0, "square": 90.0, "trine": 120.0, "opposition": 180.0}
+)
+ECLIPSE_TYPES = ("penumbral", "partial", "total")
+RETROGRADE_SUBTYPES = ("start", "end")
+SUBTYPES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        KIND_MOON_PHASE: tuple(MOON_PHASES),
+        KIND_MOON_SIGN_INGRESS: SIGNS,
+        KIND_MERCURY_RETROGRADE: RETROGRADE_SUBTYPES,
+        KIND_ASPECT: tuple(ASPECT_ANGLES),
+        KIND_LUNAR_ECLIPSE: ECLIPSE_TYPES,
+        KIND_SUN_INGRESS: SIGNS,
+    }
+)
+SUPPORTED_BODIES = (
+    "sun", "moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto",
+)
+# Fixed before any backtest; never changed on the basis of results (Req 8.3).
+DEFAULT_PAIRS = (("jupiter", "venus"), ("mars", "saturn"), ("jupiter", "saturn"))
+DEFAULT_ORB_DEG = 3.0
+
+# ---------------------------------------------------------------------------------------------
+# Internal constants (fixed, documented in the design; never tuned on market results)
+# ---------------------------------------------------------------------------------------------
+
+GRID_ANCHOR_TT_JD = 2451545.0  # J2000.0 TT
+GRID_STEP_DAYS = 0.25
+SEARCH_PAD_DAYS = 1.0
+REFINE_BISECTIONS = 12  # bracket 6 h / 4096 = 5.27 s, then one secant step
+RATE_HALF_WINDOW_DAYS = 1 / 24  # +-1 h central difference (Req 11.13)
+COVERAGE_MARGIN_DAYS = 2.0
+ECLIPSE_BLOCK_DAYS = 360.0
+ECLIPSE_BLOCK_MARGIN_DAYS = 20.0
+WINDOW_WALK_CHUNK_STEPS = 64
+DETAIL_FLOAT_DECIMALS = 6
+
+# de421 keys; planetary system barycenters for planets with satellites (Req 8.4).
+_BODY_KEYS: Mapping[str, str] = MappingProxyType(
+    {
+        "sun": "sun",
+        "moon": "moon",
+        "mercury": "mercury",
+        "venus": "venus",
+        "mars": "mars barycenter",
+        "jupiter": "jupiter barycenter",
+        "saturn": "saturn barycenter",
+        "uranus": "uranus barycenter",
+        "neptune": "neptune barycenter",
+        "pluto": "pluto barycenter",
+    }
+)
+
+# Built once at import from data bundled with Skyfield: no network, no file writes (verified, task 4.1).
+_TS = load.timescale(builtin=True)
+
+_ID_RE = re.compile(
+    r"(?P<kind>[a-z_]+):(?P<subtype>[a-z_]+):(?P<b1>[a-z]+)(?:\+(?P<b2>[a-z]+))?:(?P<ts>[0-9]{8}T[0-9]{6}Z)",
+    re.ASCII,
+)
+_ID_TS_FORMAT = "%Y%m%dT%H%M%SZ"
+
+
+# ---------------------------------------------------------------------------------------------
+# Datetime validation
+# ---------------------------------------------------------------------------------------------
+
+
+def _check_aware(value: Any, name: str) -> None:
+    if not isinstance(value, datetime):
+        raise TypeError(f"{name} must be a datetime, got {type(value).__name__}: {value!r}")
+    if value.utcoffset() is None:
+        raise ValueError(f"{name}: timezone-aware UTC datetime required, got naive {value!r}")
+
+
+def _check_zero_offset(value: datetime, name: str) -> datetime:
+    offset = value.utcoffset()
+    if offset != timedelta(0):
+        raise ValueError(f"{name} must be UTC (offset 0), got offset {offset} in {value.isoformat()}")
+    # Normalize to a plain datetime with timezone.utc (drops pandas/ZoneInfo subtleties).
+    return datetime(
+        value.year, value.month, value.day, value.hour, value.minute, value.second,
+        value.microsecond, tzinfo=timezone.utc,
+    )
+
+
+def _check_utc(value: Any, name: str) -> datetime:
+    _check_aware(value, name)
+    return _check_zero_offset(value, name)
+
+
+# ---------------------------------------------------------------------------------------------
+# Event ids (Req 10)
+# ---------------------------------------------------------------------------------------------
+
+
+def _check_kind_subtype_bodies(kind: Any, subtype: Any, bodies: Any) -> None:
+    if kind not in EVENT_KINDS:
+        raise ValueError(f"unknown kind {kind!r}; allowed: {EVENT_KINDS}")
+    if subtype not in SUBTYPES[kind]:
+        raise ValueError(f"subtype {subtype!r} not allowed for kind {kind!r}; allowed: {SUBTYPES[kind]}")
+    if not isinstance(bodies, tuple) or len(bodies) not in (1, 2):
+        raise ValueError(f"bodies must be a tuple of one or two body names, got {bodies!r}")
+    for b in bodies:
+        if b not in SUPPORTED_BODIES:
+            raise ValueError(f"unknown body {b!r} in {bodies!r}; supported: {SUPPORTED_BODIES}")
+    if len(bodies) == 2 and not bodies[0] < bodies[1]:
+        raise ValueError(f"two bodies must be distinct and in alphabetical order, got {bodies!r}")
+
+
+def make_event_id(kind: str, subtype: str, bodies: tuple[str, ...], ts_utc: datetime) -> str:
+    """Build ``<kind>:<subtype>:<body1>[+<body2>]:<YYYYMMDDTHHMMSSZ>`` (seconds truncated)."""
+    _check_kind_subtype_bodies(kind, subtype, bodies)
+    ts = _check_utc(ts_utc, "ts_utc")
+    stamp = (
+        f"{ts.year:04d}{ts.month:02d}{ts.day:02d}T{ts.hour:02d}{ts.minute:02d}{ts.second:02d}Z"
+    )
+    return f"{kind}:{subtype}:{'+'.join(bodies)}:{stamp}"
+
+
+def parse_event_id(event_id: str) -> tuple[str, str, tuple[str, ...], datetime]:
+    """Inverse of :func:`make_event_id`. Raises ``ValueError`` quoting the input if malformed."""
+    if not isinstance(event_id, str):
+        raise ValueError(f"malformed event id {event_id!r}: not a string")
+    m = _ID_RE.fullmatch(event_id)
+    if m is None:
+        raise ValueError(f"malformed event id {event_id!r}")
+    bodies = (m["b1"],) if m["b2"] is None else (m["b1"], m["b2"])
+    try:
+        _check_kind_subtype_bodies(m["kind"], m["subtype"], bodies)
+        ts = datetime.strptime(m["ts"], _ID_TS_FORMAT).replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise ValueError(f"malformed event id {event_id!r}: {exc}") from None
+    if make_event_id(m["kind"], m["subtype"], bodies, ts) != event_id:
+        raise ValueError(f"malformed event id {event_id!r}: not in canonical form")
+    return m["kind"], m["subtype"], bodies, ts
+
+
+# ---------------------------------------------------------------------------------------------
+# SkyEvent (Req 1)
+# ---------------------------------------------------------------------------------------------
+
+
+def _check_finite_real(value: Any, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(float(value)):
+        raise ValueError(f"{name} must be a finite real number, got {value!r}")
+    return float(value)
+
+
+@dataclass(frozen=True, slots=True)
+class SkyEvent:
+    """One detected sky event. Immutable; ``details`` is a read-only mapping with sorted keys."""
+
+    event_id: str
+    ts_utc: datetime
+    kind: str
+    subtype: str
+    bodies: tuple[str, ...]
+    exact_angle: float
+    orb: float
+    details: Mapping[str, str | float | int] = field(hash=False)
+
+    def __post_init__(self) -> None:
+        ts = _check_utc(self.ts_utc, "ts_utc")
+        if ts.microsecond != 0:
+            raise ValueError(f"ts_utc must be whole seconds, got {ts.isoformat()}")
+        _check_kind_subtype_bodies(self.kind, self.subtype, self.bodies)
+        exact_angle = _check_finite_real(self.exact_angle, "exact_angle")
+        orb = _check_finite_real(self.orb, "orb")
+        if not isinstance(self.details, Mapping):
+            raise ValueError(f"details must be a mapping, got {type(self.details).__name__}")
+        items: dict[str, str | float | int] = {}
+        for key in sorted(self.details):
+            value = self.details[key]
+            if not isinstance(key, str):
+                raise ValueError(f"details keys must be str, got {key!r}")
+            if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+                raise ValueError(f"details[{key!r}] must be str, int or float, got {value!r}")
+            if isinstance(value, float) and not math.isfinite(value):
+                raise ValueError(f"details[{key!r}] must be finite, got {value!r}")
+            items[key] = value
+        expected = make_event_id(self.kind, self.subtype, self.bodies, ts)
+        if self.event_id != expected:
+            raise ValueError(f"event_id {self.event_id!r} does not match its fields ({expected!r})")
+        object.__setattr__(self, "ts_utc", ts)
+        object.__setattr__(self, "exact_angle", exact_angle)
+        object.__setattr__(self, "orb", orb)
+        object.__setattr__(self, "details", MappingProxyType(items))
+
+
+def _event(
+    kind: str,
+    subtype: str,
+    bodies: tuple[str, ...],
+    ts_utc: datetime,
+    exact_angle: float,
+    orb: float,
+    details: Mapping[str, str | float | int],
+) -> SkyEvent:
+    return SkyEvent(
+        make_event_id(kind, subtype, bodies, ts_utc), ts_utc, kind, subtype, bodies,
+        exact_angle, orb, details,
+    )
+
+
+# ---------------------------------------------------------------------------------------------
+# Angle helpers (Req 8.11, 11.4, 11.6, 11.7)
+# ---------------------------------------------------------------------------------------------
+
+
+def _norm360(x: Any) -> Any:
+    """Map to [0, 360). ``mod`` can round a tiny negative up to exactly 360.0; that becomes 0.0."""
+    scalar = np.ndim(x) == 0
+    a = np.mod(np.asarray(x, dtype=float), 360.0)
+    a = np.where(a >= 360.0, 0.0, a) + 0.0  # + 0.0 turns -0.0 into 0.0
+    return float(a) if scalar else a
+
+
+def _wrap180(x: Any) -> Any:
+    """Map to (-180, 180]. Values already in range pass through bit for bit."""
+    scalar = np.ndim(x) == 0
+    v = np.asarray(x, dtype=float)
+    r = np.mod(v, 360.0)  # [0, 360]
+    r = np.where(r > 180.0, r - 360.0, r)  # 360.0 -> 0.0
+    out = np.where((v > -180.0) & (v <= 180.0), v, r) + 0.0
+    return float(out) if scalar else out
+
+
+def _round_detail(x: float) -> float:
+    return round(float(x), DETAIL_FLOAT_DECIMALS) + 0.0
+
+
+def _round_deg(x: float) -> float:
+    """Round a longitude for ``details`` and keep it in [0, 360) after rounding."""
+    return float(_norm360(_round_detail(x)))
+
+
+def aspect_orb(lon_a: float, lon_b: float, aspect_angle: float) -> float:
+    """Orb: |separation - aspect_angle|, separation in [0, 180]. Symmetric by construction."""
+    a = _check_finite_real(lon_a, "lon_a")
+    b = _check_finite_real(lon_b, "lon_b")
+    if (
+        isinstance(aspect_angle, bool)
+        or not isinstance(aspect_angle, Real)
+        or float(aspect_angle) not in ASPECT_ANGLES.values()
+    ):
+        raise ValueError(
+            f"aspect_angle must be one of {tuple(ASPECT_ANGLES.values())}, got {aspect_angle!r}"
+        )
+    lo, hi = sorted((_norm360(a), _norm360(b)))
+    d = hi - lo
+    sep = min(d, 360.0 - d)
+    return abs(sep - float(aspect_angle))
+
+
+# ---------------------------------------------------------------------------------------------
+# Time, coverage and positions
+# ---------------------------------------------------------------------------------------------
+
+
+def _x_from_datetime(dt: datetime) -> float:
+    """TT days since GRID_ANCHOR_TT_JD."""
+    t = _TS.from_datetime(dt)
+    return float((t.whole - GRID_ANCHOR_TT_JD) + t.tt_fraction)
+
+
+def _time_from_x(x: Any):
+    return _TS.tt_jd(GRID_ANCHOR_TT_JD, np.asarray(x, dtype=float))
+
+
+def _datetimes_from_x(x: np.ndarray) -> list[datetime]:
+    """UTC datetimes truncated to whole seconds (Skyfield first rounds to the microsecond)."""
+    x = np.asarray(x, dtype=float)
+    if x.size == 0:
+        return []
+    dts = _time_from_x(x).utc_datetime()
+    return [d.replace(microsecond=0) for d in dts]
+
+
+def coverage(ephemeris: SpiceKernel) -> tuple[datetime, datetime]:
+    """Usable UTC span of the loaded kernel: segment intersection shrunk by COVERAGE_MARGIN_DAYS."""
+    segments = list(ephemeris.spk.segments)
+    if not segments:
+        raise ValueError("ephemeris has no segments")
+    start_jd = max(float(s.start_jd) for s in segments) + COVERAGE_MARGIN_DAYS
+    end_jd = min(float(s.end_jd) for s in segments) - COVERAGE_MARGIN_DAYS
+    if not start_jd < end_jd:
+        raise ValueError("ephemeris segments have no usable common span")
+    start = _TS.tdb_jd(start_jd).utc_datetime()
+    end = _TS.tdb_jd(end_jd).utc_datetime()
+    if start.microsecond:
+        start = start.replace(microsecond=0) + timedelta(seconds=1)
+    return start, end.replace(microsecond=0)
+
+
+def _check_instant(ephemeris: SpiceKernel, t: Any, name: str = "t") -> datetime:
+    t = _check_utc(t, name)
+    cov0, cov1 = coverage(ephemeris)
+    if not cov0 <= t <= cov1:
+        raise ValueError(
+            f"{name}={t.isoformat()} is outside the ephemeris coverage "
+            f"[{cov0.isoformat()}, {cov1.isoformat()}]"
+        )
+    return t
+
+
+def _check_body(body: Any) -> str:
+    if not isinstance(body, str) or body not in SUPPORTED_BODIES:
+        raise ValueError(f"unknown body {body!r}; supported: {SUPPORTED_BODIES}")
+    return body
+
+
+def _apparent_lons(ephemeris: SpiceKernel, bodies: Iterable[str], t) -> dict[str, np.ndarray]:
+    """Geocentric apparent ecliptic-of-date longitudes in [0, 360) degrees; one earth.at(t)."""
+    earth = ephemeris["earth"].at(t)
+    out: dict[str, np.ndarray] = {}
+    for body in bodies:
+        _, lon, _ = earth.observe(ephemeris[_BODY_KEYS[body]]).apparent().frame_latlon(ecliptic_frame)
+        out[body] = _norm360(lon.degrees)
+    return out
+
+
+def _lons_at_x(ephemeris: SpiceKernel, bodies: Iterable[str], x: Any) -> dict[str, np.ndarray]:
+    return _apparent_lons(ephemeris, bodies, _time_from_x(np.atleast_1d(np.asarray(x, dtype=float))))
+
+
+def ecliptic_longitude(ephemeris: SpiceKernel, body: str, t: datetime) -> float:
+    """Geocentric apparent ecliptic longitude of ``body`` at ``t``, degrees in [0, 360)."""
+    body = _check_body(body)
+    t = _check_instant(ephemeris, t)
+    return float(_lons_at_x(ephemeris, (body,), _x_from_datetime(t))[body][0])
+
+
+def moon_phase_angle(ephemeris: SpiceKernel, t: datetime) -> float:
+    """Elongation: Moon longitude minus Sun longitude, mod 360, degrees in [0, 360)."""
+    t = _check_instant(ephemeris, t)
+    lons = _lons_at_x(ephemeris, ("moon", "sun"), _x_from_datetime(t))
+    return float(_norm360(lons["moon"][0] - lons["sun"][0]))
+
+
+# ---------------------------------------------------------------------------------------------
+# Anchored grid and root refinement (design item 2)
+# ---------------------------------------------------------------------------------------------
+
+
+def _grid(x0: float, x1: float) -> np.ndarray:
+    """Absolute grid points k * GRID_STEP_DAYS covering [x0 - pad, x1 + pad], snapped outward."""
+    k_lo = math.floor((x0 - SEARCH_PAD_DAYS) / GRID_STEP_DAYS)
+    k_hi = math.ceil((x1 + SEARCH_PAD_DAYS) / GRID_STEP_DAYS)
+    return np.arange(k_lo, k_hi + 1, dtype=np.int64).astype(float) * GRID_STEP_DAYS
+
+
+def _sign_change_cells(g: np.ndarray, max_abs: float | None = None) -> np.ndarray:
+    """Indices i where (g[i] >= 0) != (g[i+1] >= 0); optionally both |g| < max_abs."""
+    g = np.asarray(g, dtype=float)
+    pos = g >= 0.0
+    idx = np.nonzero(pos[:-1] != pos[1:])[0]
+    if max_abs is not None:
+        keep = (np.abs(g[idx]) < max_abs) & (np.abs(g[idx + 1]) < max_abs)
+        idx = idx[keep]
+    return idx
+
+
+def _refine(
+    fn: Callable[[np.ndarray], np.ndarray],
+    lo: Any,
+    hi: Any,
+    glo: Any = None,
+    ghi: Any = None,
+) -> np.ndarray:
+    """Vectorized root refinement with a fixed iteration count (no tolerance-based early exit).
+
+    REFINE_BISECTIONS bisections keep ``(g(lo) >= 0) != (g(hi) >= 0)``, then one secant step
+    clamped to the final bracket. ``fn`` maps an array of x (one per bracket) to g values.
+    """
+    lo = np.array(lo, dtype=float, ndmin=1)
+    hi = np.array(hi, dtype=float, ndmin=1)
+    if lo.size == 0:
+        return lo
+    glo = np.asarray(fn(lo), dtype=float) if glo is None else np.array(glo, dtype=float, ndmin=1)
+    ghi = np.asarray(fn(hi), dtype=float) if ghi is None else np.array(ghi, dtype=float, ndmin=1)
+    plo = glo >= 0.0
+    if np.any(plo == (ghi >= 0.0)):
+        raise ValueError("_refine: a bracket has no sign change")
+    for _ in range(REFINE_BISECTIONS):
+        mid = 0.5 * (lo + hi)
+        gm = np.asarray(fn(mid), dtype=float)
+        same = (gm >= 0.0) == plo
+        lo = np.where(same, mid, lo)
+        glo = np.where(same, gm, glo)
+        hi = np.where(same, hi, mid)
+        ghi = np.where(same, ghi, gm)
+    x = lo + (hi - lo) * (glo / (glo - ghi))
+    return np.clip(x, lo, hi)
+
+
+# ---------------------------------------------------------------------------------------------
+# detect: validation
+# ---------------------------------------------------------------------------------------------
+
+
+def _canonical_pairs(pairs: Any) -> tuple[tuple[str, str], ...]:
+    """Validate the pair list; return sorted pairs, duplicates dropped in first-seen order."""
+
+    def fail(what: str) -> ValueError:
+        return ValueError(f"{what}; supported bodies: {SUPPORTED_BODIES}")
+
+    if isinstance(pairs, (str, bytes)) or not isinstance(pairs, Iterable):
+        raise fail(f"pairs must be an iterable of two-body pairs, got {pairs!r}")
+    out: list[tuple[str, str]] = []
+    for entry in pairs:
+        if isinstance(entry, (str, bytes)) or not isinstance(entry, Sequence) or len(entry) != 2:
+            raise fail(f"bad pair entry {entry!r}: expected two body names")
+        a, b = entry[0], entry[1]
+        for body in (a, b):
+            if not isinstance(body, str) or body not in SUPPORTED_BODIES:
+                raise fail(f"bad pair entry {entry!r}: unknown body {body!r}")
+        if a == b:
+            raise fail(f"bad pair entry {entry!r}: the same body twice")
+        canon = (a, b) if a < b else (b, a)
+        if canon not in out:
+            out.append(canon)
+    return tuple(out)
+
+
+def _check_orb(orb: Any) -> float:
+    message = f"orb must be > 0 and < 30 degrees, got {orb!r}"
+    if isinstance(orb, bool) or not isinstance(orb, Real):
+        raise ValueError(message)
+    value = float(orb)
+    if not (math.isfinite(value) and 0.0 < value < 30.0):
+        raise ValueError(message)
+    return value
+
+
+# ---------------------------------------------------------------------------------------------
+# detect: event kinds
+# ---------------------------------------------------------------------------------------------
+
+
+def _moon_phase_events(
+    ephemeris: SpiceKernel, grid: np.ndarray, lons: Mapping[str, np.ndarray]
+) -> list[SkyEvent]:
+    elong = _norm360(lons["moon"] - lons["sun"])
+    q = np.clip(np.floor(elong / 90.0).astype(np.int64), 0, 3)
+    cells = np.nonzero(q[:-1] != q[1:])[0]
+    if cells.size == 0:
+        return []
+    bad = q[cells + 1] != (q[cells] + 1) % 4
+    if np.any(bad):
+        at = _datetimes_from_x(grid[cells[bad][:1]])[0]
+        raise RuntimeError(f"moon phase invariant broken: elongation quadrant did not step forward near {at}")
+    target = 90.0 * q[cells + 1]
+
+    def g(x: np.ndarray) -> np.ndarray:
+        lx = _lons_at_x(ephemeris, ("moon", "sun"), x)
+        return _wrap180(_norm360(lx["moon"] - lx["sun"]) - target)
+
+    roots = _refine(
+        g, grid[cells], grid[cells + 1],
+        _wrap180(elong[cells] - target), _wrap180(elong[cells + 1] - target),
+    )
+    at_root = _lons_at_x(ephemeris, ("moon", "sun"), roots)
+    names = {v: k for k, v in MOON_PHASES.items()}
+    events = []
+    for i, ts in enumerate(_datetimes_from_x(roots)):
+        angle = float(target[i])
+        events.append(
+            _event(
+                KIND_MOON_PHASE, names[angle], ("moon", "sun"), ts, angle, 0.0,
+                {
+                    "moon_lon_deg": _round_deg(at_root["moon"][i]),
+                    "sun_lon_deg": _round_deg(at_root["sun"][i]),
+                },
+            )
+        )
+    return events
+
+
+def _ingress_events(
+    ephemeris: SpiceKernel, grid: np.ndarray, lon: np.ndarray, body: str, kind: str
+) -> list[SkyEvent]:
+    sign = np.clip(np.floor(lon / 30.0).astype(np.int64), 0, 11)
+    cells = np.nonzero(sign[:-1] != sign[1:])[0]
+    if cells.size == 0:
+        return []
+    bad = sign[cells + 1] != (sign[cells] + 1) % 12
+    if np.any(bad):
+        at = _datetimes_from_x(grid[cells[bad][:1]])[0]
+        raise RuntimeError(f"{kind} invariant broken: {body} sign did not step forward near {at}")
+    boundary = 30.0 * sign[cells + 1]
+
+    def g(x: np.ndarray) -> np.ndarray:
+        return _wrap180(_lons_at_x(ephemeris, (body,), x)[body] - boundary)
+
+    roots = _refine(
+        g, grid[cells], grid[cells + 1],
+        _wrap180(lon[cells] - boundary), _wrap180(lon[cells + 1] - boundary),
+    )
+    events = []
+    for i, ts in enumerate(_datetimes_from_x(roots)):
+        s_hi = int(sign[cells[i] + 1])
+        s_lo = int(sign[cells[i]])
+        events.append(
+            _event(
+                kind, SIGNS[s_hi], (body,), ts, float(boundary[i]), 0.0,
+                {"sign_index": s_hi, "from_sign": SIGNS[s_lo]},
+            )
+        )
+    return events
+
+
+def _sort_key(e: SkyEvent) -> tuple:
+    return (e.ts_utc, e.kind, e.subtype, e.bodies)
+
+
+def _finalize(events: Iterable[SkyEvent], t0: datetime, t1: datetime) -> list[SkyEvent]:
+    """Filter to [t0, t1) on datetimes, sort, and dedupe by event_id (first kept)."""
+    kept = sorted((e for e in events if t0 <= e.ts_utc < t1), key=_sort_key)
+    seen: set[str] = set()
+    out: list[SkyEvent] = []
+    for e in kept:
+        if e.event_id not in seen:
+            seen.add(e.event_id)
+            out.append(e)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# detect
+# ---------------------------------------------------------------------------------------------
+
+
+def detect(
+    ephemeris: SpiceKernel,
+    t0: datetime,
+    t1: datetime,
+    *,
+    pairs: Iterable[Sequence[str]] = DEFAULT_PAIRS,
+    orb: float = DEFAULT_ORB_DEG,
+) -> list[SkyEvent]:
+    """Return every sky event with ``t0 <= ts_utc < t1``, sorted by (ts_utc, kind, subtype, bodies).
+
+    Pure and deterministic. Validation order (Req 3.7): datetime awareness, ``t0 < t1``, coverage,
+    pair list, orb allowance. No position is computed before validation passes.
+    """
+    # 1. Validate.
+    _check_aware(t0, "t0")
+    _check_aware(t1, "t1")
+    t0 = _check_zero_offset(t0, "t0")
+    t1 = _check_zero_offset(t1, "t1")
+    if not t0 < t1:
+        raise ValueError(f"t0 must be earlier than t1, got t0={t0.isoformat()} t1={t1.isoformat()}")
+    cov0, cov1 = coverage(ephemeris)
+    if t0 < cov0 or t1 > cov1:
+        raise ValueError(
+            f"requested range [{t0.isoformat()}, {t1.isoformat()}) is outside the ephemeris "
+            f"coverage [{cov0.isoformat()}, {cov1.isoformat()}]"
+        )
+    canonical_pairs = _canonical_pairs(pairs)  # noqa: F841  (used by aspects, task 10)
+    _check_orb(orb)
+
+    # 2. Sample the padded anchored grid.
+    grid = _grid(_x_from_datetime(t0), _x_from_datetime(t1))
+    lons = _lons_at_x(ephemeris, ("moon", "sun"), grid)
+
+    # 3. Event kinds.
+    events: list[SkyEvent] = []
+    events += _moon_phase_events(ephemeris, grid, lons)
+    events += _ingress_events(ephemeris, grid, lons["moon"], "moon", KIND_MOON_SIGN_INGRESS)
+    events += _ingress_events(ephemeris, grid, lons["sun"], "sun", KIND_SUN_INGRESS)
+
+    # 4. Filter, sort, dedupe.
+    return _finalize(events, t0, t1)

@@ -643,6 +643,27 @@ Proposed contract for the `rules` design:
 
 If any of these turns out false, the design note in this file is updated before code relies on it.
 
+**Verified in task 4.1 (Skyfield 1.55, jplephem 2.24, numpy 2.5.5), REPL checks, no scratch files kept:**
+
+- `load.timescale(builtin=True)` created no file in the working directory and used no network (tests block sockets).
+  Its bundled leap-second table ends with 2017-01-01 (JD 2457754.5); TT − UTC on 2027-02-01 is 69.184 s.
+- `Timescale.tt_jd(jd, fraction)` accepts an array fraction (via `_normalize_jd_and_fraction`).
+- `ephemeris.spk.segments[i].start_jd` / `.end_jd` exist (TDB). de421: all 15 segments span TDB JD 2414864.5 to
+  2471184.5, which is 1899-07-28 23:59:18 UTC to 2053-10-08 23:58:51 UTC. With the 2-day margin, `coverage` returns
+  1899-07-30 23:59:18 to 2053-10-06 23:58:50 UTC (the "about" dates above were off by one or two days).
+- `frame_latlon(ecliptic_frame)` returns longitude in degrees from `arctan2 % tau`; `numpy.mod(-1e-14, 360.0)`
+  returns exactly 360.0, so `_norm360` is needed. `frame_latlon(ecliptic_frame)` agrees with
+  `ecliptic_latlon(epoch="date")` within 1e-9° (test).
+- `eclipselib.lunar_eclipses(start, end, eph)` returns `(Time, int array, dict)`; codes index
+  `LUNAR_ECLIPSES = ['Penumbral', 'Partial', 'Total']`; `details` keys are `closest_approach_radians`,
+  `moon_radius_radians`, `penumbra_radius_radians`, `umbra_radius_radians`, `umbral_magnitude`,
+  `penumbral_magnitude`. 2025: greatest eclipse 2025-03-14 06:58:45 and 2025-09-07 18:11:47 UTC, both code 2.
+- `Time.utc_datetime()` returns `tzinfo=timezone.utc`. It first rounds to the nearest microsecond
+  (`_utc_tuple(0.5e-6)`), then `sky` truncates to the second. So `ts_utc` is "round to 1 µs, then truncate"; the
+  difference from pure truncation is at most 0.5 µs and is deterministic for a given root float.
+- `Time.whole` and `Time.tt_fraction` exist; `_x_from_datetime` uses `(whole - GRID_ANCHOR_TT_JD) + tt_fraction`.
+- de421 size: 16,788,480 bytes (file pre-provisioned by the orchestrator, see tasks.md 1.6).
+
 ## Possible later improvements (not in scope)
 
 - A turning-point check on planet–planet `D` to catch double crossings inside one 6 h cell (item 3).
