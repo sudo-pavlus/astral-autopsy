@@ -27,6 +27,7 @@ Direct dependencies, each checked with `npm --prefix web view <pkg> license`:
 | vite | 7.3.8 | MIT | build | dev server and static build |
 | typescript | 7.0.2 | Apache-2.0 | build | `tsc --noEmit` strict type check |
 | vitest | 5.1.2 | MIT | test | unit tests |
+| playwright-core | 1.65.1 | Apache-2.0 | test | screenshot review script `scripts/shoot.mjs` with the system Chromium (no browser download); added by the orchestrator |
 | @types/d3-scale | 4.0.9 | MIT | build (types only) | types for d3-scale; reason: strict TypeScript |
 | @types/d3-shape | 3.2.0 | MIT | build (types only) | types for d3-shape; reason: strict TypeScript |
 
