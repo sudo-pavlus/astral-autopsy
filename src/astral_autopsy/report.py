@@ -646,6 +646,13 @@ def _run_metrics(res: engine.EngineResult, codes: np.ndarray) -> dict:
     }
 
 
+run_metrics = _run_metrics
+run_metrics.__doc__ = (
+    "Descriptive metrics of one engine run (Sharpe, total return, drawdown, counts); public alias of "
+    "_run_metrics for the export at 2x and 3x. Same function, no statistics change."
+)
+
+
 def buy_and_hold(ohlcv: pd.DataFrame, funding: pd.DataFrame | None, cfg: EngineConfig) -> dict:
     """All-LONG reference in the same mode at 1x; reference only, never in a verdict."""
     cfg1 = replace(cfg, leverage=1)

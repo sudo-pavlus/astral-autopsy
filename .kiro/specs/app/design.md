@@ -171,14 +171,14 @@ Budgets are per file (raw / gzip) in the sealed state; the evaluated state is al
 
 | Path | Count | Budget per file raw / gz | Total raw / gz | Loaded |
 |---|---|---|---|---|
-| `manifest.json` | 1 | 10 KB / 3 KB | 10 KB / 3 KB | first |
+| `manifest.json` | 1 | 17 KB / 6 KB | 17 KB / 6 KB | first |
 | `sky/index.json` | 1 | 4 KB / 1 KB | 4 KB / 1 KB | first |
 | `sky/<year>.json` (2020…2027) | 8 | 40 KB / 12 KB | 320 KB / 96 KB | visitor's year only |
 | `events/dev.json` | 1 | 150 KB / 30 KB | 150 KB / 30 KB | act 2 |
 | `market/dev.json` | 1 | 100 KB / 35 KB | 100 KB / 35 KB | act 2 |
 | `astrologer/rules.json` | 1 | 10 KB / 4 KB | 10 KB / 4 KB | act 2 |
 | `runs/astrologer/<rule>/<asset>-<mode>.json` | 20 | 120 KB / 35 KB | 2.4 MB / 700 KB | on selection |
-| `chance/astrologer/<rule>/<asset>-<mode>.json` | 20 | 100 KB / 35 KB | 2.0 MB / 700 KB | act 4, on selection |
+| `chance/astrologer/<rule>/<asset>-<mode>.json` | 20 | 142 KB / 55 KB | 2.8 MB / 1.1 MB | act 4, on selection |
 | `verdicts.json` | 1 | 80 KB / 20 KB | 80 KB / 20 KB | act 5 |
 | `machine/<asset>.json` (provisional) | 2 | 200 KB / 60 KB | 400 KB / 120 KB | act 3 |
 | `chance/machine/<asset>.json` (provisional) | 2 | 100 KB / 35 KB | 200 KB / 70 KB | act 4 |
@@ -186,7 +186,9 @@ Budgets are per file (raw / gzip) in the sealed state; the evaluated state is al
 | `menu/combos/<combo_id>.json` | ≈180 | 80 KB / 25 KB | 14.4 MB / 4.5 MB | one per selection |
 | **Data total** | | | **≤ 20 MB / 6.5 MB** (evaluated ≤ 32 MB) | |
 
-Code and assets: JavaScript ≤ 90 KB gz, CSS ≤ 20 KB gz, HTML ≤ 15 KB gz, fonts ≤ 160 KB, textures and images ≤ 250 KB in total (≤ 120 KB on first view), `glyphs.svg` ≤ 20 KB. First view (Req 22.2): HTML + CSS + JS + 2 fonts + first-view textures + manifest + sky index + one sky year ≈ 15 + 20 + 90 + 90 + 120 + 3 + 1 + 12 ≈ 351 KB, under the 450 KB limit.
+Code and assets: JavaScript ≤ 90 KB gz, CSS ≤ 20 KB gz, HTML ≤ 15 KB gz, fonts ≤ 160 KB, textures and images ≤ 250 KB in total (≤ 120 KB on first view), `glyphs.svg` ≤ 20 KB. First view (Req 22.2): HTML + CSS + JS + 2 fonts + first-view textures + manifest + sky index + one sky year ≈ 15 + 20 + 90 + 90 + 120 + 6 + 1 + 12 ≈ 354 KB, under the 450 KB limit.
+
+Budget change after the first real export (export spec, owner decision 1: measured size plus 25 %, rounded up to the next KB; the data total is unchanged): `manifest.json` 10 KB / 3 KB → 17 KB / 6 KB (measured 13 894 B / 4 591 B: 53 entries with 64-hex digests); `chance/astrologer/*` 100 KB / 35 KB → 142 KB / 55 KB (largest measured 116 002 B raw, 44 747 B gzip, the spot Chance file of a long/short rule whose cloud values reach five digits). The export's `BUDGETS` constant holds the same numbers.
 
 Size estimates behind the budgets (raw): a sky year is 10 bodies × 365 days × ~6.5 chars ≈ 24 KB plus retrograde flags and moon phase ≈ 31 KB; a futures run is 3 leverages × 1461 equity values × ~7 chars ≈ 31 KB plus up to ~100 trades × ~450 bytes ≈ 45 KB; a Chance file is 1000 Sharpe values × ~6 chars ≈ 6 KB plus 100 curves × 209 points × ~6 chars ≈ 125 KB, which is over budget, so cloud values in Chance files are stored as **integers in thousandths of the stake** (`1234` = 1.234×; ~4.5 chars) ≈ 94 KB. A Combo carries 30 cloud curves ≈ 28 KB, its run ≈ 45 KB and its Sharpe values ≈ 6 KB.
 

@@ -1,0 +1,2471 @@
+"""Export: the lab's development-period results as the static JSON files of the web theatre.
+
+Entertainment and educational project. Not financial advice. There is no scientific evidence that
+astrology predicts returns. The literature reports small, contested lunar-phase and Mercury-retrograde
+effects in equities (usually explained by investor beliefs, not causation). Crypto evidence is weak.
+Paper trading only: no exchange accounts, no API keys, no order endpoints. Shorts, leverage and
+funding are simulated from public historical data.
+
+The export never touches the sealed test period: it loads market data for the development period
+only, and every ``test`` block it writes is ``{"status": "sealed"}``. Statistics come from the
+``report`` module (``report.build_dev_report``), equity and trades from ``engine.run``; this module
+rounds, formats, words and serialises them.
+
+Sections: configuration and serialisation; rounding and Display formats; the Text generator; sky
+snapshots; events; market; rules; runs; Chance; verdicts; manifest and assembly; validation, seal
+guards and the reference gate; collect, publish and check (the only I/O).
+
+Design: ``.kiro/specs/export/design.md``. Data contract: ``.kiro/specs/app/design.md``.
+"""
+
+from __future__ import annotations
+
+import bisect
+import calendar
+import dataclasses
+import gzip
+import hashlib
+import json
+import math
+import os
+import re
+import string
+import sys
+import tempfile
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from astral_autopsy import engine, market, report, rules, sky
+
+UTC = timezone.utc
+REPO_ROOT = Path(__file__).resolve().parents[2]
+MINUS = "\u2212"
+KB = 1024
+
+# =============================================================================== configuration
+
+SCHEMA_PREFIX = "astral-autopsy/"
+SCHEMA_VERSION = 1
+CONTRACT_VERSION = 1
+SCHEMA_MANIFEST = "astral-autopsy/manifest"
+SCHEMA_SKY_INDEX = "astral-autopsy/sky-index"
+SCHEMA_SKY_YEAR = "astral-autopsy/sky-year"
+SCHEMA_EVENTS = "astral-autopsy/events"
+SCHEMA_MARKET = "astral-autopsy/market"
+SCHEMA_RULES = "astral-autopsy/astrologer-rules"
+SCHEMA_RUN = "astral-autopsy/run"
+SCHEMA_CHANCE = "astral-autopsy/chance"
+SCHEMA_VERDICTS = "astral-autopsy/verdicts"
+
+SEALED: Mapping[str, str] = {"status": "sealed"}
+
+# Per-file Budgets (raw KB, gzip KB), sealed state; 1 KB = 1024 bytes (design R21). Mirrors the app
+# design's budget table; a change here must be made there in the same change (owner decision 1).
+# manifest.json and chance/astrologer/* were raised after the first real export to the measured size
+# plus 25 %, rounded up to the next KB (manifest 10/3 -> 17/6, Chance 100/35 -> 142/55).
+BUDGETS: tuple[tuple[str, int, int], ...] = (
+    (r"manifest\.json", 17, 6),
+    (r"sky/index\.json", 4, 1),
+    (r"sky/\d{4}\.json", 40, 12),
+    (r"events/dev\.json", 150, 30),
+    (r"market/dev\.json", 100, 35),
+    (r"astrologer/rules\.json", 10, 4),
+    (r"runs/astrologer/[^/]+/[^/]+\.json", 120, 35),
+    (r"chance/astrologer/[^/]+/[^/]+\.json", 142, 55),
+    (r"verdicts\.json", 80, 20),
+)
+GZIP_LEVEL = 6
+
+# product.md "Mandatory disclaimer", the three bullets with Markdown emphasis removed (Req 6.2).
+DISCLAIMER_FULL: tuple[str, ...] = (
+    "Entertainment and educational project. Not financial advice.",
+    "There is no scientific evidence that astrology predicts returns. The literature reports small, "
+    "contested lunar-phase and Mercury-retrograde effects in equities (usually explained by investor "
+    "beliefs, not causation). Crypto evidence is weak.",
+    "Paper trading only. No exchange accounts, no API keys, no order endpoints. Shorts, leverage and "
+    "funding are simulated from public historical data.",
+)
+DISCLAIMER_SHORT = "Entertainment only. Not financial advice. Paper trading only."
+
+AVAILABILITY: Mapping[str, str] = {
+    "astrologer": "built", "chance_astrologer": "built", "verdicts": "built",
+    "machine": "not_built", "chance_machine": "not_built", "menu": "not_built", "conviction": "not_built",
+}
+
+ASSET_NAMES: Mapping[str, str] = {"BTCUSDT": "Bitcoin (BTCUSDT)", "ETHUSDT": "Ether (ETHUSDT)"}
+SIGN_NAMES = tuple(s.capitalize() for s in sky.SIGNS)
+BODY_NAMES = {b: b.capitalize() for b in sky.SUPPORTED_BODIES}
+MOON_PHASE_NAMES = (
+    ("new", "New Moon"), ("waxing_crescent", "Waxing crescent"), ("first_quarter", "First quarter"),
+    ("waxing_gibbous", "Waxing gibbous"), ("full", "Full Moon"), ("waning_gibbous", "Waning gibbous"),
+    ("last_quarter", "Last quarter"), ("waning_crescent", "Waning crescent"),
+)
+NO_RETRO_BODIES = ("sun", "moon")
+
+
+@dataclass(frozen=True)
+class BuildConfig:
+    """The pinned build configuration (design "Build configuration"); the CLI uses only the default."""
+
+    contract_version: int = 1
+    fixture: bool = False
+    period_start: str = "2020-01-01"  # == market.DEV_START
+    period_end_exclusive: str = "2024-01-01"  # == market.DEV_END
+    test_start: str = "2024-01-01"  # labels only, == market.TEST_START
+    test_end_exclusive: str = "2026-11-01"  # labels only, == market.TEST_END
+    assets: tuple[str, ...] = ("BTCUSDT", "ETHUSDT")  # == market.SYMBOLS
+    modes: tuple[str, ...] = ("spot", "futures")
+    leverages_spot: tuple[int, ...] = (1,)
+    leverages_futures: tuple[int, ...] = (1, 2, 3)  # == engine.LEVERAGES
+    sky_years: tuple[int, ...] = (2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027)
+    sky_instant_utc: str = "00:00:00Z"
+    event_kinds: tuple[str, ...] = ("moon_phase", "mercury_retrograde", "lunar_eclipse", "aspect")
+    cloud_n_curves: int = 100  # == report.CLOUD_SAMPLE_SIZE
+    cloud_step_days: int = 7
+    histogram_bins: int = 40
+    stake_usdt: int = 10000  # == engine.DEFAULT_INITIAL_EQUITY
+    rules_path: str = "rules/astrologer.yaml"
+    sources_path: str = "docs/astrologer-sources.md"
+    reference_report: str | None = "results/dev-report-2026-12-01.json"
+
+    @property
+    def start(self) -> datetime:
+        return _parse_day(self.period_start)
+
+    @property
+    def end(self) -> datetime:
+        return _parse_day(self.period_end_exclusive)
+
+    @property
+    def n_days(self) -> int:
+        return (self.end - self.start).days
+
+    def leverages(self, mode: str) -> tuple[int, ...]:
+        return self.leverages_spot if mode == "spot" else self.leverages_futures
+
+
+DEFAULT_BUILD_CONFIG = BuildConfig()
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One reason not to publish: ``kind`` (schema, seal, cloud_gate, ...), file ``path``, ``detail``."""
+
+    kind: str
+    path: str
+    detail: str
+
+
+class ExportError(Exception):
+    """An export failure with the CLI exit code (Req 1): 2 out dir, 3 market, 4 inputs, 6 gate, 7 checks."""
+
+    def __init__(self, code: int, message: str, problems: Sequence[Problem] = ()) -> None:
+        super().__init__(message)
+        self.code = int(code)
+        self.problems = tuple(problems)
+
+
+def _parse_day(s: str) -> datetime:
+    d = date.fromisoformat(s)
+    return datetime(d.year, d.month, d.day, tzinfo=UTC)
+
+
+@dataclass(frozen=True)
+class BuildInputs:
+    """Everything ``build_files`` needs; no ephemeris and no file handles (design "Public API")."""
+
+    config: BuildConfig
+    rule_set: rules.RuleSet
+    rules_bytes_sha256: str
+    sources: Mapping[str, str]
+    sources_sha256: str
+    ohlcv: Mapping[str, pd.DataFrame]
+    funding: Mapping[str, pd.DataFrame]
+    positions: Mapping[tuple[str, str], pd.DataFrame]
+    events: tuple[sky.SkyEvent, ...]
+    rule_pairs: tuple[tuple[str, str], ...]
+    event_lons: Mapping[str, Mapping[str, float]]
+    sky_years: Mapping[int, Mapping[str, np.ndarray]]
+    dev_report: report.DevReport
+    reference: Mapping[str, Any] | None
+    reference_sha256: str | None
+    market_files: tuple[tuple[str, str], ...]
+    ephemeris_sha256: str
+    versions: Mapping[str, str]
+
+    @property
+    def stake(self) -> float:
+        return float(self.config.stake_usdt)
+
+    def verdict(self, rule_id: str, asset: str, mode: str, leverage: int = 1) -> report.Verdict:
+        key = report.test_key("astrologer", rule_id, asset, mode, leverage, "dev", "direction")
+        for v in self.dev_report.verdicts:
+            if v.test_key == key:
+                return v
+        raise KeyError(f"no Verdict for {key}")
+
+    def pair_orbs(self) -> dict[tuple[str, str], float]:
+        out: dict[tuple[str, str], float] = {}
+        for r in self.rule_set.rules:
+            for w in r.windows:
+                if isinstance(w, rules.AspectWindow):
+                    out.setdefault(tuple(w.bodies), float(w.orb_deg))
+        return out
+
+
+def _normalise(v: Any) -> Any:
+    """Plain JSON values: str keys only, finite floats with -0.0 -> 0.0, lists for tuples."""
+    if v is None or isinstance(v, (bool, str)):
+        return v
+    if isinstance(v, np.bool_):
+        return bool(v)
+    if isinstance(v, (int, np.integer)):
+        return int(v)
+    if isinstance(v, (float, np.floating)):
+        x = float(v)
+        if not math.isfinite(x):
+            raise ValueError(f"non-finite float {x!r} cannot be serialised")
+        return 0.0 if x == 0.0 else x
+    if isinstance(v, Mapping):
+        out = {}
+        for k, x in v.items():
+            if not isinstance(k, str):
+                raise TypeError(f"JSON object keys must be str, got {k!r}")
+            out[k] = _normalise(x)
+        return out
+    if isinstance(v, (list, tuple)):
+        return [_normalise(x) for x in v]
+    raise TypeError(f"value of type {type(v).__name__} is not JSON-serialisable")
+
+
+def canonical_json(obj: Any) -> bytes:
+    """Canonical serialisation (Req 4.2): sorted keys, compact separators, UTF-8, one trailing newline."""
+    text = json.dumps(_normalise(obj), sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return (text + "\n").encode("utf-8")
+
+
+def sha256_hex(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+# =============================================================================== rounding and Display formats
+
+
+def _dec(x: float) -> Decimal:
+    x = float(x)
+    if not math.isfinite(x):
+        raise ValueError(f"cannot round non-finite value {x!r}")
+    return Decimal(repr(x))
+
+
+def _quant(d: Decimal, n: int) -> Decimal:
+    with localcontext() as ctx:
+        ctx.prec = 60
+        return d.quantize(Decimal(1).scaleb(-n), rounding=ROUND_HALF_UP)
+
+
+def q(x: float, n: int) -> float:
+    """Round half-up in decimal on the shortest repr; -0.0 -> 0.0. Raises on NaN/inf."""
+    v = float(_quant(_dec(x), n))
+    return 0.0 if v == 0.0 else v
+
+
+def milli(m: float) -> int:
+    """Equity multiple -> integer thousandths, half-up on the shortest repr."""
+    with localcontext() as ctx:
+        ctx.prec = 60
+        return int(_dec(m).scaleb(3).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _signed(d: Decimal, n: int, plus: bool = False) -> str:
+    s = format(abs(d), "f") if d == 0 else format(d, "f")
+    if d < 0:
+        return MINUS + s[1:]
+    if plus and d > 0:
+        return "+" + s
+    return s
+
+
+def fmt_num(x: float, n: int) -> str:
+    """``"0.42"``, ``"−0.96"``; U+2212 for negatives, no negative zero."""
+    return _signed(_quant(_dec(x), n), n)
+
+
+def fmt_sharpe(x: float) -> str:
+    return fmt_num(x, 2)
+
+
+def fmt_multiple(m: float) -> str:
+    return fmt_num(m, 4) + "×"
+
+
+def _pct_dec(x: float, n: int) -> Decimal:
+    with localcontext() as ctx:
+        ctx.prec = 60
+        return _quant(_dec(x) * 100, n)
+
+
+def fmt_signed_pct(x: float, n: int = 2) -> str:
+    """``"+3.21%"``, ``"−100.00%"``, ``"0.00%"``."""
+    return _signed(_pct_dec(x, n), n, plus=True) + "%"
+
+
+def fmt_pct(x: float, n: int = 2) -> str:
+    """``"53.50%"`` (no plus sign)."""
+    return _signed(_pct_dec(x, n), n) + "%"
+
+
+def fmt_price(x: float) -> str:
+    """``"16,547.50"``."""
+    d = _quant(_dec(x), 2)
+    s = format(abs(d), ",.2f")
+    return (MINUS + s) if d < 0 else s
+
+
+def fmt_price_usdt(x: float) -> str:
+    return fmt_price(x) + " USDT"
+
+
+def fmt_p(k: int, n: int) -> str:
+    """``"0.0010 (1 in 1001)"``: (k + 1) / (n + 1) in Decimal, 4 decimals half-up."""
+    if isinstance(k, bool) or isinstance(n, bool) or not 0 <= int(k) <= int(n):
+        raise ValueError(f"need integers 0 <= k <= n, got k={k!r}, n={n!r}")
+    with localcontext() as ctx:
+        ctx.prec = 28
+        v = (Decimal(int(k) + 1) / Decimal(int(n) + 1)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    return f"{format(v, 'f')} ({int(k) + 1} in {int(n) + 1})"
+
+
+def fmt_p4(x: float) -> str:
+    return fmt_num(x, 4)
+
+
+def fmt_detection(x: float) -> str:
+    return _signed(_pct_dec(x, 2), 2) + "% per active day"
+
+
+def fmt_int(i: int) -> str:
+    if isinstance(i, bool) or not isinstance(i, (int, np.integer)):
+        raise TypeError(f"fmt_int needs an int, got {i!r}")
+    return str(int(i))
+
+
+def fmt_day(ts: Any) -> str:
+    """``"YYYY-MM-DD"`` of a UTC instant."""
+    t = pd.Timestamp(ts)
+    if t.tzinfo is None:
+        raise ValueError(f"timestamp {ts!r} is not timezone-aware")
+    return t.tz_convert("UTC").strftime("%Y-%m-%d")
+
+
+def fmt_instant(ts: Any) -> str:
+    t = pd.Timestamp(ts)
+    if t.tzinfo is None:
+        raise ValueError(f"timestamp {ts!r} is not timezone-aware")
+    return t.tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def lon10_array(lons: np.ndarray) -> np.ndarray:
+    """``floor(lon × 10 + 0.5) mod 3600`` in float64, vectorised (Req 5.4)."""
+    a = np.asarray(lons, dtype=np.float64)
+    return (np.floor(a * 10.0 + 0.5).astype(np.int64)) % 3600
+
+
+def lon10_split(lon: float) -> tuple[int, int, int]:
+    """``(lon10, sign, deg10)``: the full longitude is rounded first, then split."""
+    v = int(lon10_array(np.array([float(lon)]))[0])
+    return v, v // 300, v % 300
+
+
+def moon_phase_deg(phi: float | np.ndarray) -> Any:
+    """Integer degree ``floor(φ + 0.5) mod 360``."""
+    a = np.asarray(phi, dtype=np.float64)
+    out = np.floor(a + 0.5).astype(np.int64) % 360
+    return int(out) if out.ndim == 0 else out
+
+
+def phase_name_index(deg: int | np.ndarray) -> Any:
+    """``((2 × deg + 45) div 90) mod 8`` on the exported integer degree (R19)."""
+    a = np.asarray(deg, dtype=np.int64)
+    out = ((2 * a + 45) // 90) % 8
+    return int(out) if out.ndim == 0 else out
+
+
+def format_sign_degree(sign: int, deg10: int) -> str:
+    """The pinned act-1 text, e.g. ``"14.2° Gemini"`` (the Site's only number formatting)."""
+    if not (isinstance(sign, int) and 0 <= sign < 12 and isinstance(deg10, int) and 0 <= deg10 < 300):
+        raise ValueError(f"need sign in 0..11 and deg10 in 0..299, got {sign!r}, {deg10!r}")
+    return f"{deg10 // 10}.{deg10 % 10}° {SIGN_NAMES[sign]}"
+
+
+def _wrap180(x: np.ndarray) -> np.ndarray:
+    r = np.mod(np.asarray(x, dtype=np.float64), 360.0)
+    return np.where(r > 180.0, r - 360.0, r)
+
+
+def _norm360(x: np.ndarray) -> np.ndarray:
+    a = np.mod(np.asarray(x, dtype=np.float64), 360.0)
+    return np.where(a >= 360.0, 0.0, a)
+
+
+def _deg_text(x: float) -> str:
+    return (str(int(x)) if float(x).is_integer() else fmt_num(x, 1)) + "°"
+
+
+# =============================================================================== Text generator
+
+ELLIPSIS = "\u2026"
+_BUY = f"{ELLIPSIS} the spirits counsel buying."
+_SELL = f"{ELLIPSIS} the spirits counsel selling."
+
+_T: Mapping[str, str] = {
+    # ---- certificates
+    "heading_dev_fail": "Certificate of death: {rule}, {asset_name}, {mode}, 1x",
+    "heading_dev_pass": "Certificate of survival, development stage: {rule}, {asset_name}, {mode}, 1x",
+    "heading_descriptive": "Autopsy notes: {rule}, {asset_name}, {mode}, 1x",
+    "cause_label_dev_fail": "Cause of death",
+    "cause_label_other": "Status",
+    "cause_dev_fail": "chance",
+    "cause_dev_pass": "survived the development stage; the test period is sealed",
+    "cause_descriptive": "not in the pre-registered family; no verdict",
+    "cause_untestable": "untestable in this mode",
+    "verdict_dev_fail": (
+        "Cause of death: chance. From {y0} to {y1} its Sharpe of {S} beat {beats} of {n} shifted calendars "
+        "(one-sided p = {p}). After the Holm correction across the {m} pre-registered tests, p = {p_holm}, "
+        "which is not below 0.05. A rule that fails the development stage cannot be alive, whatever the "
+        "sealed test period shows."
+    ),
+    "verdict_dev_fail_untestable": (
+        "Cause of death: chance. The rule's positions never changed, so Chance cannot be measured and the "
+        "test cannot pass the development stage. A rule that fails the development stage cannot be alive, "
+        "whatever the sealed test period shows."
+    ),
+    "verdict_dev_pass": (
+        "It survived the development stage: its Sharpe of {S} beat {beats} of {n} shifted calendars, and "
+        "its Holm-corrected p = {p_holm} is below 0.05 across {m} pre-registered tests. That is not a "
+        "verdict. The test period {t0}\u2013{t1} is sealed and decides; even a pass there would not show a cause."
+    ),
+    "verdict_descriptive": (
+        "Not in the pre-registered family, so it receives no verdict. Its Sharpe of {S} beat {beats} of "
+        "{n} shifted calendars (uncorrected p = {p})."
+    ),
+    "verdict_spot_mapped": " In spot mode its SHORT windows are held FLAT.",
+    "verdict_descriptive_untestable": (
+        "Not in the pre-registered family, and untestable: in spot mode this rule never holds a position "
+        "(its SHORT windows are held FLAT), so there is nothing to compare with Chance."
+    ),
+    "rank": "Its development Sharpe of {S} beats {beats} of {n} shifted calendars; Chance's median is {med}.",
+    "rank_exhaustive": (
+        "Its development Sharpe of {S} beats {beats} of all {n} admissible shifted calendars; Chance's "
+        "median is {med}."
+    ),
+    "rank_untestable": "No rank: Chance cannot be measured for a rule that never changes position.",
+    "detection_permutation": (
+        "This autopsy cannot see wounds smaller than {d}: with {n_active} active days and this Chance "
+        "spread, a smaller true edge would on average fall short of the Holm bar for {m} tests."
+    ),
+    "detection_analytic": (
+        "This autopsy cannot see wounds smaller than {d}: below that size, an edge stays within 2.8 "
+        "standard errors over {n_active} active days."
+    ),
+    "detection_none": "No detection limit: the rule never held a position in this mode.",
+    # ---- family and summaries
+    "family_first": (
+        "{m} pre-registered tests share one Holm correction at 0.05: {n_astrologer} Astrologer tests and "
+        "{n_pending} Machine tests."
+    ),
+    "family_pending": (
+        " The Machine is not built yet, so its tests count with p = 1; when it is built, the corrected "
+        "p-values of the others can only stay the same or fall."
+    ),
+    "summary_none_pass": (
+        "None of the {n} pre-registered Astrologer tests passes the development stage after the Holm "
+        "correction; the smallest corrected p is {min_p_holm}."
+    ),
+    "summary_some_pass": (
+        "{k} of the {n} pre-registered Astrologer tests pass the development stage after the Holm "
+        "correction; their test period is sealed."
+    ),
+    # ---- runs
+    "run_summary": (
+        "At {L}x the account ends at {final} (total return {tr}), with a Sharpe of {S}, a worst drawdown "
+        "of {mdd} and {trades} trades."
+    ),
+    "run_summary_liquidated": " It was liquidated on {day}.",
+    "run_summary_leverage": " Leverage changes risk and can trigger liquidation; verdicts use 1x.",
+    "liquidation_range": (
+        "Liquidated on {day} at {L}x: the {position} position's equity reached zero at {price} USDT "
+        "within the day's range. Equity stays at zero from that day on."
+    ),
+    "liquidation_gapped": (
+        "Liquidated on {day} at {L}x: the {position} position's equity reached zero at {price} USDT at the "
+        "open, which gapped past that level. Equity stays at zero from that day on."
+    ),
+    "run_alt": (
+        "Equity of {rule} on {asset_name} ({mode}, {L}x), {years}, log scale: starts at 1.0000× and ends "
+        "at {final}; lowest {min}, highest {max}."
+    ),
+    "run_alt_liquidated": " The account was liquidated on {day}.",
+    "untestable": (
+        "Untestable: the rule held the same position on every day in this mode, so shifting its calendar "
+        "changes nothing and Chance cannot be measured."
+    ),
+    # ---- Chance
+    "chance_method": (
+        "Chance is the same rule on {n} shifted calendars: its daily positions are moved by a random number "
+        "of days (at least {min_shift}, wrapping around the period), skipping shifts that stay too similar "
+        "to the original, and run through the same prices and costs."
+    ),
+    "chance_method_exhaustive": (
+        "Chance is the same rule on all {n} admissible shifted calendars: its daily positions are moved by "
+        "each number of days (at least {min_shift}, wrapping around the period) that does not stay too "
+        "similar to the original, and run through the same prices and costs."
+    ),
+    "chance_method_degenerate": (
+        "Chance is the same rule on shifted calendars, but in this mode the rule holds the same position "
+        "on every day, so every shifted calendar is identical to it."
+    ),
+    "chance_method_futures": " Futures are simulated on spot candles with the perpetual's historical funding.",
+    "chance_alt": (
+        "{n_curves} of {n} shifted-calendar equity curves for {rule} on {asset_name} ({mode}, 1x), one point "
+        "per {step} days, log scale. The rule's own curve ends at {final}; its Sharpe beats {beats} of {n}."
+    ),
+    "chance_alt_untestable": (
+        "No Chance cloud for {rule} on {asset_name} ({mode}, 1x): the rule never changes position in this mode."
+    ),
+    # ---- market
+    "caveat_bh": (
+        "Reference only, not part of any verdict. This futures buy-and-hold buys a fixed number of units on "
+        "the first day and never rebalances, so it is 1x only at entry. Holding the long, it paid "
+        "{funding_paid} of the stake in funding"
+    ),
+    "caveat_bh_liquidated": ", and it was liquidated on {day}",
+    "caveat_bh_tail": ". Spot buy-and-hold has no funding.",
+    # ---- manifest methods
+    "methods_fills": (
+        "Each day's position is decided at the day's close (midnight UTC, the start of the next day) and "
+        "filled at the next day's open."
+    ),
+    "methods_costs": "Every fill pays {commission} commission and {slippage} slippage.",
+    "methods_futures": (
+        "Futures are simulated on Binance spot daily candles (data.binance.vision/data/spot/) with the "
+        "historical funding of the USD\u24c8-M perpetual (data.binance.vision, futures/um). A futures position "
+        "buys a fixed number of units at entry and is not rebalanced."
+    ),
+    "methods_funding": (
+        "The funding events of each UTC day are summed and charged on that day to the position held that "
+        "day; a positive rate is paid by longs and received by shorts. Charging a whole day's events on "
+        "that day is a documented approximation."
+    ),
+    "methods_leverage": (
+        "Leverage changes risk and can trigger liquidation: a position is liquidated when its equity reaches "
+        "zero, checked against the day's low for a long and the day's high for a short. Verdicts use 1x."
+    ),
+    # ---- events
+    "label_moon_new": "New Moon",
+    "label_moon_first_quarter": "First-quarter Moon",
+    "label_moon_full": "Full Moon",
+    "label_moon_last_quarter": "Last-quarter Moon",
+    "label_mercury_start": "Mercury stations retrograde",
+    "label_mercury_end": "Mercury stations direct",
+    "label_eclipse_penumbral": "Penumbral lunar eclipse",
+    "label_eclipse_partial": "Partial lunar eclipse",
+    "label_eclipse_total": "Total lunar eclipse",
+    "label_aspect": "{A}\u2013{B} {subtype}, exact",
+    "label_synthetic": "{A}\u2013{B} within {orb} of a {subtype}; no exact {subtype} occurred in this window",
+    "label_other": "{kind} {subtype}",
+    # ---- rules windows
+    "windows_from_to": "{POS} from each {start} until the next {end}.",
+    "windows_around_eclipse": (
+        "{POS} from {b} days ({bh} hours) before to {a} days ({ah} hours) after each {event} (penumbral, "
+        "partial or total), endpoints included, checked at each day's close."
+    ),
+    "windows_around": (
+        "{POS} from {b} days ({bh} hours) before to {a} days ({ah} hours) after each {event}, endpoints "
+        "included, checked at each day's close."
+    ),
+    "windows_aspect": (
+        "{POS} while {A} and {B} are within {orb} of a {names} ({degrees}), checked at each day's close."
+    ),
+    "windows_flat": "FLAT otherwise.",
+    # ---- séance (no numbers)
+    "seance_wane_long": "The Moon wanes toward darkness, and the rule reads a promise in the dark half of the month" + _BUY,
+    "seance_wax_short": "The Moon swells toward fullness, and the rule fears the bright half" + _SELL,
+    "seance_phase_long": "The Moon turns to its {phase}" + _BUY,
+    "seance_phase_short": "The Moon turns to its {phase}" + _SELL,
+    "seance_mercury_long": "Mercury halts and walks backward across the sky" + _BUY,
+    "seance_mercury_short": "Mercury halts and walks backward across the sky" + _SELL,
+    "seance_mercury_direct_long": "Mercury halts and walks forward again across the sky" + _BUY,
+    "seance_mercury_direct_short": "Mercury halts and walks forward again across the sky" + _SELL,
+    "seance_eclipse_long": "The Earth's shadow creeps across the Moon" + _BUY,
+    "seance_eclipse_short": "The Earth's shadow creeps across the Moon" + _SELL,
+    "seance_benefic_long": "Venus and Jupiter, the two benefics, meet in a {subtype}" + _BUY,
+    "seance_benefic_short": "Venus and Jupiter meet in a {subtype}" + _SELL,
+    "seance_aspect_long": "{A} and {B} meet in a {subtype}" + _BUY,
+    "seance_aspect_short": "{A} and {B} lock in a hard {subtype}" + _SELL,
+    "seance_synthetic_long": f"{{A}} and {{B}} lean toward a {{subtype}} but never touch{ELLIPSIS} still the spirits counsel buying.",
+    "seance_synthetic_short": f"{{A}} and {{B}} lean toward a {{subtype}} but never touch{ELLIPSIS} still the spirits counsel selling.",
+    "seance_none_long": "Something stirs in the heavens" + _BUY,
+    "seance_none_short": "Something stirs in the heavens" + _SELL,
+}
+
+_FORMATTER = string.Formatter()
+
+
+def template_fields(key: str | None = None) -> tuple[str, ...]:
+    """Field names of one template (or of all templates), in first-use order."""
+    keys = [key] if key is not None else list(_T)
+    out: list[str] = []
+    for k in keys:
+        for _, name, _, _ in _FORMATTER.parse(_T[k]):
+            if name and name not in out:
+                out.append(name)
+    return tuple(out)
+
+
+def _render(key: str, **values: str) -> str:
+    """Fill a template; only ``str`` values are accepted, so every number passed a formatter."""
+    for name, v in values.items():
+        if not isinstance(v, str):
+            raise TypeError(f"template {key!r}: value {name!r} must be a str, got {type(v).__name__}")
+    need = set(template_fields(key))
+    missing = need - set(values)
+    extra = set(values) - need
+    if missing or extra:
+        raise KeyError(f"template {key!r}: missing {sorted(missing)}, unexpected {sorted(extra)}")
+    return _T[key].format(**values)
+
+
+FORBIDDEN_PHRASES: tuple[str, ...] = (
+    "profit", "profitable", "works", "worked", "predicts", "prediction", "guarantee", "proven", "proves",
+    "significant", "beat the market", "beats the market", "move markets", "moves markets", "move prices",
+    "moves prices", "cannot change sharpe", "can't change sharpe", "does not change sharpe",
+    "doesn't change sharpe", "leverage cannot", "alive, for now",
+)
+_FORBIDDEN_RE = [(p, re.compile(r"(?<!\w)" + re.escape(p) + r"(?!\w)", re.IGNORECASE)) for p in FORBIDDEN_PHRASES]
+NUMBER_RE = re.compile(r"(?<![\w.])[+\u2212-]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|×|°|x\b)?")
+DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+TEXT_CONSTANTS = frozenset({"0.05", "1", "1x", "2x", "3x", "2.8", "30", "2020", "2023", "2024", "2026", "1.0000×"})
+
+
+def forbidden_in(text: str) -> list[str]:
+    """Forbidden phrases found in ``text`` (case-insensitive, word boundaries), in list order."""
+    return [p for p, rx in _FORBIDDEN_RE if rx.search(text)]
+
+
+def numbers_in(text: str, days: Iterable[str] = ()) -> list[str]:
+    """Number tokens of a text, after removing the given day strings."""
+    for d in sorted(set(days), key=len, reverse=True):
+        text = text.replace(d, " ")
+    return NUMBER_RE.findall(text)
+
+
+def _years_text(cfg: BuildConfig) -> str:
+    return f"{cfg.start.year}\u2013{(cfg.end - timedelta(days=1)).year}"
+
+
+def certificate_texts(
+    status: str, *, rule: str, asset: str, mode: str, S: str, beats: str, n: str, p: str, m: str,
+    p_holm: str, med: str, exhaustive: bool, spot_mapped: bool, untestable: bool,
+    cfg: BuildConfig = DEFAULT_BUILD_CONFIG,
+) -> dict[str, str]:
+    """heading, cause_label, cause, verdict and rank texts of one certificate (design "Text rules")."""
+    an = ASSET_NAMES[asset]
+    y0, y1 = str(cfg.start.year), str((cfg.end - timedelta(days=1)).year)
+    t0 = str(_parse_day(cfg.test_start).year)
+    t1 = str((_parse_day(cfg.test_end_exclusive) - timedelta(days=1)).year)
+    if untestable:
+        rank = _render("rank_untestable")
+    else:
+        rank = _render("rank_exhaustive" if exhaustive else "rank", S=S, beats=beats, n=n, med=med)
+    if status == "dev_fail":
+        out = {
+            "heading": _render("heading_dev_fail", rule=rule, asset_name=an, mode=mode),
+            "cause_label": _render("cause_label_dev_fail"),
+            "cause": _render("cause_dev_fail"),
+            "verdict": _render("verdict_dev_fail_untestable") if untestable else _render(
+                "verdict_dev_fail", y0=y0, y1=y1, S=S, beats=beats, n=n, p=p, m=m, p_holm=p_holm),
+        }
+    elif status == "dev_pass":
+        if untestable:
+            raise ValueError("an untestable Test cannot pass the development stage")
+        out = {
+            "heading": _render("heading_dev_pass", rule=rule, asset_name=an, mode=mode),
+            "cause_label": _render("cause_label_other"),
+            "cause": _render("cause_dev_pass"),
+            "verdict": _render("verdict_dev_pass", S=S, beats=beats, n=n, p_holm=p_holm, m=m, t0=t0, t1=t1),
+        }
+    elif status == "descriptive":
+        if untestable:
+            verdict, cause = _render("verdict_descriptive_untestable"), _render("cause_untestable")
+        else:
+            verdict = _render("verdict_descriptive", S=S, beats=beats, n=n, p=p)
+            if spot_mapped:
+                verdict += _render("verdict_spot_mapped")
+            cause = _render("cause_descriptive")
+        out = {
+            "heading": _render("heading_descriptive", rule=rule, asset_name=an, mode=mode),
+            "cause_label": _render("cause_label_other"),
+            "cause": cause,
+            "verdict": verdict,
+        }
+    else:
+        raise ValueError(f"unknown status {status!r}")
+    out["rank"] = rank
+    return out
+
+
+def detection_text(kind: str | None, *, d: str, n_active: str, m: str) -> str:
+    if kind == "permutation":
+        return _render("detection_permutation", d=d, n_active=n_active, m=m)
+    if kind == "analytic":
+        return _render("detection_analytic", d=d, n_active=n_active)
+    return _render("detection_none")
+
+
+def family_text(*, m: str, n_astrologer: str, n_pending: str) -> str:
+    t = _render("family_first", m=m, n_astrologer=n_astrologer, n_pending=n_pending)
+    if n_pending != "0":
+        t += _render("family_pending")
+    return t
+
+
+_PHASE_WORDS = {"new": "new phase", "first_quarter": "first quarter", "full": "full phase", "last_quarter": "last quarter"}
+
+
+def seance_text(kind: str | None, subtype: str | None, bodies: Sequence[str], position: str) -> str:
+    """The séance line of a trade, chosen by its entry reason (kind, subtype, position); no numbers."""
+    side = {"LONG": "long", "SHORT": "short"}[position]
+    names = [BODY_NAMES.get(b, b) for b in bodies]
+    if kind == "moon_phase" and subtype in _PHASE_WORDS:
+        if subtype == "last_quarter" and side == "long":
+            return _render("seance_wane_long")
+        if subtype == "first_quarter" and side == "short":
+            return _render("seance_wax_short")
+        return _render(f"seance_phase_{side}", phase=_PHASE_WORDS[subtype])
+    if kind == "mercury_retrograde":
+        return _render(f"seance_mercury_{side}" if subtype == "start" else f"seance_mercury_direct_{side}")
+    if kind == "lunar_eclipse":
+        return _render(f"seance_eclipse_{side}")
+    if kind == "aspect" and len(names) == 2 and subtype:
+        if tuple(bodies) == ("jupiter", "venus"):
+            return _render(f"seance_benefic_{side}", subtype=subtype)
+        return _render(f"seance_aspect_{side}", A=names[0], B=names[1], subtype=subtype)
+    if kind == "synthetic" and len(names) == 2 and subtype:
+        return _render(f"seance_synthetic_{side}", A=names[0], B=names[1], subtype=subtype)
+    return _render(f"seance_none_{side}")
+
+
+def event_label(kind: str, subtype: str, bodies: Sequence[str], *, synthetic: bool = False, orb: float | None = None) -> str:
+    """``label_text`` of an event entry (design "Text rules", event labels)."""
+    names = [BODY_NAMES.get(b, b) for b in bodies]
+    if synthetic:
+        if orb is None:
+            raise ValueError("a synthetic aspect window needs the orb of its rule window")
+        return _render("label_synthetic", A=names[0], B=names[1], orb=fmt_num(orb, 1) + "°", subtype=subtype)
+    if kind == "moon_phase":
+        return _render(f"label_moon_{subtype}")
+    if kind == "mercury_retrograde":
+        return _render(f"label_mercury_{subtype}")
+    if kind == "lunar_eclipse":
+        return _render(f"label_eclipse_{subtype}")
+    if kind == "aspect":
+        return _render("label_aspect", A=names[0], B=names[1], subtype=subtype)
+    return _render("label_other", kind=kind.replace("_", " "), subtype=subtype.replace("_", " "))
+
+
+# =============================================================================== sky snapshots
+
+
+def _year_instants(year: int, extra: int = 1) -> list[datetime]:
+    n = 366 if calendar.isleap(year) else 365
+    start = datetime(year, 1, 1, tzinfo=UTC)
+    return [start + timedelta(days=i) for i in range(n + extra)]
+
+
+def sky_year_lons(ephemeris: Any, year: int) -> dict[str, np.ndarray]:
+    """Body -> (n_days + 1,) geocentric apparent ecliptic-of-date longitudes at 00:00 UTC of each day.
+
+    The extra instant (1 January of the next year) gives the last day's retrograde flag.
+    """
+    instants = _year_instants(year)
+    return {b: np.asarray(sky.ecliptic_longitudes(ephemeris, b, instants)) for b in sky.SUPPORTED_BODIES}
+
+
+def _snapshot_arrays(lons: Mapping[str, np.ndarray]) -> dict[str, Any]:
+    """sign, deg10, retro, moon phase of the first n values of (n + 1,) longitude arrays."""
+    arrs = {b: np.asarray(lons[b], dtype=np.float64) for b in sky.SUPPORTED_BODIES}
+    n = arrs["sun"].size - 1
+    if n < 1 or any(a.shape != (n + 1,) for a in arrs.values()):
+        raise ValueError("every body needs the same (n_days + 1,) longitude array")
+    sign, deg10, retro = {}, {}, {}
+    for b in sky.SUPPORTED_BODIES:
+        l10 = lon10_array(arrs[b][:n])
+        sign[b] = [int(v) for v in (l10 // 300)]
+        deg10[b] = [int(v) for v in (l10 % 300)]
+        if b not in NO_RETRO_BODIES:
+            retro[b] = [int(v) for v in (_wrap180(arrs[b][1:] - arrs[b][:-1]) < 0.0)]
+    phi = _norm360(arrs["moon"][:n] - arrs["sun"][:n])
+    deg = moon_phase_deg(phi)
+    return {
+        "sign": sign, "deg10": deg10, "retro": retro,
+        "moon_phase_deg": [int(v) for v in deg], "moon_phase_name": [int(v) for v in phase_name_index(deg)],
+    }
+
+
+def _sky_year_payload(year: int, lons: Mapping[str, np.ndarray]) -> dict[str, Any]:
+    n = 366 if calendar.isleap(year) else 365
+    arrays = _snapshot_arrays(lons)
+    if len(arrays["moon_phase_deg"]) != n:
+        raise ValueError(f"sky year {year}: expected {n + 1} instants per body")
+    return {"year": int(year), "start_day": f"{year:04d}-01-01", "n_days": n, "instant_utc": "00:00:00Z", **arrays}
+
+
+def _sky_index_payload(cfg: BuildConfig) -> dict[str, Any]:
+    return {
+        "bodies": [{"id": b, "name": BODY_NAMES[b], "glyph": f"glyph-{b}"} for b in sky.SUPPORTED_BODIES],
+        "signs": [{"id": s, "name": SIGN_NAMES[i], "glyph": f"glyph-{s}"} for i, s in enumerate(sky.SIGNS)],
+        "moon_phase_names": [{"id": i, "name": nm} for i, nm in MOON_PHASE_NAMES],
+        "years": [
+            {"year": y, "path": f"sky/{y}.json", "start_day": f"{y:04d}-01-01",
+             "n_days": 366 if calendar.isleap(y) else 365}
+            for y in cfg.sky_years
+        ],
+    }
+
+
+# =============================================================================== events
+
+_SYNTH_RE = re.compile(
+    re.escape(rules.SYNTHETIC_WINDOW_PREFIX)
+    + r":(?P<angle>[a-z]+):(?P<a>[a-z]+)\+(?P<b>[a-z]+):(?P<ts>[0-9]{8}T[0-9]{6}Z)",
+    re.ASCII,
+)
+
+
+def is_synthetic_id(event_id: str) -> bool:
+    return isinstance(event_id, str) and event_id.startswith(rules.SYNTHETIC_WINDOW_PREFIX + ":")
+
+
+def parse_synthetic_id(event_id: str) -> tuple[str, str, tuple[str, str], datetime]:
+    """``aspect_window:<angle>:<a>+<b>:<stamp>`` -> ("aspect", angle, (a, b), instant)."""
+    m = _SYNTH_RE.fullmatch(event_id or "")
+    if m is None:
+        raise ValueError(f"malformed synthetic aspect-window id {event_id!r}")
+    a, b, angle = m["a"], m["b"], m["angle"]
+    if not a < b or a not in sky.SUPPORTED_BODIES or b not in sky.SUPPORTED_BODIES or angle not in sky.ASPECT_ANGLES:
+        raise ValueError(f"malformed synthetic aspect-window id {event_id!r}")
+    ts = datetime.strptime(m["ts"], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+    return "aspect", angle, (a, b), ts
+
+
+def describe_event_id(event_id: str) -> tuple[str, str, tuple[str, ...], datetime, bool]:
+    """(kind, subtype, bodies, instant, synthetic) of a sky event id or a synthetic window id."""
+    if is_synthetic_id(event_id):
+        k, s, b, t = parse_synthetic_id(event_id)
+        return k, s, b, t, True
+    k, s, b, t = sky.parse_event_id(event_id)
+    return k, s, b, t, False
+
+
+def event_longitudes(
+    ephemeris: Any, items: Sequence[tuple[str, datetime, tuple[str, ...]]]
+) -> dict[str, dict[str, float]]:
+    """``{event_id: {body: degrees}}`` at each item's instant, one batched call per body."""
+    per_body: dict[str, list[tuple[str, datetime]]] = {}
+    for eid, ts, bodies in items:
+        for b in bodies:
+            per_body.setdefault(b, []).append((eid, ts))
+    out: dict[str, dict[str, float]] = {eid: {} for eid, _, _ in items}
+    for b in sorted(per_body):
+        pairs = per_body[b]
+        lons = sky.ecliptic_longitudes(ephemeris, b, [t for _, t in pairs])
+        for (eid, _), lam in zip(pairs, lons):
+            out[eid][b] = float(lam)
+    return out
+
+
+def _day_of(cfg: BuildConfig, ts: datetime) -> int:
+    return int((ts - cfg.start) // timedelta(days=1))
+
+
+def _event_entry(cfg: BuildConfig, eid: str, lons: Mapping[str, Mapping[str, float]],
+                 pair_orbs: Mapping[tuple[str, str], float]) -> dict[str, Any]:
+    kind, subtype, bodies, ts, synthetic = describe_event_id(eid)
+    at = lons[eid]
+    return {
+        "id": eid, "synthetic": synthetic, "ts_utc": fmt_instant(ts), "day": _day_of(cfg, ts),
+        "kind": kind, "subtype": subtype, "bodies": list(bodies),
+        "lon10": {b: lon10_split(at[b])[0] for b in bodies},
+        "label_text": event_label(kind, subtype, bodies, synthetic=synthetic,
+                                  orb=pair_orbs.get(tuple(bodies)) if synthetic else None),
+    }
+
+
+def _selected_events(cfg: BuildConfig, events: Sequence[sky.SkyEvent],
+                     rule_pairs: Sequence[tuple[str, str]]) -> list[sky.SkyEvent]:
+    pairs = {tuple(p) for p in rule_pairs}
+    out = []
+    for e in events:
+        if e.kind not in cfg.event_kinds or not cfg.start <= e.ts_utc < cfg.end:
+            continue
+        if e.kind == "aspect" and tuple(e.bodies) not in pairs:
+            continue
+        out.append(e)
+    return out
+
+
+def _events_payload(
+    cfg: BuildConfig,
+    events: Sequence[sky.SkyEvent],
+    rule_pairs: Sequence[tuple[str, str]],
+    pair_orbs: Mapping[tuple[str, str], float],
+    referenced: Iterable[str],
+    lons: Mapping[str, Mapping[str, float]],
+) -> dict[str, Any]:
+    """events/dev.json: selection R10 in sky.detect order, extras merged by (ts_utc, id)."""
+    base = _selected_events(cfg, events, rule_pairs)
+    base_ids = [e.event_id for e in base]
+    seen = set(base_ids)
+    extras = []
+    for eid in sorted(set(referenced)):
+        if eid in seen:
+            continue
+        extras.append((describe_event_id(eid)[3], eid))
+    extras.sort()
+    merged: list[str] = []
+    j = 0
+    for e in base:
+        while j < len(extras) and extras[j] < (e.ts_utc, e.event_id):
+            merged.append(extras[j][1])
+            j += 1
+        merged.append(e.event_id)
+    merged.extend(eid for _, eid in extras[j:])
+    return {
+        "period": "dev", "start_day": cfg.period_start,
+        "events": [_event_entry(cfg, eid, lons, pair_orbs) for eid in merged],
+    }
+
+
+# =============================================================================== market
+
+
+def _all_long_frame(ohlcv: pd.DataFrame) -> pd.DataFrame:
+    """The same all-LONG frame as ``report.buy_and_hold``."""
+    idx = ohlcv.index
+    return pd.DataFrame(
+        {"position": ["LONG"] * len(idx), "rule_id": [report.BUY_AND_HOLD_RULE_ID] * len(idx),
+         "reason_event_id": [None] * len(idx)},
+        index=idx.copy(),
+    )
+
+
+def _bh_runs(inputs: BuildInputs) -> dict[str, engine.EngineResult]:
+    """Buy-and-hold engine runs at 1x, keyed ``"<asset>|<mode>"`` (reference only)."""
+    out = {}
+    for a in inputs.config.assets:
+        for mode in inputs.config.modes:
+            out[f"{a}|{mode}"] = engine.run(
+                inputs.ohlcv[a], _all_long_frame(inputs.ohlcv[a]), inputs.funding[a],
+                engine.EngineConfig(mode=mode, leverage=1, initial_equity=inputs.stake),
+            )
+    return out
+
+
+def _equity_multiples(res: engine.EngineResult, stake: float) -> np.ndarray:
+    return res.equity.to_numpy(dtype=np.float64) / stake
+
+
+def _extent(values: Sequence[float]) -> list[float]:
+    """``[min over values > 0, max]`` (R11), so a log axis never needs log(0)."""
+    pos = [v for v in values if v > 0]
+    if not pos:
+        raise ValueError("an extent needs at least one positive value")
+    return [min(pos), max(values)]
+
+
+def _liquidation_text(day: str, L: int, position: str, price: str, gapped: bool) -> str:
+    return _render("liquidation_gapped" if gapped else "liquidation_range",
+                   day=day, L=str(L), position=position, price=price)
+
+
+def _liquidation_record(liq: engine.Liquidation | None, L: int, trade_id: int | None = None) -> dict | None:
+    if liq is None:
+        return None
+    day = fmt_day(liq.day_utc)
+    price = fmt_price(liq.price)
+    rec = {"day": day, "price_display": price, "gapped": bool(liq.gapped), "position": liq.position,
+           "text": _liquidation_text(day, L, liq.position, price, bool(liq.gapped))}
+    if trade_id is not None:
+        rec["trade_id"] = int(trade_id)
+    return rec
+
+
+def _funding_paid(res: engine.EngineResult, stake: float) -> float:
+    """Funding paid by the position over the alive days, as a share of the stake (positive = paid)."""
+    fund = res.ledger["funding"].to_numpy(dtype=np.float64)
+    if res.liquidation is not None:
+        j = res.ledger.index.get_loc(res.liquidation.day_utc)
+        fund = fund[:j]
+    return float(fund.sum()) / stake
+
+
+def _bh_caveat(funding_paid: str, liq_day: str | None) -> str:
+    t = _render("caveat_bh", funding_paid=funding_paid)
+    if liq_day is not None:
+        t += _render("caveat_bh_liquidated", day=liq_day)
+    return t + _render("caveat_bh_tail")
+
+
+def _bh_series(inputs: BuildInputs, key: str, res: engine.EngineResult) -> dict[str, Any]:
+    ref = inputs.dev_report.buy_and_hold[key]
+    mode = key.split("|")[1]
+    eq = [q(x, 4) for x in _equity_multiples(res, inputs.stake)]
+    liq = _liquidation_record(res.liquidation, 1)
+    paid = fmt_pct(_funding_paid(res, inputs.stake)) if mode == "futures" else None
+    return {
+        "sample": "dev", "period": "dev", "label": "reference_only",
+        "equity": eq, "extent": _extent(eq),
+        "sharpe_display": fmt_sharpe(ref["sharpe"]),
+        "total_return_display": fmt_signed_pct(ref["total_return"]),
+        "liquidation": liq,
+        "funding_paid_display": paid,
+        "caveat_text": _bh_caveat(paid, liq["day"] if liq else None) if mode == "futures" else None,
+    }
+
+
+def _market_payload(inputs: BuildInputs, bh: Mapping[str, engine.EngineResult]) -> dict[str, Any]:
+    cfg = inputs.config
+    assets, extent = {}, {}
+    for a in cfg.assets:
+        close = [q(x, 2) for x in inputs.ohlcv[a]["close"].to_numpy(dtype=np.float64)]
+        extent[a] = [min(close), max(close)]
+        assets[a] = {"close": close, "extent": list(extent[a])}
+    return {
+        "period": "dev", "start_day": cfg.period_start, "n_days": cfg.n_days,
+        "assets": assets, "extent": extent,
+        "buy_and_hold": {key: _bh_series(inputs, key, res) for key, res in bh.items()},
+    }
+
+
+# =============================================================================== rules
+
+SOURCE_REF = "docs/astrologer-sources.md, Candidates table"
+_PHASE_LABEL = {"new": "new Moon", "first_quarter": "first-quarter Moon", "full": "full Moon",
+                "last_quarter": "last-quarter Moon"}
+
+
+def strip_markdown(cell: str) -> str:
+    """Remove Markdown emphasis, code spans and link syntax; collapse whitespace."""
+    s = re.sub(r"\[([^\]]*)\]\(([^)]*)\)", r"\1 (\2)", cell)
+    s = s.replace("**", "").replace("__", "").replace("`", "")
+    s = re.sub(r"(?<!\w)\*(\S[^*]*?)\*(?!\w)", r"\1", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def parse_sources(text: str, rule_ids: Sequence[str]) -> dict[str, str]:
+    """``{rule_id: source_text}`` from the "Sources" cell of the "Candidates" table (R20)."""
+    lines = text.splitlines()
+    try:
+        start = next(i for i, ln in enumerate(lines) if ln.strip().lower() == "## candidates")
+    except StopIteration:
+        raise ExportError(4, "docs/astrologer-sources.md has no '## Candidates' section") from None
+    table: list[list[str]] = []
+    for ln in lines[start + 1:]:
+        if ln.startswith("## "):
+            break
+        if ln.strip().startswith("|"):
+            table.append([c.strip() for c in ln.strip().strip("|").split("|")])
+    if len(table) < 2:
+        raise ExportError(4, "the Candidates table of docs/astrologer-sources.md is empty")
+    header = [strip_markdown(c).lower() for c in table[0]]
+    if "rule id" not in header or "sources" not in header:
+        raise ExportError(4, "the Candidates table needs 'Rule id' and 'Sources' columns")
+    ci, cs = header.index("rule id"), header.index("sources")
+    rows: dict[str, str] = {}
+    for row in table[1:]:
+        if all(set(c) <= set("-: ") for c in row):
+            continue
+        if len(row) != len(header):
+            raise ExportError(4, f"a Candidates table row has {len(row)} cells, the header {len(header)}")
+        rows[strip_markdown(row[ci])] = strip_markdown(row[cs])
+    missing = [r for r in rule_ids if not rows.get(r)]
+    if missing:
+        raise ExportError(4, f"docs/astrologer-sources.md has no Sources row for rule(s) {missing}")
+    return {r: rows[r] for r in rule_ids}
+
+
+def _spec_label(spec: rules.EventSpec) -> str:
+    k, s = spec.kind, spec.subtype
+    if k == "moon_phase" and s is not None:
+        return _PHASE_LABEL[s]
+    if k == "mercury_retrograde" and s is not None:
+        return "Mercury station retrograde" if s == "start" else "Mercury station direct"
+    if k == "sun_ingress":
+        return f"Sun's entry into {SIGN_NAMES[sky.SIGNS.index(s)]}" if s else "Sun's sign ingress"
+    if k == "moon_sign_ingress":
+        return f"Moon's entry into {SIGN_NAMES[sky.SIGNS.index(s)]}" if s else "Moon's sign ingress"
+    if k == "lunar_eclipse":
+        return f"{s} lunar eclipse" if s else "lunar eclipse"
+    if k == "moon_phase":
+        return "Moon phase"
+    return "Mercury station"
+
+
+def _join_or(items: Sequence[str]) -> str:
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " or " + items[-1]
+
+
+_ANGLE_NAME = {v: k for k, v in sky.ASPECT_ANGLES.items()}
+
+
+def _window_text(w: Any) -> str:
+    if isinstance(w, rules.FromToWindow):
+        return _render("windows_from_to", POS=w.position, start=_spec_label(w.start), end=_spec_label(w.end))
+    if isinstance(w, rules.AroundWindow):
+        vals = dict(POS=w.position, b=fmt_int(w.days_before), bh=fmt_int(24 * w.days_before),
+                    a=fmt_int(w.days_after), ah=fmt_int(24 * w.days_after), event=_spec_label(w.event))
+        if w.event.kind == "lunar_eclipse" and w.event.subtype is None:
+            return _render("windows_around_eclipse", **vals)
+        return _render("windows_around", **vals)
+    if isinstance(w, rules.AspectWindow):
+        return _render("windows_aspect", POS=w.position, A=BODY_NAMES[w.bodies[0]], B=BODY_NAMES[w.bodies[1]],
+                       orb=fmt_num(w.orb_deg, 1) + "°", names=_join_or([_ANGLE_NAME[g] for g in w.angles]),
+                       degrees=_join_or([_deg_text(g) for g in w.angles]))
+    raise TypeError(f"unknown window type {type(w).__name__}")
+
+
+def windows_text(rule: rules.Rule) -> str:
+    """Plain words for a rule's windows, from the parsed rule (Req 10.2)."""
+    return " ".join([_window_text(w) for w in rule.windows] + [_render("windows_flat")])
+
+
+def rule_parameter_tokens(rule: rules.Rule) -> set[str]:
+    """Number tokens the rule's own parameters allow in its texts (days, hours, orb, angles)."""
+    out: set[str] = set()
+    for w in rule.windows:
+        if isinstance(w, rules.AroundWindow):
+            out |= {fmt_int(w.days_before), fmt_int(w.days_after), fmt_int(24 * w.days_before),
+                    fmt_int(24 * w.days_after)}
+        elif isinstance(w, rules.AspectWindow):
+            out.add(fmt_num(w.orb_deg, 1) + "°")
+            out |= {_deg_text(g) for g in w.angles}
+    return out
+
+
+def _rules_payload(rule_set: rules.RuleSet, rules_sha256: str, sources: Mapping[str, str]) -> dict[str, Any]:
+    return {
+        "preregistered_on": rule_set.preregistered_on,
+        "rules_sha256": rules_sha256,
+        "rules": [
+            {
+                "id": r.id, "claim": r.claim, "source_text": sources[r.id], "source_ref": SOURCE_REF,
+                "windows_text": windows_text(r),
+                "declared_positions": [p for p in ("LONG", "FLAT", "SHORT") if p in r.declared_positions],
+            }
+            for r in rule_set.rules
+        ],
+    }
+
+
+# =============================================================================== runs
+
+
+def rle(codes: Sequence[int] | np.ndarray) -> list[list[int]]:
+    """Run-length encoding ``[start_index, length, code]`` of maximal runs; covers every day once."""
+    c = np.asarray(codes, dtype=np.int64)
+    if c.ndim != 1 or c.size == 0:
+        raise ValueError("rle needs a non-empty 1D code series")
+    change = np.flatnonzero(np.diff(c)) + 1
+    starts = np.concatenate(([0], change))
+    ends = np.concatenate((change, [c.size]))
+    return [[int(s), int(e - s), int(c[s])] for s, e in zip(starts, ends)]
+
+
+def _segments(held: np.ndarray) -> list[tuple[int, int, int]]:
+    """Maximal runs of equal non-zero held codes as (start, end inclusive, code)."""
+    return [(s, s + n - 1, code) for s, n, code in rle(held) if code != 0]
+
+
+def _reason_meta(event_id: Any) -> tuple[str | None, str | None, tuple[str, ...]]:
+    if not isinstance(event_id, str):
+        return None, None, ()
+    try:
+        kind, subtype, bodies, _, synthetic = describe_event_id(event_id)
+    except ValueError:
+        return None, None, ()
+    return ("synthetic" if synthetic else kind), subtype, bodies
+
+
+def _reason(v: Any) -> str | None:
+    return v if isinstance(v, str) else None
+
+
+def _years_label(start: datetime, end_exclusive: datetime) -> str:
+    y0, y1 = start.year, (end_exclusive - timedelta(days=1)).year
+    return str(y0) if y0 == y1 else f"{y0}\u2013{y1}"
+
+
+def _run_dev_block(
+    *, rule_id: str, asset: str, mode: str, frame: pd.DataFrame, ohlcv: pd.DataFrame, funding: pd.DataFrame | None,
+    leverages: Sequence[int], stake: float, years: str,
+    results: Mapping[int, engine.EngineResult] | None = None,
+) -> tuple[dict[str, Any], dict[int, engine.EngineResult]]:
+    """The ``dev`` block of a run file (without the untestable fields) and the engine results per leverage."""
+    idx = ohlcv.index
+    T = len(idx)
+    decision = report.position_codes(frame, "futures")
+    codes = report.position_codes(frame, mode)
+    held = np.concatenate(([0], codes[:-1])).astype(np.int64)
+    if results is None:
+        results = {L: engine.run(ohlcv, frame, funding, engine.EngineConfig(mode=mode, leverage=L, initial_equity=stake))
+                   for L in leverages}
+    results = {int(L): results[L] for L in leverages}
+    an = ASSET_NAMES.get(asset, asset)
+
+    # engine trades per leverage, keyed by entry day index
+    by_entry: dict[int, dict[int, dict]] = {}
+    for L, res in results.items():
+        m: dict[int, dict] = {}
+        for tr in res.trades.to_dict("records"):
+            m[int(idx.get_loc(tr["entry_day_utc"]))] = tr
+        by_entry[L] = m
+
+    trades: list[dict[str, Any]] = []
+    canon_of: dict[tuple[int, int], int] = {}  # (L, engine trade_id) -> canonical id
+    for s, e, code in _segments(held):
+        present = [L for L in results if s in by_entry[L]]
+        if not present:
+            continue
+        tid = len(trades)
+        exit_day = e + 1 if e + 1 < T else None
+        first = by_entry[present[0]][s]
+        signal_exit = next((by_entry[L][s] for L in present if by_entry[L][s]["exit_reason"] == "signal"), None)
+        entry = {
+            "trade_id": tid, "position": "LONG" if code > 0 else "SHORT",
+            "entry_decision_day": fmt_day(idx[s - 1]), "entry_day": fmt_day(idx[s]),
+            "exit_decision_day": fmt_day(idx[exit_day - 1]) if exit_day is not None else None,
+            "exit_day": fmt_day(idx[exit_day]) if exit_day is not None else None,
+            "entry_fill_price_display": fmt_price(first["entry_fill_price"]),
+            "exit_fill_price_display": fmt_price(signal_exit["exit_fill_price"]) if signal_exit is not None else None,
+            "reason_event_id": _reason(first["entry_reason_event_id"]),
+            "exit_reason_event_id": _reason(signal_exit["exit_reason_event_id"]) if signal_exit is not None else None,
+        }
+        kind, subtype, bodies = _reason_meta(entry["reason_event_id"])
+        entry["seance_text"] = seance_text(kind, subtype, bodies, entry["position"])
+        bl: dict[str, Any] = {}
+        for L in results:
+            tr = by_entry[L].get(s)
+            if tr is None:
+                bl[str(L)] = {"exists": False}
+                continue
+            if fmt_price(tr["entry_fill_price"]) != entry["entry_fill_price_display"]:
+                raise AssertionError(f"{rule_id} {asset} {mode}: entry fill differs across leverages on {entry['entry_day']}")
+            if tr["exit_reason"] == "signal" and (exit_day is None or tr["exit_day_utc"] != idx[exit_day]):
+                raise AssertionError(f"{rule_id} {asset} {mode} {L}x: signal exit off the canonical exit day")
+            if tr["exit_reason"] == "open_at_end" and exit_day is not None:
+                raise AssertionError(f"{rule_id} {asset} {mode} {L}x: open trade but the segment ends")
+            ee = float(tr["entry_equity"])
+            rec: dict[str, Any] = {
+                "exists": True, "exit_reason": tr["exit_reason"],
+                "pnl": q(tr["pnl"] / ee, 4),
+                "pnl_display": fmt_signed_pct(tr["pnl"] / ee) + " of equity",
+                "funding_display": (fmt_signed_pct(-tr["funding"] / ee) + " of equity") if mode == "futures" else None,
+                "costs_display": fmt_signed_pct(-(tr["commission"] + tr["slippage"]) / ee) + " of equity",
+            }
+            if tr["exit_reason"] == "liquidation":
+                rec["liquidation_day"] = fmt_day(tr["exit_day_utc"])
+            bl[str(L)] = rec
+            canon_of[(L, int(tr["trade_id"]))] = tid
+        entry["by_leverage"] = bl
+        trades.append(entry)
+    for L in results:
+        if len(by_entry[L]) != sum(1 for t in trades if t["by_leverage"][str(L)]["exists"]):
+            raise AssertionError(f"{rule_id} {asset} {mode} {L}x: an engine trade has no held segment")
+
+    equity, extent, extent_display, liquidation, summary, alt = {}, {}, {}, {}, {}, {}
+    for L, res in results.items():
+        k = str(L)
+        mult = _equity_multiples(res, stake)
+        eq = [q(x, 4) for x in mult]
+        equity[k] = eq
+        extent[k] = _extent(eq)
+        extent_display[k] = [fmt_multiple(extent[k][0]), fmt_multiple(extent[k][1])]
+        liq = res.liquidation
+        liquidation[k] = _liquidation_record(liq, L, canon_of[(L, int(liq.trade_id))] if liq is not None else None)
+        met = report.run_metrics(res, codes)
+        final = fmt_multiple(mult[-1])
+        s = {
+            "sharpe_display": fmt_sharpe(met["sharpe"]),
+            "total_return_display": fmt_signed_pct(met["total_return"]),
+            "max_drawdown_display": fmt_pct(met["max_drawdown"]),
+            "final_equity_display": final,
+            "trade_count": int(met["trade_count"]),
+        }
+        text = _render("run_summary", L=k, final=final, tr=s["total_return_display"], S=s["sharpe_display"],
+                       mdd=s["max_drawdown_display"], trades=fmt_int(s["trade_count"]))
+        a_text = _render("run_alt", rule=rule_id, asset_name=an, mode=mode, L=k, years=years, final=final,
+                         min=extent_display[k][0], max=extent_display[k][1])
+        if liq is not None:
+            text += _render("run_summary_liquidated", day=liquidation[k]["day"])
+            a_text += _render("run_alt_liquidated", day=liquidation[k]["day"])
+        if L > 1:
+            text += _render("run_summary_leverage")
+        s["text"] = text
+        summary[k] = s
+        alt[k] = a_text
+    dev = {
+        "period": "dev", "sample": "dev", "start_day": fmt_day(idx[0]), "n_days": T,
+        "rule_positions": rle(decision), "held": rle(held),
+        "spot_mapped": bool(mode == "spot" and (decision < 0).any()),
+        "leverages": [str(L) for L in results],
+        "equity": equity, "extent": extent, "extent_display": extent_display,
+        "liquidation": liquidation, "summary": summary, "trades": trades, "alt_text": alt,
+    }
+    return dev, dict(results)
+
+
+def _run_payload(inputs: BuildInputs, rule_id: str, asset: str, mode: str
+                 ) -> tuple[dict[str, Any], dict[int, engine.EngineResult]]:
+    cfg = inputs.config
+    dev, results = _run_dev_block(
+        rule_id=rule_id, asset=asset, mode=mode, frame=inputs.positions[(rule_id, asset)], ohlcv=inputs.ohlcv[asset],
+        funding=inputs.funding[asset], leverages=cfg.leverages(mode), stake=inputs.stake,
+        years=_years_label(cfg.start, cfg.end),
+    )
+    v = inputs.verdict(rule_id, asset, mode)
+    dev["untestable"] = bool(v.untestable)
+    dev["untestable_text"] = _render("untestable") if v.untestable else None
+    doc = {"oracle": "astrologer", "rule_id": rule_id, "asset": asset, "mode": mode, "dev": dev, "test": dict(SEALED)}
+    return doc, results
+
+
+# =============================================================================== Chance
+
+
+def day_index(T: int, step: int) -> list[int]:
+    """Decimated days ``[0, step, 2 step, ...]`` plus the last day (R15)."""
+    idx = list(range(0, T, step))
+    if idx[-1] != T - 1:
+        idx.append(T - 1)
+    return idx
+
+
+def histogram(sharpes: Sequence[float], real_x: float, bins: int) -> dict[str, Any]:
+    """Pinned bin rule (design "Histogram") over the exported 3-decimal values; the real one is not counted."""
+    vals = [Decimal(repr(float(s))) for s in sharpes]
+    rx = Decimal(repr(float(real_x)))
+    allv = vals + [rx]
+    lo = min(allv).quantize(Decimal("0.01"), rounding=ROUND_FLOOR)
+    hi = max(allv).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+    step = ((hi - lo) / bins).quantize(Decimal("0.001"), rounding=ROUND_CEILING)
+    step = max(step, Decimal("0.001"))
+    edges = [lo + i * step for i in range(bins + 1)]
+    counts = [0] * bins
+    for v in vals:
+        i = bisect.bisect_right(edges, v) - 1
+        counts[min(max(i, 0), bins - 1)] += 1
+    return {"edges": [q(float(e), 3) for e in edges], "counts": counts, "real_x": q(float(rx), 3)}
+
+
+def _chance_payload(inputs: BuildInputs, rule_id: str, asset: str, mode: str,
+                    run_1x: engine.EngineResult, bh: engine.EngineResult, bh_series: Mapping[str, Any]) -> dict[str, Any]:
+    cfg = inputs.config
+    v = inputs.verdict(rule_id, asset, mode)
+    an = ASSET_NAMES.get(asset, asset)
+    method = v.null.method
+    n_null = int(v.n_null)
+    real_disp = fmt_sharpe(v.dev["sharpe"])
+    dev: dict[str, Any] = {
+        "period": "dev", "method": method, "n_null": n_null, "n_admissible": int(v.null.n_admissible),
+        "beats": int(v.beats), "untestable": bool(v.untestable), "real_sharpe_display": real_disp,
+    }
+    if mode == "futures":
+        dev["buy_and_hold_caveat_text"] = bh_series["caveat_text"]
+        dev["buy_and_hold_funding_paid_display"] = bh_series["funding_paid_display"]
+        dev["buy_and_hold_liquidation_day"] = bh_series["liquidation"]["day"] if bh_series["liquidation"] else None
+    else:
+        dev["buy_and_hold_caveat_text"] = None
+        dev["buy_and_hold_funding_paid_display"] = None
+        dev["buy_and_hold_liquidation_day"] = None
+    if method == "degenerate_constant":
+        dev.update({
+            "method_text": _render("chance_method_degenerate"), "untestable_text": _render("untestable"),
+            "sharpes": [], "histogram": None, "median_display": None, "p_display": None,
+            "rank_text": _render("rank_untestable"), "cloud": None,
+            "alt_text": _render("chance_alt_untestable", rule=rule_id, asset_name=an, mode=mode),
+        })
+        return {"test_key": v.test_key, "dev": dev, "test": dict(SEALED)}
+    exhaustive = method == "circular_shift_exhaustive"
+    sh = [q(s, 3) for s in v.null.sharpes.tolist()]
+    med = fmt_sharpe(v.null.summary()["median"])
+    n_txt, beats_txt = fmt_int(n_null), fmt_int(int(v.beats))
+    mt = _render("chance_method_exhaustive" if exhaustive else "chance_method", n=n_txt,
+                 min_shift=fmt_int(report.MIN_SHIFT_DAYS))
+    if mode == "futures":
+        mt += _render("chance_method_futures")
+    # Cloud: the first n_curves offsets in drawn order, the same null that produced p (Req 3.3).
+    n = min(cfg.cloud_n_curves, n_null)
+    off = np.asarray(v.null.offsets[:n], dtype=np.int64)
+    cfg1 = engine.EngineConfig(mode=mode, leverage=1, initial_equity=inputs.stake)
+    mkt = engine.prepare_market(inputs.ohlcv[asset], inputs.funding[asset], cfg1)
+    codes = report.position_codes(inputs.positions[(rule_id, asset)], mode)
+    E = report.null_equity_curves(mkt, codes, cfg1, off)
+    T = cfg.n_days
+    di = day_index(T, cfg.cloud_step_days)
+    curves = [[milli(E[r, d] / inputs.stake) for d in di] for r in range(n)]
+    orc_m = _equity_multiples(run_1x, inputs.stake)
+    bh_m = _equity_multiples(bh, inputs.stake)
+    oracle = [milli(orc_m[d]) for d in di]
+    bhm = [milli(bh_m[d]) for d in di]
+    allpos = [x for row in curves for x in row] + oracle + bhm
+    final = fmt_multiple(orc_m[-1])
+    dev.update({
+        "method_text": mt, "untestable_text": None, "sharpes": sh,
+        "histogram": histogram(sh, q(v.dev["sharpe"], 3), cfg.histogram_bins),
+        "median_display": med, "p_display": fmt_p(int(v.k), n_null),
+        "rank_text": _render("rank_exhaustive" if exhaustive else "rank", S=real_disp, beats=beats_txt, n=n_txt, med=med),
+        "cloud": {
+            "sample": "dev", "n_curves": n, "of": n_null, "step_days": cfg.cloud_step_days, "day_index": di,
+            "curves_milli": curves, "oracle_milli": oracle, "buy_and_hold_milli": bhm,
+            "extent_milli": [int(v_) for v_ in _extent(allpos)], "offsets": [int(x) for x in off],
+            "oracle_final_display": final,
+        },
+        "alt_text": _render("chance_alt", n_curves=fmt_int(n), n=n_txt, rule=rule_id, asset_name=an, mode=mode,
+                            step=fmt_int(cfg.cloud_step_days), final=final, beats=beats_txt),
+    })
+    return {"test_key": v.test_key, "dev": dev, "test": dict(SEALED)}
+
+
+# =============================================================================== verdicts
+
+
+def resolve_detection(headline: str | None, mde_perm: float | None, mde_analytic: float | None,
+                      reasons: Sequence[str]) -> tuple[str | None, float | None, list[str]]:
+    """Headline detection limit (R16): permutation unless its gap or value is not positive, then analytic."""
+    warn: list[str] = []
+    if headline == "permutation" and mde_perm is not None:
+        if "non_positive_gap" in reasons or not mde_perm > 0:
+            warn.append("non_positive_gap" if "non_positive_gap" in reasons else "non_positive_permutation_limit")
+            if mde_analytic is not None:
+                return "analytic", float(mde_analytic), warn
+            return None, None, warn
+        return "permutation", float(mde_perm), warn
+    if mde_analytic is not None and headline in ("analytic", "permutation"):
+        return "analytic", float(mde_analytic), warn
+    return None, None, warn
+
+
+def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, Any]:
+    det = v.detection
+    kind, value, warn = resolve_detection(det.headline, det.mde_perm, det.mde_analytic, det.reasons)
+    untestable = bool(v.untestable)
+    S = fmt_sharpe(v.dev["sharpe"])
+    med = fmt_sharpe(v.null.summary()["median"]) if not untestable else None
+    p = fmt_p(int(v.k), int(v.n_null)) if not untestable else None
+    p_holm = fmt_p4(v.p_holm) if v.in_family and v.p_holm is not None else None
+    frame = inputs.positions[(v.rule_id, v.asset)]
+    spot_mapped = bool(v.mode == "spot" and (report.position_codes(frame, "futures") < 0).any())
+    texts = certificate_texts(
+        v.status, rule=v.rule_id, asset=v.asset, mode=v.mode, S=S, beats=fmt_int(int(v.beats)),
+        n=fmt_int(int(v.n_null)), p=p or "", m=fmt_int(m), p_holm=p_holm or "", med=med or "",
+        exhaustive=v.null.method == "circular_shift_exhaustive", spot_mapped=spot_mapped, untestable=untestable,
+        cfg=inputs.config,
+    )
+    d = fmt_detection(value) if value is not None else None
+    texts["detection"] = detection_text(kind, d=d or "", n_active=fmt_int(int(det.n_active)), m=fmt_int(m))
+    return {
+        "test_key": v.test_key, "oracle": v.oracle, "rule_id": v.rule_id, "asset": v.asset, "mode": v.mode,
+        "leverage": int(v.leverage), "question": v.question, "in_family": bool(v.in_family), "status": v.status,
+        "untestable": untestable, "holm_pass": None if v.holm_pass is None else bool(v.holm_pass), "alive": None,
+        "lines": {"dev_sharpe": S, "chance_median": med, "p": p, "p_holm": p_holm, "m": fmt_int(m),
+                  "detection": d, "detection_kind": kind},
+        "texts": texts,
+        "notes": {
+            "k": int(v.k), "n_null": int(v.n_null), "beats": int(v.beats), "n_admissible": int(v.null.n_admissible),
+            "n_active": int(det.n_active), "n_liquidated": int(v.null.n_liquidated), "method": v.null.method,
+            "warnings": list(v.warnings) + warn,
+            "detection_fraction": q(value, 6) if value is not None else None,
+        },
+        "test": dict(SEALED),
+    }
+
+
+def _ordered_verdicts(inputs: BuildInputs) -> list[report.Verdict]:
+    fam = inputs.dev_report.family
+    by_key = {v.test_key: v for v in inputs.dev_report.verdicts}
+    out = [by_key[k] for k in fam.keys if k in by_key]
+    rix = {r.id: i for i, r in enumerate(inputs.rule_set.rules)}
+    aix = {a: i for i, a in enumerate(inputs.config.assets)}
+    mix = {mo: i for i, mo in enumerate(inputs.config.modes)}
+    rest = [v for v in inputs.dev_report.verdicts if v.test_key not in fam.keys]
+    rest.sort(key=lambda v: (rix[v.rule_id], aix[v.asset], mix[v.mode]))
+    return out + rest
+
+
+def _verdicts_payload(inputs: BuildInputs) -> dict[str, Any]:
+    fam = inputs.dev_report.family
+    m = int(fam.m)
+    n_astro = sum(1 for k in fam.keys if k.startswith("astrologer|"))
+    n_pend = len(fam.pending)
+    certs = [_certificate(inputs, v, m) for v in _ordered_verdicts(inputs)]
+    astro = [c for c in certs if c["in_family"] and c["oracle"] == "astrologer"]
+    n_pass = sum(1 for c in astro if c["holm_pass"])
+    if n_pass == 0:
+        min_p = min((v.p_holm for v in inputs.dev_report.verdicts if v.in_family and v.oracle == "astrologer"),
+                    default=1.0)
+        summary = _render("summary_none_pass", n=fmt_int(len(astro)), min_p_holm=fmt_p4(min_p))
+    else:
+        summary = _render("summary_some_pass", k=fmt_int(n_pass), n=fmt_int(len(astro)))
+    return {
+        "family": {
+            "keys": list(fam.keys), "m": m, "alpha_display": "0.05", "family_complete": bool(fam.family_complete),
+            "pending": list(fam.pending), "pending_owner": bool(fam.pending_owner),
+            "n_astrologer": n_astro, "n_pending": n_pend,
+            "text": family_text(m=fmt_int(m), n_astrologer=fmt_int(n_astro), n_pending=fmt_int(n_pend)),
+        },
+        "oracle_summary_text": {"astrologer": summary, "machine": None},
+        "oracle_summary_counts": {"astrologer": {"n_tests": len(astro), "n_pass": n_pass}},
+        "certificates": certs,
+    }
+
+
+# =============================================================================== manifest and assembly
+
+
+def config_sha256(cfg: BuildConfig) -> str:
+    return sha256_hex(canonical_json(dataclasses.asdict(cfg)))
+
+
+def market_inputs_sha256(market_files: Sequence[tuple[str, str]]) -> str:
+    return sha256_hex(canonical_json([[p, h] for p, h in market_files]))
+
+
+def build_id(inputs: BuildInputs) -> str:
+    """sha256 of the canonical JSON of the export inputs (design "build_id"); no time, host or path."""
+    import astral_autopsy
+
+    return sha256_hex(canonical_json({
+        "contract_version": inputs.config.contract_version, "package_version": astral_autopsy.__version__,
+        "config_sha256": config_sha256(inputs.config), "rules_sha256": inputs.rules_bytes_sha256,
+        "sources_sha256": inputs.sources_sha256, "reference_report_sha256": inputs.reference_sha256,
+        "ephemeris_sha256": inputs.ephemeris_sha256,
+        "market_files": [[p, h] for p, h in sorted(inputs.market_files)],
+        "versions": dict(inputs.versions),
+    }))
+
+
+def _pct_text(x: float) -> str:
+    """``0.001 -> "0.1%"``: a cost rate as a percentage with its significant decimals."""
+    d = (_dec(x) * 100).normalize()
+    return format(d, "f") + "%"
+
+
+def _manifest_payload(inputs: BuildInputs, files: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    import astral_autopsy
+
+    cfg = inputs.config
+    ec = engine.EngineConfig(mode="futures")
+    test0, test1 = _parse_day(cfg.test_start), _parse_day(cfg.test_end_exclusive)
+    last_sky = max(cfg.sky_years)
+    commission, slippage = _pct_text(ec.commission), _pct_text(ec.slippage)
+    return {
+        "contract_version": cfg.contract_version, "package_version": astral_autopsy.__version__,
+        "fixture": bool(cfg.fixture),
+        "inputs": {
+            "rules_path": cfg.rules_path, "rules_sha256": inputs.rules_bytes_sha256,
+            "config_sha256": config_sha256(cfg), "sources_sha256": inputs.sources_sha256,
+            "reference_report_sha256": inputs.reference_sha256, "ephemeris_sha256": inputs.ephemeris_sha256,
+            "market_inputs_sha256": market_inputs_sha256(sorted(inputs.market_files)),
+            "n_market_files": len(inputs.market_files), **{k: str(v) for k, v in inputs.versions.items()},
+        },
+        "disclaimer": {"full": list(DISCLAIMER_FULL), "short": DISCLAIMER_SHORT},
+        "periods": {
+            "dev": {"start_day": cfg.period_start, "end_day": fmt_day(cfg.end - timedelta(days=1)), "n_days": cfg.n_days},
+            "test": {"start_day": cfg.test_start, "end_day": fmt_day(test1 - timedelta(days=1)),
+                     "n_days": (test1 - test0).days},
+        },
+        "test_period": dict(SEALED),
+        "stake": {"value": int(cfg.stake_usdt), "unit": "USDT", "display": f"{cfg.stake_usdt:,} paper USDT"},
+        "costs": {"commission": ec.commission, "slippage": ec.slippage,
+                  "display": f"{commission} commission + {slippage} slippage per fill"},
+        "sky": {"covered_start_day": f"{min(cfg.sky_years):04d}-01-01", "covered_end_day": f"{last_sky:04d}-12-31",
+                "instant_utc": cfg.sky_instant_utc, "frame": "geocentric, tropical ecliptic of date"},
+        "availability": dict(AVAILABILITY),
+        "methods": {
+            "fills_text": _render("methods_fills"),
+            "costs_text": _render("methods_costs", commission=commission, slippage=slippage),
+            "futures_text": _render("methods_futures"),
+            "funding_text": _render("methods_funding"),
+            "leverage_text": _render("methods_leverage"),
+        },
+        "files": list(files),
+    }
+
+
+def _envelope(schema: str, bid: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+    if any(k in payload for k in ("schema", "schema_version", "build_id")):
+        raise ValueError("payloads must not set envelope fields")
+    return {"schema": schema, "schema_version": SCHEMA_VERSION, "build_id": bid, **payload}
+
+
+def referenced_event_ids(docs: Iterable[Mapping[str, Any]]) -> list[str]:
+    ids: set[str] = set()
+    for doc in docs:
+        for t in doc["dev"]["trades"]:
+            for k in ("reason_event_id", "exit_reason_event_id"):
+                if t[k] is not None:
+                    ids.add(t[k])
+    return sorted(ids)
+
+
+def build_files(inputs: BuildInputs) -> dict[str, bytes]:
+    """Every Data file in memory, path -> exact bytes; manifest last (pure: no file, clock or network)."""
+    cfg = inputs.config
+    bid = build_id(inputs)
+    docs: dict[str, tuple[str, dict]] = {}
+    docs["sky/index.json"] = (SCHEMA_SKY_INDEX, _sky_index_payload(cfg))
+    for y in cfg.sky_years:
+        docs[f"sky/{y}.json"] = (SCHEMA_SKY_YEAR, _sky_year_payload(y, inputs.sky_years[y]))
+    bh = _bh_runs(inputs)
+    market_doc = _market_payload(inputs, bh)
+    docs["market/dev.json"] = (SCHEMA_MARKET, market_doc)
+    docs["astrologer/rules.json"] = (SCHEMA_RULES, _rules_payload(inputs.rule_set, inputs.rules_bytes_sha256, inputs.sources))
+    run_docs = []
+    for r in inputs.rule_set.rules:
+        for a in cfg.assets:
+            for mode in cfg.modes:
+                doc, results = _run_payload(inputs, r.id, a, mode)
+                run_docs.append(doc)
+                docs[f"runs/astrologer/{r.id}/{a}-{mode}.json"] = (SCHEMA_RUN, doc)
+                key = f"{a}|{mode}"
+                docs[f"chance/astrologer/{r.id}/{a}-{mode}.json"] = (
+                    SCHEMA_CHANCE, _chance_payload(inputs, r.id, a, mode, results[1], bh[key],
+                                                   market_doc["buy_and_hold"][key]))
+    docs["events/dev.json"] = (SCHEMA_EVENTS, _events_payload(
+        cfg, inputs.events, inputs.rule_pairs, inputs.pair_orbs(), referenced_event_ids(run_docs), inputs.event_lons))
+    docs["verdicts.json"] = (SCHEMA_VERDICTS, _verdicts_payload(inputs))
+    out: dict[str, bytes] = {}
+    entries = []
+    for path in sorted(docs):
+        schema, payload = docs[path]
+        b = canonical_json(_envelope(schema, bid, payload))
+        out[path] = b
+        entries.append({"path": path, "schema": schema, "schema_version": SCHEMA_VERSION,
+                        "bytes": len(b), "sha256": sha256_hex(b)})
+    out["manifest.json"] = canonical_json(_envelope(SCHEMA_MANIFEST, bid, _manifest_payload(inputs, entries)))
+    return out
+
+
+# =============================================================================== validation
+
+_SCHEMA_OF = (
+    (r"manifest\.json", SCHEMA_MANIFEST), (r"sky/index\.json", SCHEMA_SKY_INDEX), (r"sky/\d{4}\.json", SCHEMA_SKY_YEAR),
+    (r"events/dev\.json", SCHEMA_EVENTS), (r"market/dev\.json", SCHEMA_MARKET),
+    (r"astrologer/rules\.json", SCHEMA_RULES), (r"runs/astrologer/[^/]+/[^/]+\.json", SCHEMA_RUN),
+    (r"chance/astrologer/[^/]+/[^/]+\.json", SCHEMA_CHANCE), (r"verdicts\.json", SCHEMA_VERDICTS),
+)
+_REQUIRED: Mapping[str, tuple[str, ...]] = {
+    SCHEMA_MANIFEST: ("contract_version", "package_version", "fixture", "inputs", "disclaimer", "periods",
+                      "test_period", "stake", "costs", "sky", "availability", "methods", "files"),
+    SCHEMA_SKY_INDEX: ("bodies", "signs", "moon_phase_names", "years"),
+    SCHEMA_SKY_YEAR: ("year", "start_day", "n_days", "instant_utc", "sign", "deg10", "retro", "moon_phase_deg",
+                      "moon_phase_name"),
+    SCHEMA_EVENTS: ("period", "start_day", "events"),
+    SCHEMA_MARKET: ("period", "start_day", "n_days", "assets", "extent", "buy_and_hold"),
+    SCHEMA_RULES: ("preregistered_on", "rules_sha256", "rules"),
+    SCHEMA_RUN: ("oracle", "rule_id", "asset", "mode", "dev", "test"),
+    SCHEMA_CHANCE: ("test_key", "dev", "test"),
+    SCHEMA_VERDICTS: ("family", "oracle_summary_text", "certificates"),
+}
+_REQUIRED_DEV: Mapping[str, tuple[str, ...]] = {
+    SCHEMA_RUN: ("period", "sample", "start_day", "n_days", "rule_positions", "held", "spot_mapped", "leverages",
+                 "equity", "extent", "liquidation", "summary", "trades", "alt_text", "untestable", "untestable_text"),
+    SCHEMA_CHANCE: ("period", "method", "method_text", "n_null", "n_admissible", "untestable", "untestable_text",
+                    "sharpes", "histogram", "real_sharpe_display", "median_display", "p_display", "rank_text",
+                    "cloud", "alt_text"),
+}
+_TRADE_KEYS = ("trade_id", "position", "entry_decision_day", "entry_day", "exit_decision_day", "exit_day",
+               "entry_fill_price_display", "exit_fill_price_display", "reason_event_id", "exit_reason_event_id",
+               "seance_text", "by_leverage")
+_CERT_KEYS = ("test_key", "oracle", "rule_id", "asset", "mode", "leverage", "question", "in_family", "status",
+              "untestable", "holm_pass", "alive", "lines", "texts", "notes", "test")
+
+
+def schema_for(path: str) -> str | None:
+    for rx, schema in _SCHEMA_OF:
+        if re.fullmatch(rx, path):
+            return schema
+    return None
+
+
+def _decimals_ok(values: Iterable[Any], n: int) -> bool:
+    return all(isinstance(v, float) and q(v, n) == v for v in values)
+
+
+def _check_shapes(path: str, doc: Any, problems: list[Problem]) -> None:
+    def bad(detail: str) -> None:
+        problems.append(Problem("schema", path, detail))
+
+    schema = schema_for(path)
+    if schema is None:
+        return bad("no schema is defined for this path")
+    if not isinstance(doc, dict):
+        return bad("the file is not a JSON object")
+    if doc.get("schema") != schema or doc.get("schema_version") != SCHEMA_VERSION:
+        bad(f"envelope must be schema {schema!r}, schema_version {SCHEMA_VERSION}")
+    if not (isinstance(doc.get("build_id"), str) and re.fullmatch(r"[0-9a-f]{64}", doc["build_id"])):
+        bad("build_id must be 64 lowercase hex digits")
+    missing = [k for k in _REQUIRED[schema] if k not in doc]
+    if missing:
+        return bad(f"missing keys {missing}")
+    if schema in _REQUIRED_DEV:
+        miss = [k for k in _REQUIRED_DEV[schema] if k not in doc["dev"]]
+        if miss:
+            return bad(f"dev block misses keys {miss}")
+    if schema == SCHEMA_RUN:
+        d = doc["dev"]
+        for L in d["leverages"]:
+            if not _decimals_ok(d["equity"][L], 4):
+                bad(f"equity[{L}] values must be floats rounded to 4 decimals")
+            for k in ("sharpe_display", "total_return_display", "max_drawdown_display", "final_equity_display",
+                      "trade_count", "text"):
+                if k not in d["summary"][L]:
+                    bad(f"summary[{L}] misses {k}")
+        for t in d["trades"]:
+            if any(k not in t for k in _TRADE_KEYS) or set(t["by_leverage"]) != set(d["leverages"]):
+                bad(f"trade {t.get('trade_id')} misses fields or leverages")
+            elif not _decimals_ok([b["pnl"] for b in t["by_leverage"].values() if b.get("exists")], 4):
+                bad(f"trade {t['trade_id']}: pnl must be rounded to 4 decimals")
+    elif schema == SCHEMA_CHANCE:
+        d = doc["dev"]
+        if not _decimals_ok(d["sharpes"], 3):
+            bad("sharpes must be floats rounded to 3 decimals")
+        if d["histogram"] is not None and not _decimals_ok(d["histogram"]["edges"] + [d["histogram"]["real_x"]], 3):
+            bad("histogram edges must be rounded to 3 decimals")
+        if d["cloud"] is not None:
+            c = d["cloud"]
+            ints = [x for row in c["curves_milli"] for x in row] + c["oracle_milli"] + c["buy_and_hold_milli"]
+            if not all(type(x) is int for x in ints):
+                bad("cloud values must be integers (thousandths of the stake)")
+    elif schema == SCHEMA_MARKET:
+        for a, v in doc["assets"].items():
+            if not _decimals_ok(v["close"], 2):
+                bad(f"close of {a} must be rounded to 2 decimals")
+        for key, s in doc["buy_and_hold"].items():
+            if not _decimals_ok(s["equity"], 4):
+                bad(f"buy_and_hold {key} equity must be rounded to 4 decimals")
+    elif schema == SCHEMA_VERDICTS:
+        for c in doc["certificates"]:
+            if any(k not in c for k in _CERT_KEYS):
+                bad(f"certificate {c.get('test_key')} misses fields")
+            df = c.get("notes", {}).get("detection_fraction")
+            if df is not None and not _decimals_ok([df], 6):
+                bad(f"certificate {c.get('test_key')}: detection_fraction must be rounded to 6 decimals")
+    elif schema == SCHEMA_SKY_YEAR:
+        vals = [x for arr in list(doc["sign"].values()) + list(doc["deg10"].values()) + list(doc["retro"].values())
+                for x in arr] + doc["moon_phase_deg"] + doc["moon_phase_name"]
+        if not all(type(x) is int for x in vals):
+            bad("sky values must be integers")
+
+
+def _check_manifest(files: Mapping[str, bytes], docs: Mapping[str, Any], problems: list[Problem]) -> None:
+    man = docs.get("manifest.json")
+    if not isinstance(man, dict) or "files" not in man:
+        problems.append(Problem("schema", "manifest.json", "manifest.json is missing"))
+        return
+    listed = [f.get("path") for f in man["files"]]
+    if listed != sorted(listed) or len(set(listed)) != len(listed):
+        problems.append(Problem("schema", "manifest.json", "files must be sorted by path, without duplicates"))
+    others = sorted(p for p in files if p != "manifest.json")
+    if listed != others:
+        problems.append(Problem("schema", "manifest.json", "files must list every other Data file and only those"))
+    for f in man["files"]:
+        p = f.get("path")
+        if p in files and (f.get("bytes") != len(files[p]) or f.get("sha256") != sha256_hex(files[p])
+                           or f.get("schema") != schema_for(p) or f.get("schema_version") != SCHEMA_VERSION):
+            problems.append(Problem("schema", "manifest.json", f"entry for {p} does not match its bytes or schema"))
+    ids = {d.get("build_id") for d in docs.values() if isinstance(d, dict)}
+    if len(ids) != 1:
+        problems.append(Problem("schema", "manifest.json", "files carry different build_id values"))
+
+
+# ------------------------------------------------------------------ seal scan
+
+_TRADE_DAY_KEYS = ("entry_decision_day", "entry_day", "exit_decision_day", "exit_day", "liquidation_day")
+
+
+def _jpath(path: tuple) -> str:
+    out = ""
+    for p in path:
+        out += f"[{p}]" if isinstance(p, int) else (f".{p}" if out else str(p))
+    return out
+
+
+def _date_allowed(file: str, path: tuple) -> bool:
+    if any(isinstance(p, str) and (p.endswith("_text") or p == "texts") for p in path):
+        return False
+    if file.startswith("sky/"):
+        return True
+    if file == "manifest.json":
+        return path[:2] == ("periods", "test") or path == ("sky", "covered_end_day")
+    if file == "events/dev.json":
+        return len(path) == 3 and path[0] == "events" and path[2] in ("ts_utc", "id")
+    if file == "astrologer/rules.json":
+        return path == ("preregistered_on",)  # the pre-registration date (Req 10.1), not test-period data
+    return False
+
+
+def _rle_total(rle_: Any) -> int:
+    return sum(int(x[1]) for x in rle_) if isinstance(rle_, list) else -1
+
+
+def seal_scan(files: Mapping[str, bytes], cfg: BuildConfig) -> list[Problem]:
+    """Seal guards (design "Seal guards"): sealed blocks, dev-only periods, lengths and no test-period date."""
+    T = cfg.n_days
+    problems: list[Problem] = []
+
+    def bad(file: str, path: tuple, detail: str) -> None:
+        problems.append(Problem("seal", file, f"{_jpath(path) or '<root>'}: {detail}"))
+
+    for file, b in files.items():
+        doc = json.loads(b)
+        in_sky = file.startswith("sky/")
+        test_labels = file == "manifest.json"
+
+        def walk(node: Any, path: tuple) -> None:
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    p = path + (k,)
+                    labels = test_labels and p[:2] == ("periods", "test")
+                    if k == "test" and not labels and v != SEALED:
+                        bad(file, p, "a test block must be exactly {\"status\": \"sealed\"}")
+                    if k == "period" and v != "dev":
+                        bad(file, p, "period must be \"dev\"")
+                    if k == "start_day" and not in_sky and not labels and v != cfg.period_start:
+                        bad(file, p, f"start_day must be {cfg.period_start}")
+                    if k == "n_days" and not in_sky and not labels and v != T:
+                        bad(file, p, f"n_days must be {T}")
+                    if k in _TRADE_DAY_KEYS and v is not None and not (isinstance(v, str) and v < cfg.test_start):
+                        bad(file, p, "a trade day must lie before the test period")
+                    if k == "alive" and v is not None:
+                        bad(file, p, "alive must be null while the test period is sealed")
+                    walk(v, p)
+            elif isinstance(node, list):
+                for i, v in enumerate(node):
+                    walk(v, path + (i,))
+            elif isinstance(node, str):
+                for d in DAY_RE.findall(node):
+                    if d >= cfg.test_start and not _date_allowed(file, path):
+                        bad(file, path, "a test-period date appears outside the allowlist")
+
+        walk(doc, ())
+        schema = schema_for(file)
+        if file == "manifest.json" and doc.get("test_period") != SEALED:
+            bad(file, ("test_period",), "the manifest test_period must be sealed")
+        if schema == SCHEMA_RUN:
+            d = doc.get("dev", {})
+            for key in ("rule_positions", "held"):
+                if _rle_total(d.get(key)) != T:
+                    bad(file, ("dev", key), f"run-length encoding must cover {T} days")
+            for L, eq in d.get("equity", {}).items():
+                if len(eq) != T:
+                    bad(file, ("dev", "equity", L), f"equity must have {T} values")
+            for L, liq in d.get("liquidation", {}).items():
+                if liq is not None and not liq.get("day", "9999") < cfg.test_start:
+                    bad(file, ("dev", "liquidation", L, "day"), "a liquidation day must lie before the test period")
+        elif schema == SCHEMA_MARKET:
+            for a, v in doc.get("assets", {}).items():
+                if len(v.get("close", [])) != T:
+                    bad(file, ("assets", a, "close"), f"close must have {T} values")
+            for key, s in doc.get("buy_and_hold", {}).items():
+                if len(s.get("equity", [])) != T:
+                    bad(file, ("buy_and_hold", key, "equity"), f"equity must have {T} values")
+                liq = s.get("liquidation")
+                if liq is not None and not liq.get("day", "9999") < cfg.test_start:
+                    bad(file, ("buy_and_hold", key, "liquidation", "day"), "liquidation day after the period")
+        elif schema == SCHEMA_CHANCE:
+            c = (doc.get("dev") or {}).get("cloud")
+            if c is not None:
+                di = c.get("day_index", [])
+                W = len(di)
+                if not di or di[-1] != T - 1 or W != len(day_index(T, cfg.cloud_step_days)):
+                    bad(file, ("dev", "cloud", "day_index"), f"day_index must end at day {T - 1}")
+                for i, row in enumerate(c.get("curves_milli", [])):
+                    if len(row) != W:
+                        bad(file, ("dev", "cloud", "curves_milli", i), f"a cloud curve must have {W} points")
+                for k in ("oracle_milli", "buy_and_hold_milli"):
+                    if len(c.get(k, [])) != W:
+                        bad(file, ("dev", "cloud", k), f"must have {W} points")
+    return problems
+
+
+# ------------------------------------------------------------------ gates
+
+
+def cloud_gate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]:
+    """The Cloud is the first n_curves offsets of the Test's null, and its Sharpe values equal the null's (Req 3.3)."""
+    problems = []
+    for path in sorted(p for p in files if schema_for(p) == SCHEMA_CHANCE):
+        doc = json.loads(files[path])
+        rule_id, asset, mode = _parse_run_path(path)
+        v = inputs.verdict(rule_id, asset, mode)
+        c = doc["dev"]["cloud"]
+        if v.untestable:
+            if c is not None:
+                problems.append(Problem("cloud_gate", path, "an untestable Test must have no cloud"))
+            continue
+        n = min(inputs.config.cloud_n_curves, int(v.n_null))
+        off = np.asarray(c["offsets"], dtype=np.int64) if c is not None else np.zeros(0, dtype=np.int64)
+        if c is None or c["n_curves"] != n or off.tolist() != [int(x) for x in v.null.offsets[:n]]:
+            problems.append(Problem("cloud_gate", path, "cloud offsets are not the first n_curves drawn offsets"))
+            continue
+        cfg1 = engine.EngineConfig(mode=mode, leverage=1, initial_equity=inputs.stake)
+        mkt = engine.prepare_market(inputs.ohlcv[asset], inputs.funding[asset], cfg1)
+        codes = report.position_codes(inputs.positions[(rule_id, asset)], mode)
+        S = np.asarray(report.sharpe(engine.returns_fast(mkt, report.shift_codes(codes, off), cfg1)))
+        if S.tolist() != np.asarray(v.null.sharpes[:n]).tolist():
+            problems.append(Problem("cloud_gate", path, "cloud Sharpe values differ from the null's"))
+    return problems
+
+
+def _parse_run_path(path: str) -> tuple[str, str, str]:
+    m = re.fullmatch(r"(?:runs|chance)/astrologer/([^/]+)/([A-Z]+)-(spot|futures)\.json", path)
+    if m is None:
+        raise ValueError(f"not a run or Chance path: {path}")
+    return m[1], m[2], m[3]
+
+
+def run_gate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]:
+    """Featured runs at 1x and the buy-and-hold references equal the Dev report object exactly (Req 3.6, 9.2)."""
+    problems = []
+    for path in sorted(p for p in files if schema_for(p) == SCHEMA_RUN):
+        doc = json.loads(files[path])
+        rule_id, asset, mode = _parse_run_path(path)
+        v = inputs.verdict(rule_id, asset, mode)
+        frame = inputs.positions[(rule_id, asset)]
+        res = engine.run(inputs.ohlcv[asset], frame, inputs.funding[asset],
+                         engine.EngineConfig(mode=mode, leverage=1, initial_equity=inputs.stake))
+        met = report.run_metrics(res, report.position_codes(frame, mode))
+        if any(met[k] != v.dev[k] for k in ("sharpe", "total_return", "max_drawdown", "trade_count")):
+            problems.append(Problem("run_gate", path, "1x metrics differ from the Verdict's development metrics"))
+            continue
+        s = doc["dev"]["summary"]["1"]
+        if (s["sharpe_display"], s["total_return_display"], s["max_drawdown_display"], s["trade_count"]) != (
+                fmt_sharpe(v.dev["sharpe"]), fmt_signed_pct(v.dev["total_return"]), fmt_pct(v.dev["max_drawdown"]),
+                int(v.dev["trade_count"])):
+            problems.append(Problem("run_gate", path, "1x summary Display strings differ from the Verdict's"))
+    if "market/dev.json" in files:
+        mdoc = json.loads(files["market/dev.json"])
+        for key, res in _bh_runs(inputs).items():
+            ref = inputs.dev_report.buy_and_hold[key]
+            E = res.equity.to_numpy(dtype=np.float64)
+            if report.sharpe(res.returns.to_numpy(dtype=np.float64)) != ref["sharpe"] or float(E[-1] / E[0] - 1.0) != ref["total_return"]:
+                problems.append(Problem("run_gate", "market/dev.json", f"buy-and-hold {key} differs from the report"))
+            s = mdoc["buy_and_hold"].get(key, {})
+            if s.get("sharpe_display") != fmt_sharpe(ref["sharpe"]) or s.get("total_return_display") != fmt_signed_pct(ref["total_return"]):
+                problems.append(Problem("run_gate", "market/dev.json", f"buy-and-hold {key} Display strings differ"))
+    return problems
+
+
+def reference_problems(files: Mapping[str, bytes]) -> list[Problem]:
+    """Every trade reason id resolves to exactly one entry of events/dev.json (Req 8.2)."""
+    if "events/dev.json" not in files:
+        return [Problem("references", "events/dev.json", "events/dev.json is missing")]
+    ids = [e["id"] for e in json.loads(files["events/dev.json"])["events"]]
+    problems = []
+    if len(ids) != len(set(ids)):
+        problems.append(Problem("references", "events/dev.json", "event ids are not unique"))
+    known = set(ids)
+    for path in sorted(p for p in files if schema_for(p) == SCHEMA_RUN):
+        for t in json.loads(files[path])["dev"]["trades"]:
+            for k in ("reason_event_id", "exit_reason_event_id"):
+                if t[k] is not None and t[k] not in known:
+                    problems.append(Problem("references", path, f"trade {t['trade_id']} {k} does not resolve"))
+    return problems
+
+
+# ------------------------------------------------------------------ words and numbers
+
+
+def _toks(*displays: Any) -> set[str]:
+    out: set[str] = set()
+    for d in displays:
+        if isinstance(d, str):
+            out.update(numbers_in(d))
+        elif isinstance(d, bool) or d is None:
+            continue
+        elif isinstance(d, int):
+            out.add(str(d))
+    return out
+
+
+TextScope = tuple[str, str, frozenset, frozenset, bool]  # (json path, text, allowed, days, constants allowed)
+
+
+def text_scopes(path: str, doc: Mapping[str, Any], rule_set: rules.RuleSet | None = None) -> list[TextScope]:
+    """Every Generated text of a file with the Display strings and integers of its own object (Req 14.2)."""
+    schema = schema_for(path)
+    out: list[TextScope] = []
+
+    def add(jp: str, text: Any, allowed: set[str], days: Iterable[str] = (), constants: bool = True) -> None:
+        if isinstance(text, str):
+            out.append((jp, text, frozenset(allowed), frozenset(d for d in days if d), constants))
+
+    rule_tokens: dict[str, set[str]] = {}
+    if rule_set is not None:
+        for r in rule_set.rules:
+            rule_tokens[r.id] = rule_parameter_tokens(r)
+    all_rule_tokens = set().union(*rule_tokens.values()) if rule_tokens else set()
+    if schema == SCHEMA_MANIFEST:
+        allowed = _toks(doc["costs"]["display"], doc["stake"]["display"])
+        for k, t in doc["methods"].items():
+            add(f"methods.{k}", t, allowed)
+    elif schema == SCHEMA_EVENTS:
+        for i, e in enumerate(doc["events"]):
+            add(f"events[{i}].label_text", e["label_text"], all_rule_tokens)
+    elif schema == SCHEMA_RULES:
+        for i, r in enumerate(doc["rules"]):
+            add(f"rules[{i}].windows_text", r["windows_text"], rule_tokens.get(r["id"], set()))
+    elif schema == SCHEMA_MARKET:
+        for key, s in doc["buy_and_hold"].items():
+            liq = s.get("liquidation") or {}
+            allowed = _toks(s.get("funding_paid_display"), s["sharpe_display"], s["total_return_display"],
+                            liq.get("price_display"))
+            add(f"buy_and_hold.{key}.caveat_text", s.get("caveat_text"), allowed, [liq.get("day")])
+            add(f"buy_and_hold.{key}.liquidation.text", liq.get("text"), allowed, [liq.get("day")])
+    elif schema == SCHEMA_RUN:
+        d = doc["dev"]
+        for L in d["leverages"]:
+            s, liq = d["summary"][L], d["liquidation"][L] or {}
+            allowed = _toks(s["sharpe_display"], s["total_return_display"], s["max_drawdown_display"],
+                            s["final_equity_display"], s["trade_count"], *d.get("extent_display", {}).get(L, []),
+                            liq.get("price_display"))
+            days = [liq.get("day")]
+            add(f"dev.summary.{L}.text", s["text"], allowed, days)
+            add(f"dev.alt_text.{L}", d["alt_text"][L], allowed, days)
+            add(f"dev.liquidation.{L}.text", liq.get("text"), allowed, days)
+        add("dev.untestable_text", d["untestable_text"], set())
+        for t in d["trades"]:
+            add(f"dev.trades[{t['trade_id']}].seance_text", t["seance_text"], set(), constants=False)
+    elif schema == SCHEMA_CHANCE:
+        d = doc["dev"]
+        c = d.get("cloud") or {}
+        allowed = _toks(d["real_sharpe_display"], d["median_display"], d["p_display"], d["n_null"], d["n_admissible"],
+                        d.get("beats"), c.get("n_curves"), c.get("of"), c.get("step_days"),
+                        c.get("oracle_final_display"), d.get("buy_and_hold_funding_paid_display"))
+        days = [d.get("buy_and_hold_liquidation_day")]
+        for k in ("method_text", "rank_text", "alt_text", "untestable_text", "buy_and_hold_caveat_text"):
+            add(f"dev.{k}", d.get(k), allowed, days)
+    elif schema == SCHEMA_VERDICTS:
+        fam = doc["family"]
+        add("family.text", fam["text"], _toks(fam["m"], fam["n_astrologer"], fam["n_pending"]))
+        counts = doc.get("oracle_summary_counts", {})
+        p_holms = [c["lines"]["p_holm"] for c in doc["certificates"]]
+        for k, t in doc["oracle_summary_text"].items():
+            cn = counts.get(k, {})
+            add(f"oracle_summary_text.{k}", t, _toks(cn.get("n_tests"), cn.get("n_pass"), *p_holms))
+        for i, c in enumerate(doc["certificates"]):
+            n = c["notes"]
+            allowed = _toks(*c["lines"].values(), n["k"], n["n_null"], n.get("beats"), n["n_admissible"],
+                            n["n_active"], n.get("n_liquidated"))
+            for k, t in c["texts"].items():
+                add(f"certificates[{i}].texts.{k}", t, allowed)
+    return out
+
+
+def text_problems(files: Mapping[str, bytes], rule_set: rules.RuleSet | None) -> list[Problem]:
+    """text_numbers (Req 14.2) and text_forbidden (Req 14.3) over every Generated text."""
+    problems = []
+    for path in sorted(files):
+        if path.startswith("sky/"):
+            continue
+        for jp, text, allowed, days, constants in text_scopes(path, json.loads(files[path]), rule_set):
+            ok = allowed | TEXT_CONSTANTS if constants else allowed
+            stray = [t for t in numbers_in(text, days) if t not in ok]
+            if stray:
+                problems.append(Problem("text_numbers", path, f"{jp}: numbers {stray} are not Display strings of its object"))
+            found = forbidden_in(text)
+            if found:
+                problems.append(Problem("text_forbidden", path, f"{jp}: forbidden phrases {found}"))
+    return problems
+
+
+# ------------------------------------------------------------------ budgets
+
+
+def gzip_size(b: bytes) -> int:
+    return len(gzip.compress(b, compresslevel=GZIP_LEVEL, mtime=0))
+
+
+def budget_for(path: str) -> tuple[int, int] | None:
+    for rx, raw, gz in BUDGETS:
+        if re.fullmatch(rx, path):
+            return raw * KB, gz * KB
+    return None
+
+
+def measure(files: Mapping[str, bytes]) -> list[tuple[str, int, int, int | None, int | None]]:
+    """(path, raw bytes, gzip bytes, raw budget, gzip budget) for every file."""
+    out = []
+    for p in sorted(files):
+        b = budget_for(p)
+        out.append((p, len(files[p]), gzip_size(files[p]), b[0] if b else None, b[1] if b else None))
+    return out
+
+
+def budget_problems(files: Mapping[str, bytes]) -> list[Problem]:
+    problems = []
+    for p, raw, gz, braw, bgz in measure(files):
+        if braw is None:
+            problems.append(Problem("budget", p, "no Budget is defined for this file type"))
+        elif raw > braw or gz > bgz:
+            problems.append(Problem("budget", p, f"raw {raw} B / gzip {gz} B exceeds the Budget {braw} B / {bgz} B"))
+    return problems
+
+
+def validate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]:
+    """Every check before publishing: schema, seal, cloud_gate, run_gate, references, texts, budget."""
+    problems: list[Problem] = []
+    docs = {}
+    for p, b in files.items():
+        try:
+            docs[p] = json.loads(b)
+        except ValueError:
+            problems.append(Problem("schema", p, "not valid JSON"))
+            continue
+        if b != canonical_json(docs[p]):
+            problems.append(Problem("schema", p, "bytes are not the canonical serialisation"))
+        _check_shapes(p, docs[p], problems)
+    _check_manifest(files, docs, problems)
+    if problems:
+        return problems
+    problems += seal_scan(files, inputs.config)
+    problems += cloud_gate(files, inputs)
+    problems += run_gate(files, inputs)
+    problems += reference_problems(files)
+    problems += text_problems(files, inputs.rule_set)
+    problems += budget_problems(files)
+    return problems
+
+
+# ------------------------------------------------------------------ reference gate
+
+
+def _detection_headline(det: Mapping[str, Any]) -> list | None:
+    kind, value, _ = resolve_detection(det.get("headline"), det.get("mde_perm"), det.get("mde_analytic"),
+                                       det.get("reasons", ()))
+    return None if kind is None else [kind, fmt_detection(value)]
+
+
+def reference_view(d: Mapping[str, Any]) -> dict[str, Any]:
+    """A flat comparison view of a report dictionary (the Dev report's ``to_dict()`` or the Reference report)."""
+    v: dict[str, Any] = {}
+    meta, fam = d["meta"], d["family"]
+    v["meta.rules_sha256"] = meta["rules_sha256"]
+    v["meta.constants"] = meta["constants"]
+    for k in ("keys", "m", "pending", "family_complete", "pending_owner"):
+        v[f"family.{k}"] = fam[k]
+    for key, h in fam["holm"].items():
+        v[f"holm.{key}.rank"] = h["rank"]
+        v[f"holm.{key}.passes"] = h["passes"]
+        v[f"holm.{key}.p_holm"] = fmt_p4(h["p_holm"])
+    for x in d["verdicts"]:
+        p = f"verdict.{x['test_key']}."
+        for k in ("status", "in_family", "holm_pass", "untestable", "k", "n_null", "beats"):
+            v[p + k] = x[k]
+        nul, dev = x["null"], x["dev"]
+        for k in ("method", "n_admissible", "n_liquidated", "offsets"):
+            v[p + "null." + k] = nul[k]
+        for k in ("n_active", "trade_count", "liquidated"):
+            v[p + "dev." + k] = dev[k]
+        v[p + "dev.sharpe_display"] = fmt_sharpe(dev["sharpe"])
+        v[p + "dev.sharpe_q3"] = q(dev["sharpe"], 3)
+        v[p + "dev.total_return_display"] = fmt_signed_pct(dev["total_return"])
+        v[p + "dev.max_drawdown_display"] = fmt_pct(dev["max_drawdown"])
+        v[p + "null.sharpes_q3"] = [q(s, 3) for s in nul["sharpes"]]
+        v[p + "null.median_display"] = fmt_sharpe(nul["median"]) if nul["median"] is not None else None
+        try:
+            v[p + "p_display"] = fmt_p(int(x["k"]), int(x["n_null"]))
+        except ValueError:
+            v[p + "p_display"] = f"invalid k={x['k']!r} n_null={x['n_null']!r}"
+        v[p + "p_holm_display"] = fmt_p4(x["p_holm"]) if x["p_holm"] is not None else None
+        v[p + "detection"] = _detection_headline(x["detection"])
+    for key, b in d["buy_and_hold"].items():
+        v[f"buy_and_hold.{key}.sharpe_display"] = fmt_sharpe(b["sharpe"])
+        v[f"buy_and_hold.{key}.total_return_display"] = fmt_signed_pct(b["total_return"])
+    return v
+
+
+def compare_views(a: Mapping[str, Any], b: Mapping[str, Any]) -> list[str]:
+    """Keys whose values differ (or exist in only one view), sorted."""
+    return sorted(k for k in set(a) | set(b) if a.get(k, _MISSING) != b.get(k, _MISSING))
+
+
+_MISSING = object()
+
+
+def reference_gate(inputs: BuildInputs) -> list[Problem]:
+    """Dev report object vs the committed Reference report, before anything is written (Req 3.4)."""
+    if inputs.reference is None:
+        return []
+    ref = inputs.config.reference_report or "reference"
+    problems = [Problem("reference", ref, f"differs: {k}")
+                for k in compare_views(reference_view(inputs.dev_report.to_dict()), reference_view(inputs.reference))]
+    if inputs.reference.get("meta", {}).get("rules_sha256") != inputs.rules_bytes_sha256:
+        problems.append(Problem("reference", ref, "differs: rules_sha256 of the rules file bytes"))
+    return problems
+
+
+# =============================================================================== collect, publish, check (I/O)
+
+
+class _NoTimer:
+    def __call__(self, name: str) -> "_NoTimer":
+        return self
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, *exc: Any) -> None:
+        return None
+
+
+def _ephemeris_file() -> Path:
+    from astral_autopsy import sky_ephemeris
+
+    return sky_ephemeris.resolve_cache_dir() / sky_ephemeris.DE421_FILENAME
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def market_file_hashes(cfg: BuildConfig, root: Path) -> tuple[tuple[str, str], ...]:
+    """Sorted ``(path relative to the data root, verified sha256)`` of every development-period month file."""
+    out = []
+    for dataset in ("klines", "funding"):
+        for sym in cfg.assets:
+            for ym in market.plan_months(cfg.start, cfg.end, dataset):
+                p = market.month_path(root, dataset, sym, ym)
+                out.append((p.relative_to(root).as_posix(), market.verify_checksum(p, symbol=sym)))
+    return tuple(sorted(out))
+
+
+def _check_config(cfg: BuildConfig) -> None:
+    if not isinstance(cfg, BuildConfig):
+        raise ExportError(4, "the build configuration must be a BuildConfig")
+    if not (market.DEV_START <= cfg.start < cfg.end <= market.DEV_END):
+        raise ExportError(4, f"the export period [{cfg.period_start}, {cfg.period_end_exclusive}) must lie inside "
+                             f"the development period [{market.DEV_START.date()}, {market.DEV_END.date()})")
+    if cfg.test_start != market.TEST_START.date().isoformat() or cfg.test_end_exclusive != market.TEST_END.date().isoformat():
+        raise ExportError(4, "the test-period labels must equal market.TEST_START and market.TEST_END")
+    if not cfg.fixture and cfg != DEFAULT_BUILD_CONFIG:
+        raise ExportError(4, "a non-fixture export uses DEFAULT_BUILD_CONFIG only")
+
+
+def _versions() -> dict[str, str]:
+    import skyfield
+    import yaml
+
+    return {"python": f"{sys.version_info.major}.{sys.version_info.minor}", "numpy": np.__version__,
+            "pandas": pd.__version__, "skyfield": skyfield.__version__, "pyyaml": yaml.__version__}
+
+
+def collect_inputs(
+    cfg: BuildConfig,
+    *,
+    data_root: str | os.PathLike | None = None,
+    repo_root: Path = REPO_ROOT,
+    stats: Callable[[report.DevInputs], report.DevReport] = report.build_dev_report,
+    timer: Callable[[str], Any] | None = None,
+) -> BuildInputs:
+    """Read every input (development-period market data only), detect the sky once, run the report once."""
+    from astral_autopsy import sky_ephemeris
+
+    _check_config(cfg)
+    stage = timer or _NoTimer()
+    t0, t1 = cfg.start, cfg.end
+    ohlcv: dict[str, pd.DataFrame] = {}
+    funding: dict[str, pd.DataFrame] = {}
+    with stage("market"):
+        try:
+            for sym in cfg.assets:
+                ohlcv[sym] = market.load_ohlcv(sym, t0, t1, data_root=data_root)
+                funding[sym] = market.daily_funding(market.load_funding(sym, t0, t1, data_root=data_root), t0, t1)
+            root, _ = market.resolve_data_root(data_root)
+            files = market_file_hashes(cfg, root)
+        except Exception as exc:  # any loader failure: nothing is written (Req 1.6)
+            raise ExportError(3, f"market data could not be loaded: {exc}") from exc
+    with stage("inputs"):
+        try:
+            raw = (repo_root / cfg.rules_path).read_bytes()
+            rule_set = rules.parse_rule_file(raw.decode("utf-8"), source=cfg.rules_path)
+            src_bytes = (repo_root / cfg.sources_path).read_bytes()
+            sources = parse_sources(src_bytes.decode("utf-8"), [r.id for r in rule_set.rules])
+            reference, ref_sha = None, None
+            if cfg.reference_report is not None:
+                ref_bytes = (repo_root / cfg.reference_report).read_bytes()
+                reference, ref_sha = json.loads(ref_bytes), sha256_hex(ref_bytes)
+        except ExportError:
+            raise
+        except (OSError, ValueError) as exc:
+            raise ExportError(4, f"an input file could not be read or failed its checks: {exc}") from exc
+    with stage("ephemeris"):
+        eph_path = _ephemeris_file()
+        if not eph_path.is_file():
+            raise ExportError(4, f"the ephemeris {eph_path} is missing; the export never downloads it")
+        try:
+            eph = sky_ephemeris.load_ephemeris(eph_path.parent)
+            eph_sha = _file_sha256(eph_path)
+        except (OSError, ValueError, sky_ephemeris.EphemerisError) as exc:
+            raise ExportError(4, f"the ephemeris could not be loaded: {exc}") from exc
+    days = pd.date_range(pd.Timestamp(t0), pd.Timestamp(t1), freq="D", inclusive="left", name="ts_utc").as_unit("ns")
+    with stage("sky context"):
+        ctx = rules.build_sky_context(eph, days, rule_set.rules)
+    with stage("positions"):
+        positions: dict[tuple[str, str], pd.DataFrame] = {}
+        for rule in rule_set.rules:
+            sig = rules.positions(rule, days, ctx)
+            for sym in cfg.assets:
+                positions[(rule.id, sym)] = sig.to_positions_frame()
+    with stage("dev report"):
+        dev = stats(report.DevInputs(ohlcv=ohlcv, funding=funding, positions=positions, rules_path=cfg.rules_path,
+                                     rules_sha256=sha256_hex(raw)))
+    with stage("sky snapshots"):
+        sky_years = {y: sky_year_lons(eph, y) for y in cfg.sky_years}
+    with stage("event longitudes"):
+        ids: dict[str, tuple[datetime, tuple[str, ...]]] = {}
+        for e in _selected_events(cfg, ctx.events, ctx.pairs):
+            ids[e.event_id] = (e.ts_utc, tuple(e.bodies))
+        for f in positions.values():
+            for x in f["reason_event_id"].tolist():
+                if isinstance(x, str) and x not in ids:
+                    _, _, bodies, ts, _ = describe_event_id(x)
+                    ids[x] = (ts, tuple(bodies))
+        lons = event_longitudes(eph, [(k, ts, b) for k, (ts, b) in sorted(ids.items())])
+    return BuildInputs(
+        config=cfg, rule_set=rule_set, rules_bytes_sha256=sha256_hex(raw), sources=sources,
+        sources_sha256=sha256_hex(src_bytes), ohlcv=ohlcv, funding=funding, positions=positions,
+        events=tuple(ctx.events), rule_pairs=tuple(ctx.pairs), event_lons=lons, sky_years=sky_years,
+        dev_report=dev, reference=reference, reference_sha256=ref_sha, market_files=files,
+        ephemeris_sha256=eph_sha, versions=_versions(),
+    )
+
+
+FORBIDDEN_OUT_DIRS = ("data/sample", ".kiro", "results", "rules", "src", "tests", "docs")
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def check_out_dir(out: Path) -> Path:
+    """Resolve ``--out``; refuse (code 2) inside a protected directory of the repository or the working dir."""
+    target = Path(out).resolve()
+    for base in (REPO_ROOT, Path.cwd().resolve()):
+        for rel in FORBIDDEN_OUT_DIRS:
+            if _inside(target, (base / rel).resolve()):
+                raise ExportError(2, f"--out {out} lies inside {rel}/, which the export must never write to")
+    return target
+
+
+def _present_files(out: Path) -> list[str]:
+    if not out.exists():
+        return []
+    if not out.is_dir():
+        raise ExportError(2, f"--out {out} is not a directory")
+    return sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file() and p.name != ".gitkeep")
+
+
+def _owned_files(out: Path) -> tuple[list[str], set[str]]:
+    """(foreign files, files listed by the previous non-fixture manifest)."""
+    present = _present_files(out)
+    if not present:
+        return [], set()
+    listed: set[str] = set()
+    man = out / "manifest.json"
+    if man.is_file():
+        try:
+            doc = json.loads(man.read_bytes())
+        except ValueError:
+            return present, set()
+        if not isinstance(doc, dict) or doc.get("schema") != SCHEMA_MANIFEST or doc.get("fixture") is not False:
+            raise ExportError(2, f"{man} was not written by a non-fixture export run; refusing to overwrite {out}")
+        listed = {f["path"] for f in doc.get("files", []) if isinstance(f, dict) and isinstance(f.get("path"), str)}
+    owned = listed | ({"manifest.json"} if listed or man.is_file() else set())
+    return [p for p in present if p not in owned], listed
+
+
+def preflight_out(out: Path) -> Path:
+    """Refuse a protected or foreign-occupied ``--out`` before any work (Req 1.4, 1.5)."""
+    target = check_out_dir(out)
+    foreign, _ = _owned_files(target)
+    if foreign:
+        raise ExportError(2, f"{out} holds files the export did not write: {foreign}")
+    return target
+
+
+def _write_atomic(target: Path, data: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, target)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def publish(files: Mapping[str, bytes], out: Path) -> None:
+    """Atomic writes in sorted path order, ``manifest.json`` last; then remove only stale listed files (Req 16)."""
+    target = check_out_dir(out)
+    if "manifest.json" not in files or any(schema_for(p) is None for p in files):
+        raise ExportError(7, "publish needs a complete file set with known paths")
+    foreign, old = _owned_files(target)
+    if foreign:
+        raise ExportError(2, f"{out} holds files the export did not write: {foreign}")
+    target.mkdir(parents=True, exist_ok=True)
+    for path in sorted(p for p in files if p != "manifest.json"):
+        _write_atomic(target / path, files[path])
+    _write_atomic(target / "manifest.json", files["manifest.json"])
+    for path in sorted(old - set(files)):
+        f = target / path
+        if f.is_file() and _inside(f.resolve(), target):
+            f.unlink()
+            d = f.parent
+            while d != target and _inside(d, target) and not any(d.iterdir()):
+                d.rmdir()
+                d = d.parent
+
+
+def check(files: Mapping[str, bytes], out: Path) -> list[Problem]:
+    """Compare the in-memory files with ``out`` byte for byte; writes nothing (Req 1.7)."""
+    target = Path(out).resolve()
+    present = set(_present_files(target)) if target.exists() else set()
+    problems = []
+    for p in sorted(present - set(files)):
+        problems.append(Problem("check", p, "file in the out directory is not produced by this export"))
+    for p in sorted(set(files) - present):
+        problems.append(Problem("check", p, "file is missing from the out directory"))
+    for p in sorted(present & set(files)):
+        if (target / p).read_bytes() != files[p]:
+            problems.append(Problem("check", p, "bytes differ"))
+    return problems

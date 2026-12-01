@@ -154,6 +154,97 @@ def _add_dev_report(subparsers: argparse._SubParsersAction) -> None:
     p.set_defaults(func=_cmd_dev_report)
 
 
+# ---------------------------------------------------------------------------- build
+
+
+class _StageTimer:
+    """Logs the duration of each export stage at INFO level (Req 1.8, 17.3). Timing only; no data."""
+
+    def __init__(self) -> None:
+        import time
+
+        self._clock = time.perf_counter
+        self._start = self._clock()
+        self.stages: list[tuple[str, float]] = []
+
+    def __call__(self, name: str) -> "_StageTimer":
+        self._name = name
+        return self
+
+    def __enter__(self) -> None:
+        self._t = self._clock()
+
+    def __exit__(self, *exc: object) -> None:
+        dt = self._clock() - self._t
+        self.stages.append((self._name, dt))
+        _log.info("stage %-16s %7.1f s", self._name, dt)
+
+    def total(self) -> float:
+        return self._clock() - self._start
+
+
+def _cmd_build(args: argparse.Namespace) -> int:
+    """Write web/data/ from the development-period results (export spec, Req 1). Never lifts the Seal."""
+    from astral_autopsy import export, report
+
+    if _log.getEffectiveLevel() > logging.INFO:
+        _log.setLevel(logging.INFO)
+    if report.DEFAULT_FAMILY_PENDING_OWNER:
+        _log.error("the Holm family is pending owner confirmation; the export writes nothing")
+        return 5
+    out = Path(args.out)
+    timer = _StageTimer()
+    try:
+        if args.check:
+            export.check_out_dir(out)
+        else:
+            export.preflight_out(out)
+        inputs = export.collect_inputs(export.DEFAULT_BUILD_CONFIG, data_root=args.data_root, timer=timer)
+        with timer("reference gate"):
+            problems = export.reference_gate(inputs)
+        if problems:
+            for p in problems:
+                _log.error("reference gate: %s", p.detail)
+            _log.error("the Dev report differs from %s; nothing was written", export.DEFAULT_BUILD_CONFIG.reference_report)
+            return 6
+        with timer("build files"):
+            files = export.build_files(inputs)
+        with timer("validate"):
+            problems = export.validate(files, inputs)
+        for path, raw, gz, braw, bgz in export.measure(files):
+            _log.info("size %-58s raw %8d / %8s B  gzip %7d / %7s B", path, raw, braw, gz, bgz)
+        if problems:
+            for p in problems:
+                _log.error("%s %s: %s", p.kind, p.path, p.detail)
+            _log.error("%d problem(s); nothing was written", len(problems))
+            return 7
+        if args.check:
+            with timer("check"):
+                diff = export.check(files, out)
+            for p in diff:
+                _log.error("check %s: %s", p.path, p.detail)
+            _log.info("total %.1f s", timer.total())
+            return 9 if diff else 0
+        with timer("publish"):
+            export.publish(files, out)
+    except export.ExportError as exc:
+        _log.error("%s", exc)
+        return exc.code
+    _log.info("wrote %d files to %s in %.1f s", len(files), out, timer.total())
+    return 0
+
+
+def _add_build(subparsers: argparse._SubParsersAction) -> None:
+    p = subparsers.add_parser(
+        "build",
+        help="export the development-period results as the site's static JSON (web/data/); test period sealed",
+    )
+    p.add_argument("--out", required=True, help="data directory to write (normally web/data)")
+    p.add_argument("--data-root", default=None, help="market data root (default: the market module's resolution)")
+    p.add_argument("--check", action="store_true", help="build in memory and compare with --out byte for byte")
+    p.set_defaults(func=_cmd_build)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m astral_autopsy",
@@ -163,6 +254,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     _add_sample(subparsers)
     _add_dev_report(subparsers)
+    _add_build(subparsers)
     return parser
 
 

@@ -1,0 +1,1818 @@
+"""Tests for the export module (``.kiro/specs/export``).
+
+Entertainment and educational project. Not financial advice. Paper trading only.
+
+Offline and deterministic. Inputs are synthetic, ``data/sample/``, the cached ephemeris (``slow``),
+the Reference report and the committed ``web/data/``. No test loads, computes, prints or inspects a
+test-period market value or result; failure messages carry no result value.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import math
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from astral_autopsy import engine, export, market, report, sky
+
+REPO = Path(__file__).resolve().parents[1]
+MINUS = "\u2212"
+
+
+# =============================================================================== task 1
+
+
+def test_build_config_matches_constants() -> None:
+    cfg = export.DEFAULT_BUILD_CONFIG
+    assert cfg.contract_version == 1 and cfg.fixture is False
+    assert cfg.period_start == market.DEV_START.date().isoformat()
+    assert cfg.period_end_exclusive == market.DEV_END.date().isoformat()
+    assert cfg.test_start == market.TEST_START.date().isoformat()
+    assert cfg.test_end_exclusive == market.TEST_END.date().isoformat()
+    assert cfg.assets == market.SYMBOLS
+    assert cfg.modes == engine.MODES == ("spot", "futures")
+    assert cfg.leverages_spot == (1,)
+    assert cfg.leverages_futures == engine.LEVERAGES
+    assert cfg.sky_years == tuple(range(2020, 2028))
+    assert cfg.cloud_n_curves == report.CLOUD_SAMPLE_SIZE
+    assert cfg.stake_usdt == engine.DEFAULT_INITIAL_EQUITY
+    assert cfg.event_kinds == ("moon_phase", "mercury_retrograde", "lunar_eclipse", "aspect")
+    assert cfg.rules_path == "rules/astrologer.yaml"
+    assert cfg.sources_path == "docs/astrologer-sources.md"
+    assert cfg.reference_report == "results/dev-report-2026-12-01.json"
+    assert dataclasses.is_dataclass(cfg) and type(cfg).__dataclass_params__.frozen
+
+
+def test_canonical_json() -> None:
+    b = export.canonical_json({"b": 1, "a": [1.5, -0.0, None, "é"], "c": {"z": True, "y": 0.0}})
+    assert b == '{"a":[1.5,0.0,null,"é"],"b":1,"c":{"y":0.0,"z":true}}\n'.encode("utf-8")
+    assert b.endswith(b"\n") and b.count(b"\n") == 1
+    for bad in (float("nan"), float("inf"), -float("inf")):
+        with pytest.raises(ValueError):
+            export.canonical_json({"x": bad})
+    with pytest.raises(TypeError):
+        export.canonical_json({"x": object()})
+    with pytest.raises(TypeError):
+        export.canonical_json({1: "non-str key"})
+
+
+def test_run_metrics_alias_is_same_function() -> None:
+    assert report.run_metrics is report._run_metrics
+    assert report.run_metrics.__doc__
+
+
+# =============================================================================== task 2
+
+
+finite = st.floats(min_value=-1e9, max_value=1e9, allow_nan=False, allow_infinity=False)
+
+
+@given(finite, st.integers(0, 6))
+def test_prop_q_half_up(x: float, n: int) -> None:
+    v = export.q(x, n)
+    want = float(Decimal(repr(x)).quantize(Decimal(1).scaleb(-n), rounding=ROUND_HALF_UP))
+    assert v == want or (v == 0.0 and want == 0.0)
+    assert math.copysign(1.0, v) > 0 or v != 0.0  # no -0.0
+    assert export.q(v, n) == v  # idempotent
+
+
+def test_display_cases() -> None:
+    assert export.fmt_sharpe(0.125) == "0.13"  # half-up on repr, not banker's
+    assert export.fmt_sharpe(-0.004) == "0.00"
+    assert export.fmt_sharpe(-0.96) == f"{MINUS}0.96"
+    assert export.fmt_signed_pct(-1.0) == f"{MINUS}100.00%"
+    assert export.fmt_signed_pct(0.0321) == "+3.21%"
+    assert export.fmt_signed_pct(0.0) == "0.00%"
+    assert export.fmt_signed_pct(-0.00001) == "0.00%"
+    assert export.fmt_pct(0.535) == "53.50%"
+    assert export.fmt_p(0, 1000) == "0.0010 (1 in 1001)"
+    assert export.fmt_p(187, 1000) == "0.1878 (188 in 1001)"
+    assert export.fmt_p4(1.0) == "1.0000"
+    assert export.fmt_price(16547.5) == "16,547.50"
+    assert export.fmt_price_usdt(16547.5) == "16,547.50 USDT"
+    assert export.fmt_multiple(1.23454) == "1.2345×"
+    assert export.fmt_multiple(1.23455) == "1.2346×"
+    assert export.fmt_detection(0.0026566) == "0.27% per active day"
+    assert export.fmt_int(1000) == "1000"
+    assert export.q(2.675, 2) == 2.68
+    assert export.q(-0.0001, 2) == 0.0 and math.copysign(1.0, export.q(-0.0001, 2)) == 1.0
+    assert export.milli(1.2345) == 1235 and export.milli(0.0) == 0
+    assert export.lon10_split(29.96) == (300, 1, 0)
+    assert export.lon10_split(359.96) == (0, 0, 0)
+    assert export.lon10_split(0.04) == (0, 0, 0)
+    assert export.lon10_split(14.25) == (143, 0, 143)
+    assert export.fmt_day(market.DEV_START) == "2020-01-01"
+
+
+@given(st.integers(0, 5000), st.integers(0, 5000))
+def test_prop_fmt_p_matches_fraction(a: int, b: int) -> None:
+    k, n = min(a, b), max(a, b)
+    s = export.fmt_p(k, n)
+    head, tail = s.split(" (", 1)
+    assert tail == f"{k + 1} in {n + 1})"
+    exact = Fraction(k + 1, n + 1)
+    # head is exact half-up at 4 decimals
+    scaled = exact * 10000
+    lo = math.floor(scaled)
+    rounded = lo + (1 if scaled - lo >= Fraction(1, 2) else 0)
+    assert Decimal(head) == Decimal(rounded) / Decimal(10000)
+    assert len(head.split(".")[1]) == 4
+
+
+@given(st.floats(min_value=0.0, max_value=360.0, exclude_max=True, allow_nan=False))
+def test_prop_lon10_split(lon: float) -> None:
+    lon10, sign, deg10 = export.lon10_split(lon)
+    assert 0 <= lon10 < 3600 and 0 <= sign < 12 and 0 <= deg10 < 300
+    assert sign * 300 + deg10 == lon10
+    assert lon10 == math.floor(lon * 10 + 0.5) % 3600
+    arr = export.lon10_array(np.array([lon, lon]))
+    assert arr.tolist() == [lon10, lon10]
+    # the display never reads 30.0 degrees of a sign
+    assert not export.format_sign_degree(sign, deg10).startswith("30.")
+
+
+def test_phase_name_bins() -> None:
+    names = [export.phase_name_index(d) for d in range(360)]
+    for i in range(8):
+        assert names.count(i) == 45
+    assert all(names[d] == 0 for d in list(range(338, 360)) + list(range(0, 23)))
+    assert names[337] == 7 and names[23] == 1 and names[180] == 4 and names[90] == 2 and names[270] == 6
+    assert export.moon_phase_deg(359.6) == 0 and export.moon_phase_deg(0.4) == 0 and export.moon_phase_deg(0.5) == 1
+
+
+def test_format_sign_degree_all_inputs() -> None:
+    signs = [s.capitalize() for s in sky.SIGNS]
+    for s in range(12):
+        for d in range(300):
+            want = str(d // 10) + "." + str(d % 10) + "° " + signs[s]
+            assert export.format_sign_degree(s, d) == want
+    with pytest.raises(ValueError):
+        export.format_sign_degree(12, 0)
+    with pytest.raises(ValueError):
+        export.format_sign_degree(0, 300)
+
+
+@given(st.floats(min_value=-0.004999, max_value=-1e-12, allow_nan=False))
+def test_no_negative_zero_strings(x: float) -> None:
+    outs = [export.fmt_sharpe(x), export.fmt_num(x, 2), export.fmt_signed_pct(x / 100), export.fmt_pct(x / 100),
+            export.fmt_p4(x / 100), export.fmt_multiple(x / 100)]
+    for s in outs:
+        assert "-" not in s
+        assert not re.search(f"{MINUS}0\\.0+(?!\\d*[1-9])", s), s
+
+
+# =============================================================================== task 3
+
+
+def test_render_rejects_non_str() -> None:
+    with pytest.raises(TypeError):
+        export._render("run_summary", L="2", final="1.0000×", tr="+0.00%", S="0.00", mdd="0.00%", trades=3)
+    assert export._render("cause_dev_fail") == "chance"
+
+
+def _fake_cert_inputs(**over):
+    base = dict(rule="some-rule", asset="BTCUSDT", mode="futures", S="0.42", beats="869", n="1000",
+                p="0.1319 (132 in 1001)", m="12", p_holm="1.0000", med="0.58", exhaustive=False,
+                spot_mapped=False, untestable=False)
+    base.update(over)
+    return base
+
+
+def test_certificate_texts_by_status() -> None:
+    t = export.certificate_texts("dev_fail", **_fake_cert_inputs())
+    assert t["cause_label"] == "Cause of death" and t["cause"] == "chance"
+    assert t["heading"] == "Certificate of death: some-rule, Bitcoin (BTCUSDT), futures, 1x"
+    assert t["verdict"].startswith("Cause of death: chance.")
+    assert "cannot be alive, whatever the sealed test period shows" in t["verdict"]
+    assert "0.42" in t["verdict"] and "869 of 1000" in t["verdict"] and "1.0000" in t["verdict"]
+
+    t = export.certificate_texts("dev_fail", **_fake_cert_inputs(untestable=True))
+    assert "never changed" in t["verdict"] and "cannot be alive" in t["verdict"]
+    assert t["rank"].startswith("No rank")
+
+    t = export.certificate_texts("dev_pass", **_fake_cert_inputs(p_holm="0.0120"))
+    assert t["heading"].startswith("Certificate of survival, development stage:")
+    assert "sealed and decides" in t["verdict"] and "That is not a verdict." in t["verdict"]
+    assert "alive" not in t["verdict"].lower()
+
+    t = export.certificate_texts("descriptive", **_fake_cert_inputs(mode="spot", spot_mapped=True))
+    assert t["heading"].startswith("Autopsy notes:")
+    assert "receives no verdict" in t["verdict"] and "held FLAT" in t["verdict"]
+    assert "uncorrected p = 0.1319 (132 in 1001)" in t["verdict"]
+
+    t = export.certificate_texts("descriptive", **_fake_cert_inputs(mode="spot", untestable=True))
+    assert t["cause"] == "untestable in this mode" and "receives no verdict" not in t["verdict"]
+    assert "Not in the pre-registered family, and untestable" in t["verdict"]
+
+    t = export.certificate_texts("dev_fail", **_fake_cert_inputs(exhaustive=True, n="61"))
+    assert "of all 61 admissible shifted calendars" in t["rank"]
+    with pytest.raises(ValueError):
+        export.certificate_texts("alive", **_fake_cert_inputs())
+
+
+def _render_all_templates() -> list[str]:
+    out = []
+    placeholder = {name: "0.00" for name in export.template_fields()}
+    for key in export._T:
+        fields = export.template_fields(key)
+        out.append(export._render(key, **{f: placeholder[f] for f in fields}))
+    return out
+
+
+def test_texts_forbidden_phrases() -> None:
+    texts = _render_all_templates()
+    assert len(texts) == len(export._T) > 30
+    for t in texts:
+        assert export.forbidden_in(t) == [], t
+    assert export.forbidden_in("This rule works, as the planets move markets.") == ["works", "move markets"]
+    assert export.forbidden_in("Leverage cannot change Sharpe") != []
+    assert export.forbidden_in("alive, for now") == ["alive, for now"]
+    assert export.forbidden_in("a networks of profitability") == []  # word boundaries
+
+
+def test_seance_texts_have_no_numbers() -> None:
+    kinds = [
+        ("moon_phase", "last_quarter", ("moon", "sun")), ("moon_phase", "first_quarter", ("moon", "sun")),
+        ("moon_phase", "full", ("moon", "sun")), ("moon_phase", "new", ("moon", "sun")),
+        ("mercury_retrograde", "start", ("mercury",)), ("mercury_retrograde", "end", ("mercury",)),
+        ("lunar_eclipse", "total", ("moon", "sun")), ("aspect", "trine", ("jupiter", "venus")),
+        ("aspect", "square", ("mars", "saturn")), ("synthetic", "opposition", ("mars", "saturn")), (None, None, ()),
+    ]
+    seen = set()
+    for kind, sub, bodies in kinds:
+        for pos in ("LONG", "SHORT"):
+            t = export.seance_text(kind, sub, bodies, pos)
+            assert t and export.numbers_in(t) == [], t
+            assert t.endswith(("buying.", "selling."))
+            assert ("buying" in t) == (pos == "LONG")
+            seen.add(t)
+    assert len(seen) > 10
+
+
+def test_family_text_pending_and_complete() -> None:
+    t = export.family_text(m="12", n_astrologer="10", n_pending="2")
+    assert t.startswith("12 pre-registered tests share one Holm correction at 0.05: 10 Astrologer tests and 2 Machine tests.")
+    assert "p = 1" in t and "can only stay the same or fall" in t
+    t0 = export.family_text(m="10", n_astrologer="10", n_pending="0")
+    assert t0 == "10 pre-registered tests share one Holm correction at 0.05: 10 Astrologer tests and 0 Machine tests."
+    assert export.numbers_in("Sharpe 0.42, p = 0.1319 (132 in 1001) at 2x; 1,234.50 USDT in 2020, ok") == [
+        "0.42", "0.1319", "132", "1001", "2x", "1,234.50", "2020"]
+
+
+# =============================================================================== task 4
+#
+# Astronomy references (design "Astronomy references"). The dates were written from memory; this
+# session had no access to a published almanac table, so they are NOT confirmed against a published
+# source. They were cross-checked here against independent computations: Skyfield's almanac
+# (find_discrete + almanac.moon_phases) for the Moon phases, and a daily sign scan of raw Skyfield
+# longitudes for the stations. The sky-events tests already confirm the 2020 Mercury stations and the
+# 2020-2023 lunar eclipses the same way. Tolerance: one day of margin around each station.
+
+UTC_ = timezone.utc
+DT = datetime
+
+
+def _day_idx(year: int, month: int, day: int) -> int:
+    return (DT(year, month, day, tzinfo=UTC_) - DT(year, 1, 1, tzinfo=UTC_)).days
+
+
+@pytest.fixture(scope="session")
+def sky2020(ephemeris):
+    lons = export.sky_year_lons(ephemeris, 2020)
+    return lons, export._sky_year_payload(2020, lons)
+
+
+@pytest.fixture(scope="session")
+def sky_reference_days(ephemeris):
+    """Snapshots of 2026-03-03 and 2027-08-02 only (2 instants each, not whole years)."""
+    out = {}
+    for y, m, d in ((2026, 3, 3), (2027, 8, 2)):
+        t = [DT(y, m, d, tzinfo=UTC_), DT(y, m, d, tzinfo=UTC_) + timedelta(days=1)]
+        lons = {b: sky.ecliptic_longitudes(ephemeris, b, t) for b in sky.SUPPORTED_BODIES}
+        out[(y, m, d)] = export._snapshot_arrays(lons)
+    return out
+
+
+def test_sky_year_moon_phase_references(sky2020, sky_reference_days) -> None:
+    """Full Moon 2020-01-10 19:21 UTC -> snapshot 2020-01-11 is 'full'; New Moon 2020-01-24 21:42 UTC
+    -> snapshot 2020-01-25 is 'new'; total lunar eclipse 2026-03-03 (full Moon, 11:38 UTC by Skyfield's
+    almanac) -> 'full'; total solar eclipse 2027-08-02 (new Moon, 10:05 UTC by Skyfield's almanac) -> 'new'."""
+    _, p = sky2020
+    assert p["moon_phase_name"][_day_idx(2020, 1, 11)] == 4
+    assert p["moon_phase_name"][_day_idx(2020, 1, 25)] == 0
+    assert sky_reference_days[(2026, 3, 3)]["moon_phase_name"][0] == 4
+    assert sky_reference_days[(2027, 8, 2)]["moon_phase_name"][0] == 0
+
+
+# (body, station retrograde day, station direct day), UTC dates, 2020.
+_RETRO_2020 = [
+    ("mercury", (2, 17), (3, 10)), ("mercury", (6, 18), (7, 12)), ("mercury", (10, 14), (11, 3)),
+    ("venus", (5, 13), (6, 25)), ("mars", (9, 9), (11, 14)), ("jupiter", (5, 14), (9, 13)),
+    ("saturn", (5, 11), (9, 29)), ("pluto", (4, 25), (10, 4)),
+]
+
+
+def test_sky_year_retrograde_references(sky2020) -> None:
+    _, p = sky2020
+    for body, (sm, sd), (dm, dd) in _RETRO_2020:
+        s, d = _day_idx(2020, sm, sd), _day_idx(2020, dm, dd)
+        flags = p["retro"][body]
+        assert all(flags[i] == 1 for i in range(s + 2, d - 1)), body
+        assert all(flags[i] == 0 for i in range(s - 4, s - 1)), body
+        assert all(flags[i] == 0 for i in range(d + 2, d + 5)), body
+
+
+def test_sky_year_retro_definition(sky2020) -> None:
+    lons, p = sky2020
+    for body in sky.SUPPORTED_BODIES:
+        lam = np.asarray(lons[body])
+        assert lam.shape == (367,)
+        if body in ("sun", "moon"):
+            assert body not in p["retro"]
+            continue
+        delta = np.mod(lam[1:] - lam[:-1], 360.0)
+        delta = np.where(delta > 180.0, delta - 360.0, delta)
+        assert p["retro"][body] == [int(x < 0) for x in delta], body
+
+
+def test_sky_year_phase_matches_moon_phase_angle(ephemeris, sky2020) -> None:
+    _, p = sky2020
+    for i in (0, 45, 100, 200, 365):
+        t = DT(2020, 1, 1, tzinfo=UTC_) + timedelta(days=i)
+        ang = sky.moon_phase_angle(ephemeris, t)
+        diff = abs(((p["moon_phase_deg"][i] - ang) + 180.0) % 360.0 - 180.0)
+        assert diff <= 0.5 + 1e-9
+
+
+def test_sky_year_sun_sign_2020_01_01(sky2020) -> None:
+    _, p = sky2020
+    assert p["sign"]["sun"][0] == 9  # Capricorn
+
+
+def test_sky_year_shape(sky2020) -> None:
+    _, p = sky2020
+    assert p["year"] == 2020 and p["n_days"] == 366 and p["start_day"] == "2020-01-01"
+    assert p["instant_utc"] == "00:00:00Z"
+    assert list(p["sign"]) == list(sky.SUPPORTED_BODIES) == list(p["deg10"])
+    assert list(p["retro"]) == [b for b in sky.SUPPORTED_BODIES if b not in ("sun", "moon")]
+    for b in sky.SUPPORTED_BODIES:
+        assert len(p["sign"][b]) == len(p["deg10"][b]) == 366
+        assert all(type(v) is int and 0 <= v < 12 for v in p["sign"][b])
+        assert all(type(v) is int and 0 <= v < 300 for v in p["deg10"][b])
+    for b, f in p["retro"].items():
+        assert len(f) == 366 and set(f) <= {0, 1}
+    assert len(p["moon_phase_deg"]) == len(p["moon_phase_name"]) == 366
+    assert all(type(v) is int and 0 <= v < 360 for v in p["moon_phase_deg"])
+    assert all(type(v) is int and 0 <= v < 8 for v in p["moon_phase_name"])
+
+
+def _synthetic_lons(year: int, moon_offset: float = 0.0) -> dict[str, np.ndarray]:
+    n = 367 if year % 4 == 0 else 366
+    i = np.arange(n, dtype=np.float64)
+    out = {}
+    for k, b in enumerate(sky.SUPPORTED_BODIES):
+        speed = {"sun": 0.9856, "moon": 13.18}.get(b, 0.5 / (k + 1))
+        out[b] = np.mod(280.0 + 7.0 * k + speed * i + (moon_offset if b == "moon" else 0.0), 360.0)
+    out["mars"] = np.mod(100.0 + 3.0 * np.sin(i / 20.0), 360.0)  # retrograde stretches
+    return out
+
+
+def test_sky_payload_wraps_at_360() -> None:
+    lons = _synthetic_lons(2021)
+    lons["venus"] = np.mod(359.9 + 0.1 * np.arange(366), 360.0)  # 359.9, 0.0, 0.1, ... crosses 360 directly
+    lons["venus"][0] = 359.96
+    p = export._sky_year_payload(2021, lons)
+    assert p["sign"]["venus"][0] == 0 and p["deg10"]["venus"][0] == 0  # 359.96 -> 0.0 Aries, never 30.0 Pisces
+    assert p["retro"]["venus"][0] == 0 and p["retro"]["venus"][1] == 0  # the wrap is direct motion
+    mars = lons["mars"]
+    want = [int(x) for x in (np.mod(mars[1:] - mars[:-1] + 180.0, 360.0) - 180.0 < 0)]
+    assert p["retro"]["mars"] == want and 0 < sum(want) < 365
+    assert p["n_days"] == 365
+
+
+def test_sky_index_order() -> None:
+    cfg = export.DEFAULT_BUILD_CONFIG
+    p = export._sky_index_payload(cfg)
+    assert [b["id"] for b in p["bodies"]] == list(sky.SUPPORTED_BODIES)
+    assert [s["id"] for s in p["signs"]] == list(sky.SIGNS)
+    assert p["signs"][0] == {"id": "aries", "name": "Aries", "glyph": "glyph-aries"}
+    assert [m["id"] for m in p["moon_phase_names"]] == [
+        "new", "waxing_crescent", "first_quarter", "waxing_gibbous", "full", "waning_gibbous",
+        "last_quarter", "waning_crescent"]
+    assert [y["year"] for y in p["years"]] == list(range(2020, 2028))
+    assert p["years"][0] == {"year": 2020, "path": "sky/2020.json", "start_day": "2020-01-01", "n_days": 366}
+    assert p["years"][-1]["n_days"] == 365
+
+
+# =============================================================================== task 5
+
+
+def _ev(kind: str, subtype: str, bodies: tuple[str, ...], ts) -> sky.SkyEvent:
+    return sky.SkyEvent(sky.make_event_id(kind, subtype, bodies, ts), ts, kind, subtype, bodies, 0.0, 0.0, {})
+
+
+def _t(*a) -> datetime:
+    return DT(*a, tzinfo=UTC_)
+
+
+def _hand_events() -> list[sky.SkyEvent]:
+    evs = [
+        _ev("moon_phase", "last_quarter", ("moon", "sun"), _t(2019, 12, 26, 5)),  # before the period
+        _ev("moon_phase", "first_quarter", ("moon", "sun"), _t(2020, 1, 3, 4, 45)),
+        _ev("moon_sign_ingress", "aries", ("moon",), _t(2020, 1, 4)),
+        _ev("aspect", "conjunction", ("jupiter", "saturn"), _t(2020, 1, 5)),
+        _ev("mercury_retrograde", "start", ("mercury",), _t(2020, 1, 6, 12)),
+        _ev("lunar_eclipse", "penumbral", ("moon", "sun"), _t(2020, 1, 10, 19, 10)),
+        _ev("moon_phase", "full", ("moon", "sun"), _t(2020, 1, 10, 19, 21)),
+        _ev("sun_ingress", "aquarius", ("sun",), _t(2020, 1, 20, 9)),
+        _ev("aspect", "trine", ("jupiter", "venus"), _t(2020, 1, 22)),
+        _ev("moon_phase", "new", ("moon", "sun"), _t(2020, 1, 24, 21, 42)),
+        _ev("aspect", "square", ("mars", "saturn"), _t(2020, 2, 2)),  # after a 32-day period
+    ]
+    return sorted(evs, key=lambda e: (e.ts_utc, e.kind, e.subtype, e.bodies))
+
+
+def _lons_for(ids_bodies) -> dict:
+    return {i: {b: (37.25 + 10 * k) % 360 for k, b in enumerate(bodies)} for i, bodies in ids_bodies}
+
+
+def test_events_selection_and_order() -> None:
+    cfg = dataclasses.replace(export.DEFAULT_BUILD_CONFIG, fixture=True, period_end_exclusive="2020-02-01")
+    evs = _hand_events()
+    synth = "aspect_window:sextile:jupiter+venus:20200115T000000Z"
+    referenced = [evs[0].event_id, evs[-1].event_id, synth]
+    lons = _lons_for([(e.event_id, e.bodies) for e in evs] + [(synth, ("jupiter", "venus"))])
+    p = export._events_payload(cfg, evs, (("jupiter", "venus"), ("mars", "saturn")), {("jupiter", "venus"): 3.0,
+                               ("mars", "saturn"): 3.0}, referenced, lons)
+    ids = [e["id"] for e in p["events"]]
+    kinds = {e["kind"] for e in p["events"]}
+    assert "moon_sign_ingress" not in kinds and "sun_ingress" not in kinds
+    assert not any("jupiter+saturn" in i for i in ids)
+    in_period = [e.event_id for e in evs if e.kind in cfg.event_kinds and e.bodies != ("jupiter", "saturn")
+                 and _t(2020, 1, 1) <= e.ts_utc < _t(2020, 2, 1)]
+    assert [i for i in ids if i in in_period] == in_period  # sky.detect order kept
+    assert ids[0] == evs[0].event_id and ids[-1] == evs[-1].event_id  # referenced outside, merged by time
+    assert synth in ids
+    first = p["events"][0]
+    assert first["day"] < 0 and p["events"][-1]["day"] >= 31
+    assert p["period"] == "dev" and p["start_day"] == "2020-01-01"
+    ts = [e["ts_utc"] for e in p["events"]]
+    assert ts == sorted(ts)
+    assert len(ids) == len(set(ids))
+
+
+def test_synthetic_window_label() -> None:
+    cfg = dataclasses.replace(export.DEFAULT_BUILD_CONFIG, fixture=True, period_end_exclusive="2020-02-01")
+    synth = "aspect_window:opposition:mars+saturn:20200115T000000Z"
+    p = export._events_payload(cfg, [], (("mars", "saturn"),), {("mars", "saturn"): 3.0}, [synth],
+                               _lons_for([(synth, ("mars", "saturn"))]))
+    (e,) = p["events"]
+    assert e["synthetic"] is True and e["kind"] == "aspect" and e["subtype"] == "opposition"
+    assert e["bodies"] == ["mars", "saturn"] and e["ts_utc"] == "2020-01-15T00:00:00Z" and e["day"] == 14
+    assert e["label_text"] == "Mars\u2013Saturn within 3.0° of a opposition; no exact opposition occurred in this window"
+    assert export.parse_synthetic_id(synth) == ("aspect", "opposition", ("mars", "saturn"), _t(2020, 1, 15))
+    with pytest.raises(ValueError):
+        export.parse_synthetic_id("aspect_window:trine:venus+jupiter:20200115T000000Z")
+
+
+def test_event_lon10_rounding() -> None:
+    cfg = dataclasses.replace(export.DEFAULT_BUILD_CONFIG, fixture=True, period_end_exclusive="2020-02-01")
+    e = _ev("moon_phase", "full", ("moon", "sun"), _t(2020, 1, 10, 19, 21))
+    p = export._events_payload(cfg, [e], (), {}, [], {e.event_id: {"moon": 359.96, "sun": 29.94}})
+    assert p["events"][0]["lon10"] == {"moon": 0, "sun": 299}
+    assert p["events"][0]["label_text"] == "Full Moon" and p["events"][0]["synthetic"] is False
+    with pytest.raises(KeyError):
+        export._events_payload(cfg, [e], (), {}, [], {})
+
+
+@pytest.fixture(scope="session")
+def dev_sky_years(ephemeris, sky2020):
+    out = {2020: sky2020[1]}
+    for y in (2021, 2022, 2023):
+        out[y] = export._sky_year_payload(y, export.sky_year_lons(ephemeris, y))
+    return out
+
+
+def test_mercury_retro_flags_match_events(ephemeris, dev_sky_years) -> None:
+    """Development-period Mercury stations (sky.detect, 2020-2023) against retro.mercury of
+    sky/2020..2023.json, on every day whose [D 00:00, D+1 00:00) holds no station."""
+    evs = [e for e in sky.detect(ephemeris, _t(2020, 1, 1), _t(2024, 1, 1), pairs=())
+           if e.kind == "mercury_retrograde"]
+    assert len(evs) == 25 and evs[0].subtype == "start"  # 13 retrograde periods start in 2020-2023
+    stations = [e.ts_utc for e in evs]
+    flags = [f for y in (2020, 2021, 2022, 2023) for f in dev_sky_years[y]["retro"]["mercury"]]
+    assert len(flags) == 1461
+    checked = 0
+    for i in range(1461):
+        d0 = _t(2020, 1, 1) + timedelta(days=i)
+        if any(d0 <= s < d0 + timedelta(days=1) for s in stations):
+            continue
+        noon = d0 + timedelta(hours=12)
+        last = [e for e in evs if e.ts_utc <= noon]
+        state = bool(last) and last[-1].subtype == "start"
+        assert flags[i] == int(state), i
+        checked += 1
+    assert checked == 1461 - 25
+
+
+# =============================================================================== task 6: synthetic BuildInputs
+
+SYNTH_T = 200
+SYNTH_N_NULL = 50
+
+
+def _synth_rule_set():
+    from astral_autopsy import rules as R
+
+    r1 = R.Rule("synth-moon-long-short", "Synthetic: long in the dark half, short in the bright half.", (
+        R.FromToWindow(R.EventSpec("moon_phase", "last_quarter"), R.EventSpec("moon_phase", "first_quarter"), "LONG"),
+        R.FromToWindow(R.EventSpec("moon_phase", "first_quarter"), R.EventSpec("moon_phase", "last_quarter"), "SHORT"),
+    ))
+    r2 = R.Rule("synth-eclipse-short", "Synthetic: short around a lunar eclipse.", (
+        R.AroundWindow(R.EventSpec("lunar_eclipse", None), 3, 3, "SHORT"),
+    ))
+    r3 = R.Rule("synth-benefic-long", "Synthetic: long while Jupiter and Venus are in a soft aspect.", (
+        R.AspectWindow(("jupiter", "venus"), (0.0, 60.0, 120.0), 3.0, "LONG"),
+    ))
+    return R.RuleSet("<synthetic>", 1, "2026-12-01", "astrologer", ("BTCUSDT", "ETHUSDT"), 3.0, (r1, r2, r3))
+
+
+def _synth_events(T: int):
+    """Moon phases every 7.4 days from 2019-12-20, one eclipse, three exact Jupiter-Venus aspects."""
+    evs = []
+    names = ("last_quarter", "new", "first_quarter", "full")
+    t = _t(2019, 12, 20, 6, 30)
+    i = 0
+    while t < _t(2020, 1, 1) + timedelta(days=T + 10):
+        evs.append(_ev("moon_phase", names[i % 4], ("moon", "sun"), t))
+        t += timedelta(days=7, hours=9, minutes=11)
+        i += 1
+    evs.append(_ev("lunar_eclipse", "penumbral", ("moon", "sun"), _t(2020, 2, 9, 7, 10)))
+    evs.append(_ev("lunar_eclipse", "partial", ("moon", "sun"), _t(2020, 5, 7, 3, 0)))
+    for d, sub in ((30, "conjunction"), (95, "trine"), (150, "sextile")):
+        evs.append(_ev("aspect", sub, ("jupiter", "venus"), _t(2020, 1, 1, 15) + timedelta(days=d)))
+    return sorted(evs, key=lambda e: (e.ts_utc, e.kind, e.subtype, e.bodies))
+
+
+def _synth_positions(days, evs):
+    """Hand-made Positions frames, decided at each day's close (00:00 UTC of the next day)."""
+    from engine_synth import make_positions
+
+    phases = [e for e in evs if e.kind == "moon_phase"]
+    ecl = [e for e in evs if e.kind == "lunar_eclipse"]
+    asp = [e for e in evs if e.kind == "aspect"]
+    out = {}
+    pos1, rs1, pos2, rs2, pos3, rs3 = [], [], [], [], [], []
+    for d in days:
+        tau = d.to_pydatetime() + timedelta(days=1)
+        last_from = [e for e in phases if e.ts_utc <= tau and e.subtype in ("last_quarter", "first_quarter")][-1]
+        pos1.append("LONG" if last_from.subtype == "last_quarter" else "SHORT")
+        rs1.append(last_from.event_id)
+        near = [e for e in ecl if abs((e.ts_utc - tau).total_seconds()) <= 3 * 86400]
+        pos2.append("SHORT" if near else "FLAT")
+        rs2.append(near[-1].event_id if near else None)
+        win = [e for e in asp if abs((e.ts_utc - tau).total_seconds()) <= 4 * 86400]
+        lone = 60 <= (d - days[0]).days <= 64  # a window with no exact crossing
+        pos3.append("LONG" if (win or lone) else "FLAT")
+        if win:
+            rs3.append(win[0].event_id)
+        elif lone:
+            rs3.append("aspect_window:trine:jupiter+venus:" + (days[0] + timedelta(days=61)).strftime("%Y%m%dT%H%M%SZ"))
+        else:
+            rs3.append(None)
+    for rid, pos, rs in (("synth-moon-long-short", pos1, rs1), ("synth-eclipse-short", pos2, rs2),
+                         ("synth-benefic-long", pos3, rs3)):
+        out[rid] = make_positions(days, pos, rule_id=rid, reasons=rs)
+    return out
+
+
+def _synth_dev_report(ohlcv, funding, positions, rule_ids, assets, n_null=SYNTH_N_NULL, family=None):
+    family = family or tuple(report.test_key("astrologer", r, a, "futures", 1, "dev", "direction")
+                             for r in rule_ids for a in assets)
+    verdicts, bh = [], {}
+    for a in assets:
+        for mode in ("spot", "futures"):
+            cfg = engine.EngineConfig(mode=mode, leverage=1)
+            ref = report.buy_and_hold(ohlcv[a], funding[a], cfg)
+            bh[f"{a}|{mode}"] = ref
+            for rid in rule_ids:
+                verdicts.append(report.evaluate_rule(
+                    oracle="astrologer", rule_id=rid, asset=a, positions=positions[(rid, a)], ohlcv=ohlcv[a],
+                    funding=funding[a], cfg=cfg, period="dev", n_null=n_null, family_size=len(family),
+                    buy_and_hold=ref))
+    final, summary = report.apply_family(verdicts, family)
+    meta = {"rules_sha256": "0" * 64, "constants": {"N_NULL": n_null}}
+    return report.DevReport(meta=meta, family=summary, buy_and_hold=bh, verdicts=final)
+
+
+def make_synth(T: int = SYNTH_T, *, funding_rate: float | None = None, ohlcv_override=None, rule_ids=None,
+               n_null: int = SYNTH_N_NULL):
+    from report_synth import day_index, make_funding, random_walk_ohlcv
+
+    days = day_index(T)
+    cfg = dataclasses.replace(export.DEFAULT_BUILD_CONFIG, fixture=True, sky_years=(2020,),
+                              period_end_exclusive=(days[-1] + timedelta(days=1)).strftime("%Y-%m-%d"),
+                              reference_report=None)
+    rs = _synth_rule_set()
+    if rule_ids is not None:
+        rs = dataclasses.replace(rs, rules=tuple(r for r in rs.rules if r.id in rule_ids))
+    evs = _synth_events(T)
+    frames = _synth_positions(days, evs)
+    ohlcv, funding = {}, {}
+    for k, a in enumerate(cfg.assets):
+        ohlcv[a] = random_walk_ohlcv(np.random.default_rng(11 + k), T, sigma=0.03)
+        rates = np.random.default_rng(21 + k).normal(0.0002, 0.0002, T)
+        if funding_rate is not None and k == 0:
+            rates = np.full(T, funding_rate)
+        funding[a] = make_funding(days, rates)
+    if ohlcv_override is not None:
+        ohlcv.update(ohlcv_override)
+    rule_list = tuple(r.id for r in rs.rules)
+    positions = {(r, a): frames[r].copy() for r in rule_list for a in cfg.assets}
+    dev = _synth_dev_report(ohlcv, funding, positions, rule_list, cfg.assets, n_null=n_null)
+    ids = set()
+    for f in positions.values():
+        ids.update(x for x in f["reason_event_id"].tolist() if isinstance(x, str))
+    ids.update(e.event_id for e in evs)
+    lons = {}
+    for n, eid in enumerate(sorted(ids)):
+        kind, sub, bodies, ts, synthetic = export.describe_event_id(eid)
+        lons[eid] = {b: (13.7 * n + 41.3 * j) % 360.0 for j, b in enumerate(bodies)}
+    return export.BuildInputs(
+        config=cfg, rule_set=rs, rules_bytes_sha256="a" * 64, sources={r: f"Synthetic source for {r}." for r in rule_list},
+        sources_sha256="b" * 64, ohlcv=ohlcv, funding=funding, positions=positions, events=tuple(evs),
+        rule_pairs=(("jupiter", "venus"),), event_lons=lons, sky_years={2020: _synthetic_lons(2020)},
+        dev_report=dev, reference=None, reference_sha256=None,
+        market_files=(("raw/BTCUSDT/x.zip", "c" * 64),), ephemeris_sha256="d" * 64,
+        versions={"python": "3.x", "numpy": "n", "pandas": "p", "skyfield": "s", "pyyaml": "y"},
+    )
+
+
+@pytest.fixture(scope="session")
+def synth():
+    return make_synth()
+
+
+@pytest.fixture(scope="session")
+def synth_drain():
+    """BTCUSDT funding of 2% a day: the futures buy-and-hold is drained and liquidated."""
+    return make_synth(funding_rate=0.02, rule_ids=("synth-moon-long-short",))
+
+
+def test_market_buy_and_hold_matches_report(synth) -> None:
+    bh = export._bh_runs(synth)
+    p = export._market_payload(synth, bh)
+    for key, res in bh.items():
+        ref = synth.dev_report.buy_and_hold[key]
+        E = res.equity.to_numpy()
+        assert report.sharpe(res.returns.to_numpy()) == ref["sharpe"]
+        assert float(E[-1] / E[0] - 1.0) == ref["total_return"]
+        s = p["buy_and_hold"][key]
+        assert s["sharpe_display"] == export.fmt_sharpe(ref["sharpe"])
+        assert s["total_return_display"] == export.fmt_signed_pct(ref["total_return"])
+        assert s["sample"] == "dev" and s["period"] == "dev" and s["label"] == "reference_only"
+        assert s["equity"] == [export.q(x / 10000.0, 4) for x in E]
+        assert s["equity"][0] == 1.0
+    assert sorted(p["buy_and_hold"]) == ["BTCUSDT|futures", "BTCUSDT|spot", "ETHUSDT|futures", "ETHUSDT|spot"]
+
+
+def test_futures_buy_and_hold_caveat(synth_drain) -> None:
+    bh = export._bh_runs(synth_drain)
+    p = export._market_payload(synth_drain, bh)
+    fut = p["buy_and_hold"]["BTCUSDT|futures"]
+    liq = bh["BTCUSDT|futures"].liquidation
+    assert liq is not None
+    day = export.fmt_day(liq.day_utc)
+    assert fut["liquidation"]["day"] == day and day in fut["liquidation"]["text"]
+    assert fut["funding_paid_display"] and fut["funding_paid_display"] in fut["caveat_text"]
+    assert f"liquidated on {day}" in fut["caveat_text"]
+    assert fut["caveat_text"].startswith("Reference only, not part of any verdict.")
+    assert "1x only at entry" in fut["caveat_text"]
+    i = (liq.day_utc - synth_drain.ohlcv["BTCUSDT"].index[0]).days
+    assert all(v == 0.0 for v in fut["equity"][i:]) and min(fut["equity"]) >= 0.0
+    assert fut["extent"][0] > 0.0
+    for key in ("BTCUSDT|spot", "ETHUSDT|spot"):
+        assert p["buy_and_hold"][key]["caveat_text"] is None
+        assert p["buy_and_hold"][key]["funding_paid_display"] is None
+    eth = p["buy_and_hold"]["ETHUSDT|futures"]
+    assert eth["liquidation"] is None and "liquidated" not in eth["caveat_text"]
+
+
+def test_market_lengths(synth) -> None:
+    p = export._market_payload(synth, export._bh_runs(synth))
+    assert p["start_day"] == "2020-01-01" and p["n_days"] == SYNTH_T and p["period"] == "dev"
+    for a in synth.config.assets:
+        c = p["assets"][a]["close"]
+        assert len(c) == SYNTH_T and c == [export.q(x, 2) for x in synth.ohlcv[a]["close"]]
+        assert p["assets"][a]["extent"] == [min(c), max(c)] == p["extent"][a]
+    for s in p["buy_and_hold"].values():
+        assert len(s["equity"]) == SYNTH_T
+
+
+# =============================================================================== task 7
+
+RULE_FILE = REPO / "rules" / "astrologer.yaml"
+SOURCES_DOC = REPO / "docs" / "astrologer-sources.md"
+
+WINDOWS_TEXT = {
+    "lunar-new-long-full-short": (
+        "LONG from each last-quarter Moon until the next first-quarter Moon. "
+        "SHORT from each first-quarter Moon until the next last-quarter Moon. FLAT otherwise."),
+    "mercury-retrograde-short": (
+        "SHORT from each Mercury station retrograde until the next Mercury station direct. FLAT otherwise."),
+    "lunar-eclipse-bearish-window": (
+        "SHORT from 3 days (72 hours) before to 3 days (72 hours) after each lunar eclipse (penumbral, "
+        "partial or total), endpoints included, checked at each day's close. FLAT otherwise."),
+    "venus-jupiter-benefic-long": (
+        "LONG while Jupiter and Venus are within 3.0° of a conjunction, sextile or trine (0°, 60° or 120°), "
+        "checked at each day's close. FLAT otherwise."),
+    "mars-saturn-hard-aspect-short": (
+        "SHORT while Mars and Saturn are within 3.0° of a conjunction, square or opposition (0°, 90° or 180°), "
+        "checked at each day's close. FLAT otherwise."),
+}
+
+
+def _real_rules():
+    from astral_autopsy import rules as R
+
+    raw = RULE_FILE.read_bytes()
+    return raw, R.parse_rule_file(raw.decode("utf-8"), source="rules/astrologer.yaml")
+
+
+def test_rules_json_from_yaml_and_sources() -> None:
+    import hashlib
+
+    import yaml
+
+    raw, rs = _real_rules()
+    sources = export.parse_sources(SOURCES_DOC.read_text(encoding="utf-8"), [r.id for r in rs.rules])
+    p = export._rules_payload(rs, hashlib.sha256(raw).hexdigest(), sources)
+    doc = yaml.safe_load(raw)
+    assert [r["id"] for r in p["rules"]] == [r["id"] for r in doc["rules"]] == list(report.ASTROLOGER_RULE_IDS)
+    assert [r["claim"] for r in p["rules"]] == [r["claim"] for r in doc["rules"]]
+    assert p["rules_sha256"] == hashlib.sha256(raw).hexdigest() and p["preregistered_on"] == "2026-12-01"
+    for r in p["rules"]:
+        assert r["windows_text"] == WINDOWS_TEXT[r["id"]], r["id"]
+        assert r["source_ref"] == "docs/astrologer-sources.md, Candidates table"
+        assert r["source_text"] and "**" not in r["source_text"] and "`" not in r["source_text"]
+    dp = {r["id"]: r["declared_positions"] for r in p["rules"]}
+    assert dp["lunar-new-long-full-short"] == ["LONG", "FLAT", "SHORT"]
+    assert dp["mercury-retrograde-short"] == ["FLAT", "SHORT"]
+    assert dp["venus-jupiter-benefic-long"] == ["LONG", "FLAT"]
+    ecl = next(r for r in p["rules"] if r["id"] == "lunar-eclipse-bearish-window")
+    assert "72 hours" in ecl["windows_text"] and "endpoints included" in ecl["windows_text"]
+    venus = next(r for r in p["rules"] if r["id"] == "venus-jupiter-benefic-long")
+    assert venus["source_text"].startswith("https://empiricalastrology.substack.com/p/the-benefic-alliance-of-venus-and")
+    mars = next(r for r in p["rules"] if r["id"] == "mars-saturn-hard-aspect-short")
+    assert "Disagreement: Krohn 1912" in mars["source_text"]
+
+
+def test_missing_source_row_fails() -> None:
+    text = SOURCES_DOC.read_text(encoding="utf-8")
+    broken = "\n".join(line for line in text.splitlines() if "mercury-retrograde-short" not in line)
+    with pytest.raises(export.ExportError) as ei:
+        export.parse_sources(broken, list(report.ASTROLOGER_RULE_IDS))
+    assert ei.value.code == 4 and "mercury-retrograde-short" in str(ei.value)
+    with pytest.raises(export.ExportError) as ei:
+        export.parse_sources("# no table here\n", ["x"])
+    assert ei.value.code == 4
+
+
+def test_rules_texts_numbers_from_rule_parameters() -> None:
+    raw, rs = _real_rules()
+    for r in rs.rules:
+        allowed = export.rule_parameter_tokens(r) | export.TEXT_CONSTANTS
+        toks = export.numbers_in(export.windows_text(r))
+        assert all(t in allowed for t in toks), (r.id, toks)
+    ecl = rs.get("lunar-eclipse-bearish-window")
+    assert {"3", "72"} <= export.rule_parameter_tokens(ecl)
+    assert {"3.0°", "0°", "60°", "120°"} <= export.rule_parameter_tokens(rs.get("venus-jupiter-benefic-long"))
+
+
+# =============================================================================== task 8
+
+
+def _decode_rle(rle) -> list[int]:
+    out: list[int] = []
+    for start, length, code in rle:
+        assert start == len(out) and length > 0
+        out.extend([code] * length)
+    return out
+
+
+def _e1():
+    from engine_synth import make_funding, make_ohlcv, make_positions
+
+    opens = [100.0, 100.0, 110.0, 120.0]
+    closes = [100.0, 110.0, 120.0, 120.0]
+    rows = [(o, max(o, c) * 1.01, min(o, c) * 0.99, c) for o, c in zip(opens, closes)]
+    ohlcv = make_ohlcv(rows)
+    frame = make_positions(ohlcv.index, [1, 0, 0, 0], rule_id="e1", reasons=["ev-0", "ev-1", None, None])
+    funding = make_funding(ohlcv.index, [0.0, 0.0001, 0.0, 0.0])
+    return ohlcv, frame, funding
+
+
+def test_hand_case_e1() -> None:
+    """Design "Hand-computed financial case E1", first against engine.run, then the exported fields."""
+    ohlcv, frame, funding = _e1()
+    cfg = engine.EngineConfig(mode="futures", leverage=1)
+    res = engine.run(ohlcv, frame, funding, cfg)
+    (tr,) = res.trades.to_dict("records")
+    kb = 0.0005 + 0.001 * 1.0005
+    assert abs(kb - 0.0015005) < 1e-15
+    units = 10000 / (1 + kb) / 100
+    assert abs(tr["units"] - 99.850175) < 1e-6 and abs(units - tr["units"]) < 1e-9
+    assert abs(tr["entry_fill_price"] - 100.05) < 1e-9
+    assert abs(tr["funding"] - 0.9985018) < 1e-6
+    assert abs(tr["exit_fill_price"] - 109.945) < 1e-9
+    assert abs(tr["commission"] - (9.99001 + 10.97803)) < 1e-4
+    assert abs(tr["slippage"] - (4.99251 + 5.49176)) < 1e-4
+    assert abs(tr["pnl"] - 966.051) < 1e-3 and tr["exit_reason"] == "signal"
+    assert abs(res.equity.iloc[2] - 10966.051) < 1e-3
+
+    dev, _ = export._run_dev_block(rule_id="e1", asset="BTCUSDT", mode="futures", frame=frame, ohlcv=ohlcv,
+                                   funding=funding, leverages=(1,), stake=10000.0, years="2020")
+    (t,) = dev["trades"]
+    b = t["by_leverage"]["1"]
+    assert b == {"exists": True, "exit_reason": "signal", "pnl": 0.0966, "pnl_display": "+9.66% of equity",
+                 "funding_display": f"{MINUS}0.01% of equity", "costs_display": f"{MINUS}0.31% of equity"}
+    assert (t["entry_decision_day"], t["entry_day"], t["exit_decision_day"], t["exit_day"]) == (
+        "2020-01-01", "2020-01-02", "2020-01-02", "2020-01-03")
+    assert t["entry_fill_price_display"] == "100.05"
+    assert t["exit_fill_price_display"] == export.fmt_price(tr["exit_fill_price"])
+    assert t["exit_fill_price_display"] in ("109.94", "109.95")
+    assert t["reason_event_id"] == "ev-0" and t["exit_reason_event_id"] == "ev-1" and t["position"] == "LONG"
+    assert dev["held"] == [[0, 1, 0], [1, 1, 1], [2, 2, 0]] and dev["rule_positions"] == [[0, 1, 1], [1, 3, 0]]
+    assert dev["equity"]["1"][0] == 1.0 and dev["equity"]["1"][2] == export.q(res.equity.iloc[2] / 10000, 4)
+
+
+@pytest.fixture(scope="session")
+def synth_files(synth):
+    return export.build_files(synth)
+
+
+def _run_doc(files, rule, asset, mode):
+    return json.loads(files[f"runs/astrologer/{rule}/{asset}-{mode}.json"])
+
+
+def _synth_runs(files):
+    for path, b in files.items():
+        if path.startswith("runs/"):
+            yield path, json.loads(b)
+
+
+def test_rle_covers_every_day(synth_files) -> None:
+    n = 0
+    for _, doc in _synth_runs(synth_files):
+        d = doc["dev"]
+        for key in ("rule_positions", "held"):
+            codes = _decode_rle(d[key])
+            assert len(codes) == d["n_days"] == SYNTH_T
+            assert all(a[2] != b[2] for a, b in zip(d[key], d[key][1:]))  # maximal runs
+        n += 1
+    assert n == 3 * 2 * 2
+
+
+def test_held_is_shifted_decisions(synth, synth_files) -> None:
+    for path, doc in _synth_runs(synth_files):
+        d = doc["dev"]
+        dec = _decode_rle(d["rule_positions"])
+        held = _decode_rle(d["held"])
+        mapped = [max(c, 0) for c in dec] if doc["mode"] == "spot" else dec
+        assert held == [0] + mapped[:-1], path
+        frame = synth.positions[(doc["rule_id"], doc["asset"])]
+        res = engine.run(synth.ohlcv[doc["asset"]], frame, synth.funding[doc["asset"]],
+                         engine.EngineConfig(mode=doc["mode"], leverage=1))
+        if res.liquidation is None:
+            assert held == [engine.POSITION_CODES[x] for x in res.held.tolist()], path
+
+
+@settings(max_examples=25, deadline=None)
+@given(st.data())
+def test_prop_spot_never_short_never_leveraged(data) -> None:
+    from hypothesis import assume
+
+    from engine_synth import scenarios
+
+    ohlcv, positions, funding, _, _, _ = data.draw(scenarios(mode="spot", max_t=30))
+    assume(len(ohlcv) >= 3)
+    res = engine.run(ohlcv, positions, funding, engine.EngineConfig(mode="spot"))
+    try:
+        report.sharpe(res.returns.to_numpy())
+    except ValueError:
+        assume(False)  # constant non-zero returns: Sharpe is undefined (report Req 3.2), not an export case
+    dev, _ = export._run_dev_block(rule_id="test-rule", asset="BTCUSDT", mode="spot", frame=positions, ohlcv=ohlcv,
+                                   funding=funding, leverages=(1,), stake=10000.0, years="2020")
+    assert dev["leverages"] == ["1"] and list(dev["equity"]) == ["1"]
+    assert all(c >= 0 for c in _decode_rle(dev["held"]))
+    assert all(t["position"] == "LONG" and list(t["by_leverage"]) == ["1"] for t in dev["trades"])
+    assert all(v >= 0.0 for v in dev["equity"]["1"])
+    assert all(t["by_leverage"]["1"].get("funding_display") is None for t in dev["trades"])
+
+
+def _crash_inputs():
+    """BTCUSDT falls 45% inside one day in the third LONG window of the moon rule: 3x dies there."""
+    from report_synth import random_walk_ohlcv
+
+    base = random_walk_ohlcv(np.random.default_rng(5), SYNTH_T, sigma=0.01)
+    frame = _synth_positions(base.index, _synth_events(SYNTH_T))["synth-moon-long-short"]
+    pos = frame["position"].tolist()
+    longs = [i for i in range(1, SYNTH_T) if pos[i - 1] == "LONG" and (i < 2 or pos[i - 2] != "LONG")]
+    crash = longs[2] + 2  # held LONG from longs[2] on; the crash comes two days in
+    df = base.copy()
+    cols = ["open", "high", "low", "close"]
+    df.loc[df.index[crash:], cols] = df.loc[df.index[crash:], cols].to_numpy() * 0.55
+    o = base["close"].iloc[crash - 1]
+    c = df["close"].iloc[crash]
+    df.iloc[crash, df.columns.get_loc("open")] = o
+    df.iloc[crash, df.columns.get_loc("high")] = max(o, c) * 1.001
+    df.iloc[crash, df.columns.get_loc("low")] = min(o, c) * 0.999
+    return make_synth(ohlcv_override={"BTCUSDT": df}, rule_ids=("synth-moon-long-short",)), crash
+
+
+def test_liquidated_3x_run() -> None:
+    inp, crash = _crash_inputs()
+    files = export.build_files(inp)
+    d = _run_doc(files, "synth-moon-long-short", "BTCUSDT", "futures")["dev"]
+    liq = d["liquidation"]["3"]
+    assert liq is not None and d["liquidation"]["1"] is None
+    day = liq["day"]
+    i = (datetime.fromisoformat(day) - datetime(2020, 1, 1)).days
+    assert i == crash
+    assert all(v == 0.0 for v in d["equity"]["3"][i:]) and min(d["equity"]["3"]) >= 0.0
+    assert d["extent"]["3"][0] > 0.0
+    assert liq["text"].startswith(f"Liquidated on {day} at 3x: the LONG position") and liq["price_display"] in liq["text"]
+    dead = [t for t in d["trades"] if t["by_leverage"]["3"].get("liquidation_day") == day]
+    assert len(dead) == 1 and dead[0]["by_leverage"]["3"]["exit_reason"] == "liquidation"
+    assert dead[0]["by_leverage"]["3"]["pnl"] == -1.0
+    assert liq["trade_id"] == dead[0]["trade_id"]
+    after = [t for t in d["trades"] if t["entry_day"] > day]
+    assert after and all(t["by_leverage"]["3"] == {"exists": False} for t in after)
+    assert all(t["by_leverage"]["1"]["exists"] for t in after)
+    assert f"It was liquidated on {day}." in d["summary"]["3"]["text"]
+    assert f"liquidated on {day}" in d["alt_text"]["3"]
+
+
+def test_trades_match_across_leverages(synth) -> None:
+    rid, a = "synth-moon-long-short", "BTCUSDT"
+    frame = synth.positions[(rid, a)]
+    res = {L: engine.run(synth.ohlcv[a], frame, synth.funding[a], engine.EngineConfig(mode="futures", leverage=L))
+           for L in (1, 2, 3)}
+    dev, _ = export._run_dev_block(rule_id=rid, asset=a, mode="futures", frame=frame, ohlcv=synth.ohlcv[a],
+                                   funding=synth.funding[a], leverages=(1, 2, 3), stake=10000.0, years="2020",
+                                   results=res)
+    for t in dev["trades"]:
+        for L in (1, 2, 3):
+            tr = res[L].trades
+            m = tr[tr["entry_day_utc"].dt.strftime("%Y-%m-%d") == t["entry_day"]]
+            if not t["by_leverage"][str(L)]["exists"]:
+                assert m.empty
+                continue
+            assert len(m) == 1
+            assert export.fmt_price(m["entry_fill_price"].iloc[0]) == t["entry_fill_price_display"]
+            if m["exit_reason"].iloc[0] == "signal":
+                assert export.fmt_price(m["exit_fill_price"].iloc[0]) == t["exit_fill_price_display"]
+                assert export.fmt_day(m["exit_day_utc"].iloc[0]) == t["exit_day"]
+    assert len(dev["trades"]) == len(res[1].trades)
+
+
+def test_leverage_texts(synth_files) -> None:
+    for _, doc in _synth_runs(synth_files):
+        for L, s in doc["dev"]["summary"].items():
+            has = "Leverage changes risk and can trigger liquidation; verdicts use 1x." in s["text"]
+            assert has == (L != "1")
+            assert export.forbidden_in(s["text"]) == []
+            assert s["text"].startswith(f"At {L}x the account ends at {s['final_equity_display']}")
+
+
+def test_spot_short_only_rule_is_flat_and_untestable(synth_files) -> None:
+    for a in ("BTCUSDT", "ETHUSDT"):
+        d = _run_doc(synth_files, "synth-eclipse-short", a, "spot")["dev"]
+        assert d["spot_mapped"] is True and d["trades"] == [] and d["leverages"] == ["1"]
+        assert set(d["equity"]["1"]) == {1.0}
+        assert _decode_rle(d["held"]) == [0] * SYNTH_T and -1 in _decode_rle(d["rule_positions"])
+        assert d["untestable"] is True and d["untestable_text"].startswith("Untestable:")
+        c = json.loads(synth_files[f"chance/astrologer/synth-eclipse-short/{a}-spot.json"])["dev"]
+        assert c["untestable"] is True and c["sharpes"] == [] and c["histogram"] is None and c["cloud"] is None
+        assert c["method"] == "degenerate_constant"
+    d = _run_doc(synth_files, "synth-eclipse-short", "BTCUSDT", "futures")["dev"]
+    assert d["spot_mapped"] is False and d["untestable"] is False and d["untestable_text"] is None
+
+
+def test_run_1x_equals_verdict(synth, synth_files) -> None:
+    for _, doc in _synth_runs(synth_files):
+        v = synth.verdict(doc["rule_id"], doc["asset"], doc["mode"])
+        frame = synth.positions[(doc["rule_id"], doc["asset"])]
+        res = engine.run(synth.ohlcv[doc["asset"]], frame, synth.funding[doc["asset"]],
+                         engine.EngineConfig(mode=doc["mode"], leverage=1))
+        m = report.run_metrics(res, report.position_codes(frame, doc["mode"]))
+        for k in ("sharpe", "total_return", "max_drawdown", "trade_count"):
+            assert m[k] == v.dev[k]
+        s = doc["dev"]["summary"]["1"]
+        assert s["sharpe_display"] == export.fmt_sharpe(v.dev["sharpe"])
+        assert s["total_return_display"] == export.fmt_signed_pct(v.dev["total_return"])
+        assert s["max_drawdown_display"] == export.fmt_pct(v.dev["max_drawdown"])
+        assert s["trade_count"] == v.dev["trade_count"] == len(doc["dev"]["trades"])
+
+
+# =============================================================================== task 9
+
+
+def _chance_docs(files):
+    for path, b in files.items():
+        if path.startswith("chance/"):
+            yield path, json.loads(b)
+
+
+def _rule_of(path):
+    _, _, rule, name = path.split("/")
+    asset, mode = name[:-5].split("-")
+    return rule, asset, mode
+
+
+def test_cloud_offsets_are_first_drawn(synth, synth_files) -> None:
+    n_test = 0
+    for path, doc in _chance_docs(synth_files):
+        rule, asset, mode = _rule_of(path)
+        v = synth.verdict(rule, asset, mode)
+        assert doc["test_key"] == v.test_key
+        c = doc["dev"]["cloud"]
+        if v.untestable:
+            assert c is None
+            continue
+        n = min(100, v.n_null)
+        assert c["n_curves"] == n == len(c["curves_milli"]) and c["of"] == v.n_null
+        assert c["offsets"] == [int(x) for x in v.null.offsets[:n]]
+        assert doc["dev"]["sharpes"] == [export.q(x, 3) for x in v.null.sharpes]
+        assert doc["dev"]["n_null"] == v.n_null and doc["dev"]["n_admissible"] == v.null.n_admissible
+        n_test += 1
+    assert n_test >= 8
+
+
+def test_cloud_sharpes_equal_null(synth, synth_files) -> None:
+    for path, doc in _chance_docs(synth_files):
+        rule, asset, mode = _rule_of(path)
+        v = synth.verdict(rule, asset, mode)
+        if v.untestable:
+            continue
+        c = doc["dev"]["cloud"]
+        cfg1 = engine.EngineConfig(mode=mode, leverage=1)
+        mkt = engine.prepare_market(synth.ohlcv[asset], synth.funding[asset], cfg1)
+        codes = report.position_codes(synth.positions[(rule, asset)], mode)
+        off = np.asarray(c["offsets"], dtype=np.int64)
+        S = report.sharpe(engine.returns_fast(mkt, report.shift_codes(codes, off), cfg1))
+        assert S.tolist() == v.null.sharpes[: len(off)].tolist()  # exact float equality
+        E = report.null_equity_curves(mkt, codes, cfg1, off)
+        assert c["curves_milli"] == [[export.milli(E[r, d] / 10000.0) for d in c["day_index"]] for r in range(len(off))]
+        assert all(len(row) == len(c["day_index"]) for row in c["curves_milli"])
+        assert len(c["oracle_milli"]) == len(c["buy_and_hold_milli"]) == len(c["day_index"])
+        assert c["oracle_milli"][0] == c["buy_and_hold_milli"][0] == 1000
+    assert export.cloud_gate(synth_files, synth) == []
+
+
+def test_cloud_gate_detects_wrong_offsets(synth, synth_files) -> None:
+    path = "chance/astrologer/synth-moon-long-short/BTCUSDT-futures.json"
+    doc = json.loads(synth_files[path])
+    doc["dev"]["cloud"]["offsets"] = doc["dev"]["cloud"]["offsets"][::-1]
+    bad = dict(synth_files)
+    bad[path] = export.canonical_json(doc)
+    probs = export.cloud_gate(bad, synth)
+    assert [p.kind for p in probs] == ["cloud_gate"] and probs[0].path == path
+
+
+def test_histogram_rule(synth_files) -> None:
+    for _, doc in _chance_docs(synth_files):
+        h = doc["dev"]["histogram"]
+        if h is None:
+            continue
+        e = h["edges"]
+        assert len(e) == 41 and len(h["counts"]) == 40
+        assert all(b > a for a, b in zip(e, e[1:]))
+        assert all(export.q(x, 3) == x for x in e)
+        assert sum(h["counts"]) == doc["dev"]["n_null"] == len(doc["dev"]["sharpes"])
+        assert e[0] <= min(doc["dev"]["sharpes"] + [h["real_x"]]) and e[-1] >= max(doc["dev"]["sharpes"] + [h["real_x"]])
+    h = export.histogram([0.1, 0.2, 0.2, 0.35], 0.5, 4)
+    assert h == {"edges": [0.1, 0.2, 0.3, 0.4, 0.5], "counts": [1, 2, 1, 0], "real_x": 0.5}  # 0.35 is in [0.3, 0.4)
+    h = export.histogram([-0.004, 0.0], 0.0, 4)
+    assert h["edges"] == [-0.01, -0.007, -0.004, -0.001, 0.002] and h["counts"] == [0, 0, 1, 1]  # -0.004 in [-0.004, -0.001), 0.0 in [-0.001, 0.002)
+    h = export.histogram([0.3, 0.3], 0.3, 2)
+    assert h["edges"] == [0.3, 0.301, 0.302] and h["counts"] == [2, 0]
+
+
+def test_day_index_includes_last_day() -> None:
+    di = export.day_index(1461, 7)
+    assert len(di) == 210 and di[:3] == [0, 7, 14] and di[-2:] == [1456, 1460]
+    assert export.day_index(15, 7) == [0, 7, 14]
+    inp = make_synth(1461, rule_ids=("synth-moon-long-short",))
+    files = export.build_files(inp)
+    c = json.loads(files["chance/astrologer/synth-moon-long-short/BTCUSDT-futures.json"])["dev"]["cloud"]
+    assert c["day_index"] == di and all(len(r) == 210 for r in c["curves_milli"]) and len(c["oracle_milli"]) == 210
+
+
+def test_untestable_chance_block(synth_files) -> None:
+    doc = json.loads(synth_files["chance/astrologer/synth-eclipse-short/ETHUSDT-spot.json"])
+    d = doc["dev"]
+    assert d["untestable"] is True and d["untestable_text"].startswith("Untestable:")
+    assert d["sharpes"] == [] and d["histogram"] is None and d["cloud"] is None
+    assert d["p_display"] is None and d["median_display"] is None and d["n_null"] == 0
+    assert d["rank_text"].startswith("No rank") and doc["test"] == {"status": "sealed"}
+    fut = json.loads(synth_files["chance/astrologer/synth-eclipse-short/ETHUSDT-futures.json"])["dev"]
+    assert fut["untestable"] is False and fut["untestable_text"] is None
+    assert fut["buy_and_hold_caveat_text"].startswith("Reference only") and d["buy_and_hold_caveat_text"] is None
+    assert fut["method_text"].endswith("Futures are simulated on spot candles with the perpetual's historical funding.")
+
+
+def test_exhaustive_method_text() -> None:
+    inp = make_synth(rule_ids=("synth-moon-long-short",), n_null=1000)
+    v = inp.verdict("synth-moon-long-short", "BTCUSDT", "spot")
+    assert v.null.method == "circular_shift_exhaustive" and v.n_null < 1000
+    files = export.build_files(inp)
+    d = json.loads(files["chance/astrologer/synth-moon-long-short/BTCUSDT-spot.json"])["dev"]
+    n = str(v.n_null)
+    assert d["method_text"].startswith(f"Chance is the same rule on all {n} admissible shifted calendars")
+    assert f"of all {n} admissible shifted calendars" in d["rank_text"]
+    assert d["cloud"]["n_curves"] == min(100, v.n_null)
+
+
+# =============================================================================== task 10
+
+
+def _verdicts(files):
+    return json.loads(files["verdicts.json"])
+
+
+def test_certificate_order(synth, synth_files) -> None:
+    doc = _verdicts(synth_files)
+    keys = [c["test_key"] for c in doc["certificates"]]
+    fam = list(synth.dev_report.family.keys)
+    assert keys[: len(fam)] == fam and doc["family"]["keys"] == fam
+    rules_order = [r.id for r in synth.rule_set.rules]
+    rest = keys[len(fam):]
+    want = [report.test_key("astrologer", r, a, "spot", 1, "dev", "direction") for r in rules_order
+            for a in ("BTCUSDT", "ETHUSDT")]
+    assert rest == want
+    assert all(c["status"] == "descriptive" for c in doc["certificates"][len(fam):])
+    assert doc["oracle_summary_text"]["machine"] is None
+
+
+def test_pending_members_have_no_certificate(synth) -> None:
+    fam = tuple(synth.dev_report.family.keys) + ("machine|machine|BTCUSDT|futures|1|dev|direction",
+                                                  "machine|machine|ETHUSDT|futures|1|dev|direction")
+    final, summary = report.apply_family(synth.dev_report.verdicts, fam)
+    inp = dataclasses.replace(synth, dev_report=dataclasses.replace(synth.dev_report, verdicts=final, family=summary))
+    doc = export._verdicts_payload(inp)
+    keys = [c["test_key"] for c in doc["certificates"]]
+    assert not any(k.startswith("machine|") for k in keys)
+    assert doc["family"]["pending"] == list(fam[-2:]) and doc["family"]["n_pending"] == 2
+    assert doc["family"]["n_astrologer"] == 6 and doc["family"]["m"] == 8
+    assert "count with p = 1" in doc["family"]["text"] and doc["family"]["family_complete"] is False
+    assert doc["family"]["text"].startswith("8 pre-registered tests share one Holm correction at 0.05: 6 Astrologer")
+
+
+def _with_detection(v, **kw):
+    return dataclasses.replace(v, detection=dataclasses.replace(v.detection, **kw))
+
+
+def test_detection_fallback(synth) -> None:
+    v = next(x for x in synth.dev_report.verdicts if x.in_family and not x.untestable)
+    m = synth.dev_report.family.m
+    # with n_null = 50 and m = 6 the permutation limit does not exist (null_too_small), so it is set here
+    assert v.detection.headline == "analytic" and "null_too_small" in v.detection.reasons
+    v = _with_detection(v, headline="permutation", mde_perm=0.0021, reasons=())
+    c = export._certificate(synth, v, m)
+    assert c["lines"]["detection_kind"] == "permutation"
+    assert c["lines"]["detection"] == export.fmt_detection(v.detection.mde_perm)
+    assert c["notes"]["detection_fraction"] == export.q(v.detection.mde_perm, 6)
+    gap = _with_detection(v, mde_perm=-0.001, reasons=("non_positive_gap",))
+    c = export._certificate(synth, gap, m)
+    assert c["lines"]["detection_kind"] == "analytic"
+    assert c["lines"]["detection"] == export.fmt_detection(v.detection.mde_analytic)
+    assert "non_positive_gap" in c["notes"]["warnings"] and "2.8 standard errors" in c["texts"]["detection"]
+    none = _with_detection(v, mde_perm=None, mde_analytic=None, headline=None)
+    c = export._certificate(synth, none, m)
+    assert c["lines"]["detection"] is None and c["lines"]["detection_kind"] is None
+    assert c["texts"]["detection"] == "No detection limit: the rule never held a position in this mode."
+    assert c["notes"]["detection_fraction"] is None
+
+
+def test_certificate_fields_copied_from_verdict(synth, synth_files) -> None:
+    by_key = {v.test_key: v for v in synth.dev_report.verdicts}
+    certs = _verdicts(synth_files)["certificates"]
+    assert len(certs) == len(by_key)
+    for c in certs:
+        v = by_key[c["test_key"]]
+        assert (c["status"], c["holm_pass"], c["untestable"], c["in_family"]) == (
+            v.status, v.holm_pass, v.untestable, v.in_family)
+        assert c["alive"] is None and c["test"] == {"status": "sealed"}
+        assert c["lines"]["dev_sharpe"] == export.fmt_sharpe(v.dev["sharpe"])
+        assert c["lines"]["m"] == str(synth.dev_report.family.m)
+        assert c["notes"]["k"] == v.k and c["notes"]["n_null"] == v.n_null and c["notes"]["beats"] == v.beats
+        if v.untestable:
+            assert c["lines"]["p"] is None and c["lines"]["chance_median"] is None
+        else:
+            assert c["lines"]["p"] == export.fmt_p(v.k, v.n_null)
+        if v.in_family:
+            assert c["lines"]["p_holm"] == export.fmt_p4(v.p_holm)
+            want = "Cause of death" if v.status == "dev_fail" else "Status"
+            assert c["texts"]["cause_label"] == want
+        else:
+            assert c["lines"]["p_holm"] is None
+            assert "Not in the pre-registered family" in c["texts"]["verdict"]
+
+
+def test_texts_numbers_from_displays(synth, synth_files) -> None:
+    probs = export.text_problems(synth_files, synth.rule_set)
+    assert probs == []
+    n = sum(len(export.text_scopes(p, json.loads(b), synth.rule_set)) for p, b in synth_files.items())
+    assert n > 100
+    # a planted number that no Display string of the object carries is caught
+    doc = _verdicts(synth_files)
+    doc["certificates"][0]["texts"]["verdict"] += " Its Sharpe was 9.87."
+    bad = dict(synth_files)
+    bad["verdicts.json"] = export.canonical_json(doc)
+    probs = export.text_problems(bad, synth.rule_set)
+    assert [p.kind for p in probs] == ["text_numbers"] and "9.87" in probs[0].detail
+
+
+# =============================================================================== task 11
+
+
+def _product_disclaimer() -> list[str]:
+    text = (REPO / ".kiro" / "steering" / "product.md").read_text(encoding="utf-8")
+    sec = text.split("## Mandatory disclaimer", 1)[1].split("\n## ", 1)[0]
+    return [ln[2:].replace("**", "").strip() for ln in sec.splitlines() if ln.startswith("- ")]
+
+
+def test_disclaimer_matches_product_md(synth_files) -> None:
+    paras = _product_disclaimer()
+    assert len(paras) == 3 and list(export.DISCLAIMER_FULL) == paras
+    man = json.loads(synth_files["manifest.json"])
+    assert man["disclaimer"]["full"] == paras
+    assert man["disclaimer"]["short"] == "Entertainment only. Not financial advice. Paper trading only."
+
+
+def test_availability_not_built(synth_files) -> None:
+    man = json.loads(synth_files["manifest.json"])
+    assert man["availability"] == {
+        "astrologer": "built", "chance_astrologer": "built", "verdicts": "built", "machine": "not_built",
+        "chance_machine": "not_built", "menu": "not_built", "conviction": "not_built"}
+    assert not any(p.startswith(("machine/", "menu/", "chance/machine/")) for p in synth_files)
+    m = man["methods"]
+    assert set(m) == {"fills_text", "costs_text", "futures_text", "funding_text", "leverage_text"}
+    assert m["costs_text"] == "Every fill pays 0.1% commission and 0.05% slippage."
+    assert "data.binance.vision/data/spot/" in m["futures_text"] and "futures/um" in m["futures_text"]
+    assert "documented approximation" in m["funding_text"] and "Verdicts use 1x." in m["leverage_text"]
+    assert man["stake"] == {"value": 10000, "unit": "USDT", "display": "10,000 paper USDT"}
+    assert man["costs"]["display"] == "0.1% commission + 0.05% slippage per fill"
+    assert man["periods"]["test"] == {"start_day": "2024-01-01", "end_day": "2026-10-31", "n_days": 1035}
+    assert man["test_period"] == {"status": "sealed"} and man["fixture"] is True
+
+
+def test_build_id_inputs_only(synth, monkeypatch) -> None:
+    import platform
+    import socket
+    import time
+
+    def boom(*a, **k):
+        raise AssertionError("build_id must not read the clock, the host or the environment")
+
+    for mod, name in ((time, "time"), (time, "time_ns"), (socket, "gethostname"), (platform, "node"), (os, "getcwd")):
+        monkeypatch.setattr(mod, name, boom)
+    monkeypatch.setattr(os, "environ", {})
+    a = export.build_id(synth)
+    assert re.fullmatch(r"[0-9a-f]{64}", a) and export.build_id(synth) == a
+    assert export.build_id(dataclasses.replace(synth, ephemeris_sha256="e" * 64)) != a
+    assert export.build_id(dataclasses.replace(synth, market_files=(("raw/BTCUSDT/x.zip", "f" * 64),))) != a
+    assert export.build_id(dataclasses.replace(synth, config=dataclasses.replace(synth.config, cloud_step_days=8))) != a
+
+
+def test_manifest_last_and_hashes(synth_files) -> None:
+    import hashlib
+
+    assert list(synth_files)[-1] == "manifest.json"
+    man = json.loads(synth_files["manifest.json"])
+    paths = [f["path"] for f in man["files"]]
+    assert "manifest.json" not in paths and paths == sorted(p for p in synth_files if p != "manifest.json")
+    for f in man["files"]:
+        b = synth_files[f["path"]]
+        assert f["bytes"] == len(b) and f["sha256"] == hashlib.sha256(b).hexdigest()
+        assert f["schema"] == json.loads(b)["schema"] and f["schema_version"] == 1
+
+
+def test_envelope_and_schema_shapes(synth_files) -> None:
+    ids = set()
+    names = set()
+    for path, b in synth_files.items():
+        doc = json.loads(b)
+        assert doc["schema"] == export.schema_for(path) and doc["schema_version"] == 1
+        assert b == export.canonical_json(doc)
+        ids.add(doc["build_id"])
+        names.add(doc["schema"])
+        probs: list = []
+        export._check_shapes(path, doc, probs)
+        assert probs == [], path
+    assert len(ids) == 1
+    assert names == {"astral-autopsy/" + n for n in ("manifest", "sky-index", "sky-year", "events", "market",
+                                                      "astrologer-rules", "run", "chance", "verdicts")}
+    assert len(synth_files) == 1 + 1 + 1 + 1 + 1 + 1 + 12 + 12 + 1
+
+
+@settings(max_examples=4, deadline=None)
+@given(st.randoms(use_true_random=False))
+def test_prop_byte_identical_in_process(synth, synth_files, rnd) -> None:
+    """Shuffled insertion order of every input mapping gives the same bytes."""
+    def shuffled(m):
+        items = list(m.items())
+        rnd.shuffle(items)
+        return dict(items)
+
+    inp = dataclasses.replace(synth, positions=shuffled(synth.positions), event_lons=shuffled(synth.event_lons),
+                              ohlcv=shuffled(synth.ohlcv), funding=shuffled(synth.funding),
+                              sources=shuffled(synth.sources),
+                              sky_years={y: shuffled(v) for y, v in synth.sky_years.items()})
+    assert export.build_files(inp) == synth_files
+
+
+def test_byte_identical_across_processes(synth_files) -> None:
+    import hashlib
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, json, hashlib; sys.path.insert(0, 'tests'); import test_export as t; "
+        "from astral_autopsy import export; f = export.build_files(t.make_synth()); "
+        "print(json.dumps({p: hashlib.sha256(b).hexdigest() for p, b in f.items()}))"
+    )
+    want = {p: hashlib.sha256(b).hexdigest() for p, b in synth_files.items()}
+    for seed in ("1", "4242"):
+        env = {**os.environ, "PYTHONHASHSEED": seed}
+        out = subprocess.run([sys.executable, "-c", code], cwd=REPO, env=env, capture_output=True, text=True,
+                             timeout=120)
+        assert out.returncode == 0, out.stderr[-2000:]
+        assert json.loads(out.stdout.strip().splitlines()[-1]) == want
+
+
+# =============================================================================== task 12
+
+
+def test_no_unseal_in_source() -> None:
+    import inspect
+
+    from astral_autopsy import cli
+
+    assert "unseal_test" not in (REPO / "src" / "astral_autopsy" / "export.py").read_text(encoding="utf-8")
+    assert "unseal_test" not in inspect.getsource(cli._cmd_build)
+    assert "unseal_test" not in inspect.getsource(cli._add_build)
+
+
+class _StopAfterMarket(Exception):
+    pass
+
+
+def test_loads_dev_range_only(tmp_path, monkeypatch) -> None:
+    """collect_inputs asks the market module for [DEV_START, DEV_END) only, without lifting the seal."""
+    from astral_autopsy import sky_ephemeris
+    from report_synth import day_index, make_funding, random_walk_ohlcv
+
+    calls = []
+
+    def fake_ohlcv(sym, t0, t1, **kw):
+        calls.append(("ohlcv", sym, t0, t1, tuple(sorted(kw))))
+        n = (t1 - t0).days
+        return random_walk_ohlcv(np.random.default_rng(1), n)
+
+    def fake_funding(sym, t0, t1, **kw):
+        calls.append(("funding", sym, t0, t1, tuple(sorted(kw))))
+        return "events"
+
+    def fake_daily(events, t0, t1):
+        return make_funding(day_index((t1 - t0).days), [0.0] * (t1 - t0).days)
+
+    def stop(*a, **k):
+        raise _StopAfterMarket()
+
+    monkeypatch.setattr(market, "load_ohlcv", fake_ohlcv)
+    monkeypatch.setattr(market, "load_funding", fake_funding)
+    monkeypatch.setattr(market, "daily_funding", fake_daily)
+    monkeypatch.setattr(export, "market_file_hashes", lambda cfg, root: (("raw/x", "0" * 64),))
+    monkeypatch.setattr(sky_ephemeris, "load_ephemeris", stop)
+    monkeypatch.setattr(export, "_ephemeris_file", lambda: tmp_path / "de421.bsp")
+    (tmp_path / "de421.bsp").write_bytes(b"x")
+    for cfg in (export.DEFAULT_BUILD_CONFIG,
+                dataclasses.replace(export.DEFAULT_BUILD_CONFIG, fixture=True, period_end_exclusive="2020-04-01",
+                                    reference_report=None)):
+        calls.clear()
+        with pytest.raises(_StopAfterMarket):
+            export.collect_inputs(cfg, data_root=tmp_path, repo_root=REPO)
+        assert {c[1] for c in calls} == {"BTCUSDT", "ETHUSDT"} and len(calls) == 4
+        for _, _, t0, t1, kw in calls:
+            assert t0 == cfg.start and t1 == cfg.end and t1 <= market.DEV_END
+            assert kw == ("data_root",)
+    bad = dataclasses.replace(export.DEFAULT_BUILD_CONFIG, period_end_exclusive="2024-01-02")
+    with pytest.raises(export.ExportError) as ei:
+        export.collect_inputs(bad, data_root=tmp_path, repo_root=REPO)
+    assert ei.value.code == 4
+
+
+def test_seal_scan_clean(synth, synth_files) -> None:
+    assert export.seal_scan(synth_files, synth.config) == []
+
+
+def _mutate(files, path, fn):
+    doc = json.loads(files[path])
+    fn(doc)
+    out = dict(files)
+    out[path] = export.canonical_json(doc)
+    return out
+
+
+def test_seal_scan_detects_each_violation(synth, synth_files) -> None:
+    run = "runs/astrologer/synth-moon-long-short/BTCUSDT-futures.json"
+    chance = "chance/astrologer/synth-moon-long-short/BTCUSDT-futures.json"
+
+    def first_trade(d):
+        return d["dev"]["trades"][0]
+
+    cases = {
+        "test block": (run, lambda d: d.__setitem__("test", {"status": "evaluated"})),
+        "manifest test_period": ("manifest.json", lambda d: d.__setitem__("test_period", {"status": "evaluated"})),
+        "alive": ("verdicts.json", lambda d: d["certificates"][0].__setitem__("alive", False)),
+        "period": ("market/dev.json", lambda d: d.__setitem__("period", "test")),
+        "start_day": ("market/dev.json", lambda d: d.__setitem__("start_day", "2024-01-01")),
+        "n_days": ("events/dev.json", lambda d: d.__setitem__("n_days", SYNTH_T + 1)),
+        "equity length": (run, lambda d: d["dev"]["equity"]["2"].append(1.0)),
+        "rle length": (run, lambda d: d["dev"]["held"].append([SYNTH_T, 1, 0])),
+        "close length": ("market/dev.json", lambda d: d["assets"]["BTCUSDT"]["close"].append(1.0)),
+        "cloud row": (chance, lambda d: d["dev"]["cloud"]["curves_milli"][3].append(1000)),
+        "day_index": (chance, lambda d: d["dev"]["cloud"].__setitem__("day_index", d["dev"]["cloud"]["day_index"][:-1])),
+        "trade day": (run, lambda d: first_trade(d).__setitem__("exit_day", "2024-01-02")),
+        "date in summary text": (run, lambda d: d["dev"]["summary"]["1"].__setitem__("text", "Seen on 2024-03-01.")),
+        "date in label_text": ("events/dev.json", lambda d: d["events"][0].__setitem__("label_text", "Full Moon of 2025-01-13")),
+        "date in certificate texts": ("verdicts.json", lambda d: d["certificates"][0]["texts"].__setitem__("cause", "2026-05-05")),
+        "date in rules": ("astrologer/rules.json", lambda d: d["rules"][0].__setitem__("claim", "valid until 2024-12-31")),
+        "nested test": (chance, lambda d: d["dev"].__setitem__("test", {"sharpe": 1.0})),
+    }
+    for name, (path, fn) in cases.items():
+        probs = export.seal_scan(_mutate(synth_files, path, fn), synth.config)
+        assert probs and all(p.kind == "seal" and p.path == path for p in probs), name
+    # allowlisted: an event instant after the period (a referenced crossing) and the manifest's test labels
+    ok = _mutate(synth_files, "events/dev.json", lambda d: d["events"][-1].__setitem__("ts_utc", "2024-01-02T03:04:05Z"))
+    assert export.seal_scan(ok, synth.config) == []
+
+
+def test_trade_reasons_resolve(synth_files) -> None:
+    assert export.reference_problems(synth_files) == []
+    used = {t["reason_event_id"] for _, d in _synth_runs(synth_files) for t in d["dev"]["trades"]}
+    victim = sorted(x for x in used if x)[0]
+    bad = _mutate(synth_files, "events/dev.json",
+                  lambda d: d.__setitem__("events", [e for e in d["events"] if e["id"] != victim]))
+    probs = export.reference_problems(bad)
+    assert probs and all(p.kind == "references" for p in probs)
+    dup = _mutate(synth_files, "events/dev.json", lambda d: d["events"].append(d["events"][0]))
+    assert any("unique" in p.detail for p in export.reference_problems(dup))
+
+
+def test_budgets_enforced(synth, synth_files) -> None:
+    assert [p.path for p in export.budget_problems(synth_files)] in ([], ["manifest.json"])
+    big = dict(synth_files)
+    big["verdicts.json"] = synth_files["verdicts.json"] + b" " * (81 * 1024)
+    probs = export.budget_problems(big)
+    assert any(p.kind == "budget" and p.path == "verdicts.json" for p in probs)
+    noisy = dict(synth_files)
+    noisy["sky/2020.json"] = bytes(np.random.default_rng(0).integers(0, 256, 20 * 1024, dtype=np.uint8))
+    assert any(p.path == "sky/2020.json" for p in export.budget_problems(noisy))  # gzip Budget (12 KB)
+    assert export.budget_for("runs/astrologer/x/BTCUSDT-spot.json") == (120 * 1024, 35 * 1024)
+    assert any(p.kind == "budget" and p.path == "extra/file.json" for p in export.budget_problems({"extra/file.json": b"{}"}))
+    rows = export.measure(synth_files)
+    assert [r[0] for r in rows] == sorted(synth_files)
+    assert all(r[2] == len(__import__("gzip").compress(synth_files[r[0]], 6, mtime=0)) for r in rows)
+
+
+def test_reference_gate(synth) -> None:
+    import copy
+
+    ref = json.loads(json.dumps(synth.dev_report.to_dict()))
+    inp = dataclasses.replace(synth, reference=ref, rules_bytes_sha256=ref["meta"]["rules_sha256"])
+    assert export.reference_gate(inp) == []
+    i = next(j for j, x in enumerate(ref["verdicts"]) if not x["untestable"] and x["k"] < x["n_null"])
+    key = ref["verdicts"][i]["test_key"]
+
+    def perturbed(fn):
+        r = copy.deepcopy(ref)
+        fn(r)
+        return export.reference_gate(dataclasses.replace(inp, reference=r))
+
+    cases = {
+        "k": lambda r: r["verdicts"][i].__setitem__("k", r["verdicts"][i]["k"] + 1),
+        "sharpe": lambda r: r["verdicts"][i]["dev"].__setitem__("sharpe", r["verdicts"][i]["dev"]["sharpe"] + 0.01),
+        "offset": lambda r: r["verdicts"][i]["null"]["offsets"].__setitem__(5, r["verdicts"][i]["null"]["offsets"][5] + 1),
+        "status": lambda r: r["verdicts"][i].__setitem__("status", "dev_pass"),
+    }
+    for name, fn in cases.items():
+        probs = perturbed(fn)
+        assert probs and all(p.kind == "reference" and key in p.detail for p in probs), name
+    probs = perturbed(lambda r: r["meta"].__setitem__("rules_sha256", "f" * 64))
+    assert [p.detail for p in probs] == ["differs: meta.rules_sha256", "differs: rules_sha256 of the rules file bytes"]
+    tiny = perturbed(lambda r: r["verdicts"][i]["dev"].__setitem__("sharpe", r["verdicts"][i]["dev"]["sharpe"] + 1e-13))
+    assert tiny == []  # compared after the rounding of Req 5, as the design pins
+
+
+# =============================================================================== task 13
+
+
+def _nonfixture_manifest(paths) -> bytes:
+    return export.canonical_json({"schema": "astral-autopsy/manifest", "schema_version": 1, "build_id": "0" * 64,
+                                  "fixture": False, "files": [{"path": p} for p in sorted(paths)]})
+
+
+def test_publish_refuses_forbidden_out_dirs(synth_files) -> None:
+    for rel in ("data/sample/x", ".kiro/x", "results/x", "rules/x", "src/x", "tests/x", "docs/x"):
+        target = REPO / rel
+        assert not target.exists()
+        with pytest.raises(export.ExportError) as ei:
+            export.publish(synth_files, target)
+        assert ei.value.code == 2 and not target.exists()
+        with pytest.raises(export.ExportError):
+            export.preflight_out(target)
+
+
+def test_publish_refuses_foreign_files(tmp_path, synth_files) -> None:
+    out = tmp_path / "data"
+    out.mkdir()
+    (out / ".gitkeep").write_text("")
+    export.publish(synth_files, out)  # .gitkeep alone is fine
+    assert (out / ".gitkeep").exists() and (out / "manifest.json").read_bytes() == synth_files["manifest.json"]
+    other = tmp_path / "other"
+    (other / "sub").mkdir(parents=True)
+    (other / "sub" / "hand-made.json").write_text("{}")
+    with pytest.raises(export.ExportError) as ei:
+        export.publish(synth_files, other)
+    assert ei.value.code == 2 and "sub/hand-made.json" in str(ei.value)
+    assert sorted(p.name for p in other.rglob("*") if p.is_file()) == ["hand-made.json"]
+
+
+def test_publish_refuses_fixture_manifest(tmp_path, synth_files) -> None:
+    out = tmp_path / "data"
+    export.publish(synth_files, out)  # empty out: allowed
+    with pytest.raises(export.ExportError) as ei:  # the manifest there says fixture: true
+        export.publish(synth_files, out)
+    assert ei.value.code == 2 and "fixture" in str(ei.value)
+    (out / "manifest.json").write_bytes(export.canonical_json({"schema": "something/else", "fixture": False}))
+    with pytest.raises(export.ExportError):
+        export.publish(synth_files, out)
+
+
+def test_publish_manifest_last(tmp_path, synth_files, monkeypatch) -> None:
+    order = []
+    real = os.replace
+
+    def rec(src, dst):
+        order.append(Path(dst).relative_to(tmp_path / "data").as_posix())
+        return real(src, dst)
+
+    monkeypatch.setattr(export.os, "replace", rec)
+    export.publish(synth_files, tmp_path / "data")
+    assert order[-1] == "manifest.json" and order[:-1] == sorted(p for p in synth_files if p != "manifest.json")
+    assert not [p for p in (tmp_path / "data").rglob("*.tmp")]
+
+
+def test_publish_removes_only_listed_stale_files(tmp_path, synth_files) -> None:
+    out = tmp_path / "data"
+    stale = "runs/astrologer/old-rule/BTCUSDT-spot.json"
+    keep_dir = out / "runs" / "astrologer" / "old-rule"
+    keep_dir.mkdir(parents=True)
+    (keep_dir / "BTCUSDT-spot.json").write_text("{}")
+    (out / "sky").mkdir()
+    (out / "sky" / "2020.json").write_text("{}")
+    (out / ".gitkeep").write_text("")
+    (out / "manifest.json").write_bytes(_nonfixture_manifest([stale, "sky/2020.json"]))
+    export.publish(synth_files, out)
+    assert not (out / stale).exists() and not keep_dir.exists()  # stale file and its empty directory removed
+    assert (out / "runs" / "astrologer").is_dir() and (out / ".gitkeep").exists()
+    assert (out / "sky" / "2020.json").read_bytes() == synth_files["sky/2020.json"]
+    present = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file() and p.name != ".gitkeep")
+    assert present == sorted(synth_files)
+
+
+def test_check_detects_changed_byte_and_extra_file(tmp_path, synth_files) -> None:
+    out = tmp_path / "data"
+    export.publish(synth_files, out)
+    assert export.check(synth_files, out) == []
+    f = out / "verdicts.json"
+    b = bytearray(f.read_bytes())
+    b[10] ^= 1
+    f.write_bytes(bytes(b))
+    (out / "extra.json").write_text("{}")
+    probs = export.check(synth_files, out)
+    assert {(p.path, p.detail) for p in probs} == {
+        ("verdicts.json", "bytes differ"), ("extra.json", "file in the out directory is not produced by this export")}
+    (out / "sky" / "index.json").unlink()
+    assert any(p.path == "sky/index.json" for p in export.check(synth_files, out))
+
+
+def test_cli_build_has_no_tuning_options() -> None:
+    from astral_autopsy import cli
+
+    parser = cli.build_parser()
+    sub = next(a for a in parser._actions if a.__class__.__name__ == "_SubParsersAction")
+    build = sub.choices["build"]
+    opts = sorted(o for a in build._actions for o in a.option_strings)
+    assert opts == ["--check", "--data-root", "--out", "-h", "--help"] or opts == sorted(
+        ["--check", "--data-root", "--out", "-h", "--help"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["build", "--out", "x", "--seed", "1"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["build"])  # --out is required
+
+
+def test_cli_build_family_pending_exits_5(tmp_path, monkeypatch) -> None:
+    from astral_autopsy import cli
+
+    monkeypatch.setattr(report, "DEFAULT_FAMILY_PENDING_OWNER", True)
+    out = tmp_path / "out"
+    assert cli.main(["build", "--out", str(out)]) == 5
+    assert not out.exists()
+
+
+def test_cli_missing_cache_exits_3_no_files(tmp_path) -> None:
+    from astral_autopsy import cli
+
+    out = tmp_path / "out"
+    assert cli.main(["build", "--out", str(out), "--data-root", str(tmp_path / "no-such-cache")]) == 3
+    assert not out.exists()
+    assert cli.main(["build", "--out", str(REPO / "docs" / "data")]) == 2
+    assert not (REPO / "docs" / "data").exists()
+
+
+# ------------------------------------------------------------------ fixture export on data/sample (slow)
+
+SAMPLE_ROOT = REPO / "data" / "sample"
+FIXTURE_CFG = dataclasses.replace(export.DEFAULT_BUILD_CONFIG, fixture=True, period_end_exclusive="2020-04-01",
+                                  sky_years=(2020,), reference_report=None)
+
+
+def _fixture_stats(dev_inputs: report.DevInputs) -> report.DevReport:
+    """A test-only stand-in for build_dev_report on the 91-day sample: n_null = 50 and a synthetic family
+    of the sample's 10 futures keys (not the pre-registered DEFAULT_FAMILY)."""
+    rule_ids = tuple(dict.fromkeys(r for r, _ in dev_inputs.positions))
+    assets = tuple(dev_inputs.ohlcv)
+    return _synth_dev_report(dev_inputs.ohlcv, dev_inputs.funding, dev_inputs.positions, rule_ids, assets, n_null=50)
+
+
+@pytest.fixture(scope="session")
+def fixture_build(ephemeris):
+    inputs = export.collect_inputs(FIXTURE_CFG, data_root=SAMPLE_ROOT, repo_root=REPO, stats=_fixture_stats)
+    files = export.build_files(inputs)
+    return {"inputs": inputs, "files": files, "problems": export.validate(files, inputs)}
+
+
+def test_fixture_export_end_to_end(fixture_build) -> None:
+    inputs, files = fixture_build["inputs"], fixture_build["files"]
+    assert fixture_build["problems"] == []
+    man = json.loads(files["manifest.json"])
+    assert man["fixture"] is True and man["periods"]["dev"]["n_days"] == 91
+    assert len(files) == 1 + 1 + 1 + 1 + 1 + 1 + 20 + 20 + 1
+    assert export.reference_problems(files) == []
+    assert export.cloud_gate(files, inputs) == []
+    assert export.seal_scan(files, inputs.config) == []
+    n_trades = 0
+    for path, b in files.items():
+        if path.startswith("runs/"):
+            for t in json.loads(b)["dev"]["trades"]:
+                assert t["seance_text"] and export.numbers_in(t["seance_text"]) == []
+                n_trades += 1
+    assert n_trades > 10
+    methods = {json.loads(b)["dev"]["method"] for p, b in files.items() if p.startswith("chance/")}
+    assert "circular_shift_exhaustive" in methods and "degenerate_constant" in methods
+    assert export.build_files(inputs) == files  # deterministic in process
+    assert all(e["id"] for e in json.loads(files["events/dev.json"])["events"])
+
+
+def test_fixture_budgets_unscaled(fixture_build) -> None:
+    assert export.budget_problems(fixture_build["files"]) == []
+
+
+# =============================================================================== task 14: committed web/data/
+
+WEB_DATA = REPO / "web" / "data"
+REFERENCE = REPO / "results" / "dev-report-2026-12-01.json"
+
+
+@pytest.fixture(scope="module")
+def committed() -> dict[str, bytes]:
+    assert (WEB_DATA / "manifest.json").is_file(), "web/data/ has not been exported"
+    return {p.relative_to(WEB_DATA).as_posix(): p.read_bytes()
+            for p in sorted(WEB_DATA.rglob("*")) if p.is_file() and p.name != ".gitkeep"}
+
+
+@pytest.fixture(scope="module")
+def ref_view() -> dict:
+    return export.reference_view(json.loads(REFERENCE.read_bytes()))
+
+
+def test_committed_matches_reference_report(committed, ref_view) -> None:
+    rv = ref_view
+    ref = json.loads(REFERENCE.read_bytes())
+    ver = json.loads(committed["verdicts.json"])
+    assert ver["family"]["keys"] == rv["family.keys"] and ver["family"]["m"] == rv["family.m"]
+    assert ver["family"]["pending"] == rv["family.pending"]
+    assert ver["family"]["family_complete"] == rv["family.family_complete"]
+    assert ver["family"]["pending_owner"] == rv["family.pending_owner"]
+    assert len(ver["certificates"]) == len(ref["verdicts"]) == 20
+    for c in ver["certificates"]:
+        p = f"verdict.{c['test_key']}."
+        for k in ("status", "holm_pass", "untestable", "in_family"):
+            assert c[k] == rv[p + k], (c["test_key"], k)
+        assert c["lines"]["dev_sharpe"] == rv[p + "dev.sharpe_display"]
+        assert c["lines"]["p"] == (None if c["untestable"] else rv[p + "p_display"])
+        assert c["lines"]["chance_median"] == (None if c["untestable"] else rv[p + "null.median_display"])
+        assert c["lines"]["p_holm"] == rv[p + "p_holm_display"]
+        if c["in_family"]:
+            assert c["lines"]["p_holm"] == rv[f"holm.{c['test_key']}.p_holm"]
+        assert c["lines"]["m"] == str(rv["family.m"])
+        det = rv[p + "detection"]
+        assert [c["lines"]["detection_kind"], c["lines"]["detection"]] == (det or [None, None])
+        n = c["notes"]
+        assert (n["k"], n["n_null"], n["beats"], n["n_admissible"], n["n_active"], n["method"]) == (
+            rv[p + "k"], rv[p + "n_null"], rv[p + "beats"], rv[p + "null.n_admissible"], rv[p + "dev.n_active"],
+            rv[p + "null.method"])
+        assert c["alive"] is None and c["test"] == {"status": "sealed"}
+    for x in ref["verdicts"]:
+        key, p = x["test_key"], f"verdict.{x['test_key']}."
+        rule, asset, mode = x["rule_id"], x["asset"], x["mode"]
+        ch = json.loads(committed[f"chance/astrologer/{rule}/{asset}-{mode}.json"])
+        d = ch["dev"]
+        assert ch["test_key"] == key and ch["test"] == {"status": "sealed"}
+        assert (d["method"], d["n_null"], d["n_admissible"]) == (rv[p + "null.method"], rv[p + "n_null"],
+                                                                  rv[p + "null.n_admissible"])
+        assert d["sharpes"] == rv[p + "null.sharpes_q3"]
+        assert d["real_sharpe_display"] == rv[p + "dev.sharpe_display"]
+        if x["untestable"]:
+            assert d["cloud"] is None and d["p_display"] is None
+        else:
+            assert d["p_display"] == rv[p + "p_display"] and d["median_display"] == rv[p + "null.median_display"]
+            nc = d["cloud"]["n_curves"]
+            assert nc == min(100, x["n_null"]) and d["cloud"]["offsets"] == rv[p + "null.offsets"][:nc]
+            assert d["histogram"]["real_x"] == rv[p + "dev.sharpe_q3"]
+        run = json.loads(committed[f"runs/astrologer/{rule}/{asset}-{mode}.json"])["dev"]
+        s = run["summary"]["1"]
+        assert s["sharpe_display"] == rv[p + "dev.sharpe_display"]
+        assert s["total_return_display"] == rv[p + "dev.total_return_display"]
+        assert s["max_drawdown_display"] == rv[p + "dev.max_drawdown_display"]
+        assert s["trade_count"] == rv[p + "dev.trade_count"]
+        assert (run["liquidation"]["1"] is not None) == rv[p + "dev.liquidated"]
+        assert run["untestable"] == rv[p + "untestable"]
+    m = json.loads(committed["market/dev.json"])
+    for key, s in m["buy_and_hold"].items():
+        assert s["sharpe_display"] == rv[f"buy_and_hold.{key}.sharpe_display"]
+        assert s["total_return_display"] == rv[f"buy_and_hold.{key}.total_return_display"]
+    assert json.loads(committed["astrologer/rules.json"])["rules_sha256"] == rv["meta.rules_sha256"]
+
+
+def test_committed_seal_scan(committed) -> None:
+    assert export.seal_scan(committed, export.DEFAULT_BUILD_CONFIG) == []
+    for path, b in committed.items():
+        doc = json.loads(b)
+        if "test" in doc:
+            assert doc["test"] == {"status": "sealed"}, path
+    man = json.loads(committed["manifest.json"])
+    assert man["test_period"] == {"status": "sealed"} and man["fixture"] is False
+
+
+def test_committed_budgets(committed) -> None:
+    assert export.budget_problems(committed) == []
+    assert sum(len(b) for b in committed.values()) <= 20 * 1024 * 1024  # data total, unchanged
+
+
+def test_committed_manifest_hashes(committed) -> None:
+    import hashlib
+
+    probs: list = []
+    export._check_manifest(committed, {p: json.loads(b) for p, b in committed.items()}, probs)
+    assert probs == []
+    man = json.loads(committed["manifest.json"])
+    assert len(man["files"]) == 53 == len(committed) - 1
+    for f in man["files"]:
+        assert hashlib.sha256(committed[f["path"]]).hexdigest() == f["sha256"] and len(committed[f["path"]]) == f["bytes"]
+    assert man["inputs"]["rules_sha256"] == hashlib.sha256(RULE_FILE.read_bytes()).hexdigest()
+    assert man["inputs"]["reference_report_sha256"] == hashlib.sha256(REFERENCE.read_bytes()).hexdigest()
+    assert man["inputs"]["sources_sha256"] == hashlib.sha256(SOURCES_DOC.read_bytes()).hexdigest()
+    for b in committed.values():
+        assert b == export.canonical_json(json.loads(b))
+
+
+def test_committed_texts_numbers_and_phrases(committed) -> None:
+    _, rs = _real_rules()
+    assert export.text_problems(committed, rs) == []
+    assert export.reference_problems(committed) == []
