@@ -29,3 +29,4 @@ packages = ["src/astral_autopsy"]
 testpaths = ["tests"]
 addopts = "-ra"
 xfail_strict = true
+markers = ["integration: needs data/cache (development period only)"]
