@@ -98,6 +98,7 @@
   background: var(--c-bg-darker);
   box-shadow: var(--shadow-stage);
   overflow: hidden;
+  contain: paint;
   isolation: isolate;
 }
 
@@ -412,8 +413,8 @@
 }
 
 .wheel {
-  width: min(100cqw, 100cqh);
-  height: min(100cqw, 100cqh);
+  width: min(94cqw, 100cqh);
+  height: min(94cqw, 100cqh);
   max-width: var(--wheel-max);
   max-height: var(--wheel-max);
   overflow: visible;
@@ -900,18 +901,39 @@
 
 @media (max-width: 959px) {
   /*
-   * The Steps are opaque cards that scroll OVER the sticky Stage (review finding 6): text is never
-   * hidden under the Stage, and it never sits over a chart because each card is opaque. The
-   * column itself is transparent and lets pointer events through to the Stage between cards.
+   * Layout < 960 px (design "Layout", review finding 13): the Stage is sticky at the top with an
+   * opaque background and a fixed height, and stays above the cards in z-order; the cards scroll
+   * in the space below it. No text is ever under a chart and no chart is ever under text.
    */
+  .stage {
+    z-index: 4;
+    background: var(--c-bg-darker);
+    border-bottom: var(--hair) solid var(--c-gold-hair-faint);
+    box-shadow: none;
+  }
+
+  /* The chart Stages keep their height for the charts: the rule and the numbers are in the
+     controls above and in the Step cards, so the chart captions are not repeated here. */
+  .stage__caption--chart {
+    display: none;
+  }
+
+  .stage__view--chart,
+  .stage__view--cloud,
+  .stage__view--histogram {
+    gap: var(--s-1);
+  }
+
+  .stage__light {
+    width: 100%;
+  }
+
   .steps {
-    z-index: 3;
-    background: transparent;
-    pointer-events: none;
+    z-index: 1;
+    padding-top: var(--s-5);
   }
 
   .step {
-    pointer-events: auto;
     background: var(--c-bg);
     border: var(--hair) solid var(--c-gold-hair-faint);
     scroll-margin-top: calc(var(--header-h) + var(--stage-mobile-h));

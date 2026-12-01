@@ -90,8 +90,10 @@
   /* Candle light. Sits only under text set in --c-text or brighter (design "Contrast"). */
   --c-light: rgb(224 194 120 / 0.08);
   --c-light-edge: rgb(224 194 120 / 0);
-  --c-chance-curve: rgb(140 119 100 / 0.10);
+  /* Chance cloud curve: still a pale texture, but readable at a glance (screenshot review finding 7) */
+  --c-chance-curve: rgb(140 119 100 / 0.24);
   --c-grid: rgb(140 119 100 / 0.15);
+  --c-hatch-muted: rgb(140 119 100 / 0.45);
   --c-reference: rgb(232 216 187 / 0.5);
   --c-long-band: rgb(156 170 119 / 0.12);
   --c-short-band: rgb(177 138 155 / 0.12);
@@ -168,8 +170,8 @@
   --ornament-w: 16rem;
   --light-w: 70rem;
   --closing-max: 68rem;
-  /* Below 960 px the Stage is at most 60% of the viewport height (Req 17.3); the wheel fits inside it. */
-  --stage-mobile-h: 60vh;
+  /* Below 960 px the Stage is sticky at the top with a fixed height (Req 17.3); cards scroll below it. */
+  --stage-mobile-h: min(55vh, 100vw);
   --target-min: 2.75rem;            /* 44 px touch targets */
   --wheel-max: 40rem;
   --ornament: 0.5rem;
@@ -180,8 +182,9 @@
   --select-arrow: 0.3125rem;
   --select-pad-right: 2.25rem;
   --control-min: 9.5rem;
-  --sky-now-wheel: 6rem;
-  --sky-now-wheel-small: 3.5rem;
+  --control-select-min: 7.5rem;
+  --sky-now-wheel: 3.5rem;
+  --sky-now-wheel-small: 2.75rem;
   --trace-w: 30rem;
   --trace-max-h: 80vh;
   --trace-wheel: 10rem;
@@ -218,6 +221,14 @@
   --dash-zero: 5px 3px;
   --marker-size: 0.8125rem;
   --marker-hit: 1.5rem;
+  /* trade ticks on the marker rail: small and quiet, with a larger invisible hit area */
+  --marker-tick-w: 2px;
+  --marker-tick-h: 0.4375rem;
+  --marker-hit-w: 1rem;
+  --marker-hit-h: 1.75rem;
+  --chart-axis-w: 3.75rem;          /* left gutter for tick and lane labels */
+  --chart-rail-h: 0.875rem;
+  --line-chance: 1.25px;
   --marker-shadow: drop-shadow(0 0 0.125rem rgb(9 8 7 / 0.95));
   --label-halo: 0.25rem;
 
@@ -248,7 +259,9 @@
     --chart-lane-h: 0.875rem;
     --chart-gap: 0.75rem;
     --chart-axis-h: 1.75rem;
+    --chart-axis-w: 3.75rem;
     --caveat-max-h: 3.1em;
+    --step-gap: 35vh;
   }
 }
 

@@ -14,6 +14,7 @@ import { logTicks, tickLabel, yearTicks } from "./axes";
 import { tokenPx } from "./tokens";
 
 export const CLOUD_BATCH = 10;
+let clipUid = 0;
 
 export interface CloudOptions {
   startDay: string;
@@ -21,6 +22,25 @@ export interface CloudOptions {
   oracleLabel: string;
   /** accessible text alternative (exported alt_text) */
   altText: string;
+  /** exported liquidation day of the buy-and-hold reference, if any */
+  bahLiquidationDay?: string | null;
+}
+
+/**
+ * Axis extent of the cloud and the rule's curve only (a Rendering operation on exported values):
+ * the buy-and-hold reference may leave this range, for example after a liquidation, and is clipped.
+ */
+export function figureExtentMilli(cloud: Cloud): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  const take = (v: number | undefined): void => {
+    if (v === undefined || !(v > 0)) return;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  };
+  for (const row of cloud.curves_milli) for (const v of row) take(v);
+  for (const v of cloud.oracle_milli) take(v);
+  return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : cloud.extent_milli;
 }
 
 export interface CloudView {
@@ -68,19 +88,23 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
     const pad = tokenPx("--chart-pad");
     const axisH = tokenPx("--chart-axis-h");
     const labelH = tokenPx("--t-small") * 1.35;
-    const x0 = pad;
+    const x0 = tokenPx("--chart-axis-w");
     const x1 = W - pad;
+    const gutterX = x0 - tokenPx("--s-2");
     const top = pad * 0.5 + labelH;
     const bottom = H - axisH;
     const lastDay = cloud.day_index[cloud.day_index.length - 1] ?? 1;
     const xs = scaleLinear().domain([0, Math.max(1, lastDay)]).range([x0, x1]);
-    const dom = logDomain(cloud.extent_milli);
-    const ys = scaleLog().domain(dom).range([bottom, top + labelH * 0.5]).clamp(true);
+    const dom = logDomain(figureExtentMilli(cloud));
+    const plotTop = top + labelH * 0.5;
+    const ys = scaleLog().domain(dom).range([bottom, plotTop]).clamp(true);
     const y = (m: number): number => (m > 0 ? ys(m) : bottom);
     geom = { x: (i) => xs(cloud.day_index[i] ?? 0), y, bottom, dpr };
+    const clipId = `cloud-clip-${++clipUid}`;
 
     // ---- SVG overlay: grid, ticks, the oracle and the reference, labels, year axis
     const root = svg("svg", { class: "cloud__svg", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": opts.altText });
+    root.append(svg("defs", {}, svg("clipPath", { id: clipId }, svg("rect", { x: x0, y: plotTop, width: x1 - x0, height: bottom - plotTop }))));
     const frameG = svg("g", { class: "cloud__frame" });
     frameG.append(
       svg("text", { class: "cloud__pane-title", x: x0, y: pad * 0.5 + labelH * 0.75 }, W < 560 ? "Equity at 1x, log scale" : "Equity at 1x, multiple of the stake, log scale"),
@@ -89,7 +113,7 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
       const yy = ys(t * 1000);
       frameG.append(
         svg("line", { class: t === 1 ? "cloud__grid cloud__grid--start" : "cloud__grid", x1: x0, x2: x1, y1: yy, y2: yy }),
-        svg("text", { class: "cloud__tick", x: x0, y: yy - 4 }, `${tickLabel(t)}×`),
+        svg("text", { class: "cloud__tick", x: gutterX, y: yy, "text-anchor": "end", "dominant-baseline": "middle" }, `${tickLabel(t)}×`),
       );
     }
     frameG.append(svg("line", { class: "cloud__baseline", x1: x0, x2: x1, y1: bottom, y2: bottom }));
@@ -102,19 +126,29 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
     }
 
     const idx = cloud.day_index.map((_, i) => i);
-    const path = (values: readonly number[]): string =>
+    const path = (values: readonly number[], yf: (m: number) => number = y): string =>
       line<number>()
         .x((i) => xs(cloud.day_index[i] ?? 0))
-        .y((i) => y(values[i] ?? 0))(idx) ?? "";
+        .y((i) => yf(values[i] ?? 0))(idx) ?? "";
+    // The reference is drawn on the same scale without clamping and clipped to the plot, so that
+    // it leaves through the edge instead of running along it.
+    const ysFree = ys.copy().clamp(false);
+    const below = bottom + labelH * 4;
+    const yFree = (m: number): number => (m > 0 ? Math.min(below, Math.max(plotTop - labelH * 4, ysFree(m))) : below);
+    const bah = cloud.buy_and_hold_milli;
+    const inDomain = (m: number | undefined): boolean => m !== undefined && m >= dom[0] && m <= dom[1];
     const layers = svg("g", { class: "cloud__layers" });
-    const bahG = svg("g", { class: "cloud__bah-layer" }, svg("path", { class: "cloud__bah", d: path(cloud.buy_and_hold_milli) }));
+    const bahG = svg("g", { class: "cloud__bah-layer" }, svg("path", { class: "cloud__bah", d: path(bah, yFree), "clip-path": `url(#${clipId})` }));
     const oracleG = svg("g", { class: "cloud__oracle-layer" }, svg("path", { class: "cloud__oracle-halo", d: path(cloud.oracle_milli) }), svg("path", { class: "cloud__oracle", d: path(cloud.oracle_milli) }));
-    // direct labels at the right end, nudged apart when they would collide
+    // direct labels: the rule at its right end; the reference at its last point inside the plot
     const yo = y(cloud.oracle_milli[cloud.oracle_milli.length - 1] ?? 1000);
-    const yb = y(cloud.buy_and_hold_milli[cloud.buy_and_hold_milli.length - 1] ?? 1000);
+    let lastIn = bah.length - 1;
+    while (lastIn >= 0 && !inDomain(bah[lastIn])) lastIn--;
+    const bahEndsInside = lastIn === bah.length - 1;
+    const yb = lastIn >= 0 ? y(bah[lastIn]!) : bottom;
     let lo = yo;
     let lb = yb;
-    if (Math.abs(yo - yb) < labelH) {
+    if (bahEndsInside && Math.abs(yo - yb) < labelH) {
       if (yo <= yb) {
         lo -= labelH / 2;
         lb += labelH / 2;
@@ -125,7 +159,29 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
     }
     const clampY = (v: number): number => Math.min(bottom - 4, Math.max(top + labelH, v - 6));
     oracleG.append(svg("text", { class: "cloud__label cloud__label--oracle", x: x1 - 2, y: clampY(lo), "text-anchor": "end" }, opts.oracleLabel));
-    bahG.append(svg("text", { class: "cloud__label cloud__label--bah", x: x1 - 2, y: clampY(lb), "text-anchor": "end" }, "Buy and hold, reference only"));
+    if (bahEndsInside) {
+      bahG.append(svg("text", { class: "cloud__label cloud__label--bah", x: x1 - 2, y: clampY(lb), "text-anchor": "end" }, "Buy and hold, reference only"));
+    } else if (lastIn >= 0) {
+      // the reference leaves the plot: a small blood-red note where it exits
+      const ex = xs(cloud.day_index[Math.min(bah.length - 1, lastIn + 1)] ?? 0);
+      const exitsBelow = (bah[lastIn + 1] ?? 0) < dom[0];
+      const narrow = W < 560;
+      const note = opts.bahLiquidationDay
+        ? narrow
+          ? `Buy and hold liquidated ${opts.bahLiquidationDay}`
+          : `Buy and hold (reference) leaves the axis; liquidated on ${opts.bahLiquidationDay}`
+        : narrow
+          ? "Buy and hold leaves the axis"
+          : "Buy and hold (reference) leaves the axis here";
+      const estW = note.length * labelH * 0.42;
+      const right = ex + 6 + estW <= x1;
+      const nx = right ? ex + 6 : Math.min(x1, Math.max(x0 + estW, ex - 6));
+      const ny = exitsBelow ? bottom - labelH * 0.9 : plotTop + labelH;
+      bahG.append(
+        svg("path", { class: "cloud__exit-mark", d: `M${ex.toFixed(1)} ${(exitsBelow ? bottom - 8 : plotTop).toFixed(1)}v8` }),
+        svg("text", { class: "cloud__exit-note", x: nx, y: ny, "text-anchor": right ? "start" : "end" }, note),
+      );
+    }
     const chanceLabel = svg("text", { class: "cloud__label cloud__label--chance", x: x0, y: top + labelH * 1.2 }, "Chance: pale curves");
     layers.append(bahG, oracleG);
     root.append(frameG, chanceLabel, layers);
@@ -150,7 +206,7 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
     const ctx = canvas.getContext("2d");
     if (!ctx || !geom) return;
     ctx.setTransform(geom.dpr, 0, 0, geom.dpr, 0, 0);
-    ctx.lineWidth = 1;
+    ctx.lineWidth = tokenPx("--line-chance");
     ctx.lineJoin = "round";
     ctx.strokeStyle = cssVar("--c-chance-curve");
     const g = geom;

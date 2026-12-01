@@ -96,9 +96,9 @@ function render(v: VerdictsFile): void {
   if (g.descriptive.length > 0) {
     groups.push(
       el(
-        "section",
-        { class: "cert-group cert-group--descriptive", "aria-labelledby": "cert-descriptive-title" },
-        el("h3", { class: "cert-group__title", id: "cert-descriptive-title" }, "Not in the pre-registered family"),
+        "details",
+        { class: "cert-group cert-group--descriptive", id: "cert-descriptive" },
+        el("summary", {}, el("h3", { class: "cert-group__title", id: "cert-descriptive-title" }, "Not in the pre-registered family: spot runs, descriptive only")),
         el("p", { class: "cert-group__summary" }, "These tests were not part of the pre-registered family, so they share no Holm correction and receive no verdict. Each certificate says what that means for it."),
         grid(g.descriptive),
       ),

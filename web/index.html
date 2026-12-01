@@ -172,7 +172,10 @@
               <span class="stage__frame">Development period, rules fixed in advance</span>
             </figcaption>
             <p class="stage__liquidation" id="astro-liquidation" hidden></p>
-            <p class="stage__caveat" id="astro-caveat" tabindex="0" aria-label="Caveat for the buy-and-hold reference" hidden></p>
+            <details class="stage__note" id="astro-caveat-box" hidden>
+              <summary class="stage__note-summary"><span class="stage__note-text">Buy and hold is a reference only.</span> <span class="stage__note-why">Why?</span></summary>
+              <p class="stage__caveat" id="astro-caveat" hidden></p>
+            </details>
             <div class="chart-foot">
               <div class="sky-now">
                 <div class="sky-now__wheel" id="astro-sky-wheel"></div>
@@ -204,8 +207,8 @@
 
           <article class="step" data-step="2">
             <p class="step__eyebrow">The trades</p>
-            <p class="step__lead">Each mark on the price is a trade, placed on the day it was filled.</p>
-            <p>A mark pointing up is a LONG trade, a mark pointing down a SHORT trade. Choose a mark, or a row of the trade list below, to ask why the bot traded.</p>
+            <p class="step__lead">Each tick on the rail under the price is a trade, placed on the day it was filled.</p>
+            <p>A tick rising above the rail is a LONG trade, a tick hanging below it a SHORT trade. Choose a tick, or a row of the trade list below, to ask why the bot traded.</p>
             <p>The small wheel shows the latest sky event the playhead has passed, at its own instant.</p>
           </article>
 
@@ -288,7 +291,10 @@
               <span class="stage__instant" id="chance-caption-title">Chance</span>
               <span class="stage__frame">Development period, rules fixed in advance</span>
             </figcaption>
-            <p class="stage__caveat" id="chance-caveat" tabindex="0" aria-label="Caveat for the buy-and-hold reference" hidden></p>
+            <details class="stage__note" id="chance-caveat-box" hidden>
+              <summary class="stage__note-summary"><span class="stage__note-text">Buy and hold is a reference only.</span> <span class="stage__note-why">Why?</span></summary>
+              <p class="stage__caveat" id="chance-caveat" hidden></p>
+            </details>
             <div class="chart-foot chart-foot--end"><div class="chart-foot__transport" id="chance-transport"></div></div>
           </figure>
 
@@ -406,7 +412,7 @@
           <h3>Sources</h3>
           <ul class="source-list">
             <li>Planetary positions: NASA JPL's DE421 ephemeris, read with the Skyfield library.</li>
-            <li>Prices: Binance spot daily candles for BTCUSDT and ETHUSDT. Funding: the historical funding rates of Binance's USDⓈ-M perpetuals. Both come from Binance's public data archive: read-only files, no account, no key.</li>
+            <li>Prices: Binance spot daily candles for BTCUSDT and ETHUSDT. Funding: the historical funding rates of Binance's USDT-margined (USD-M) perpetuals. Both come from Binance's public data archive: read-only files, no account, no key.</li>
             <li>Rules: each rule's source is quoted in act II; the full table is in docs/astrologer-sources.md in the repository.</li>
           </ul>
           <h3>Licences</h3>

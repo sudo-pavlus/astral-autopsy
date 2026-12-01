@@ -13,6 +13,8 @@ export interface Histogram {
   destroy(): void;
 }
 
+let hatchUid = 0;
+
 export function createHistogram(mount: HTMLElement, dev: ChanceDev, markerLabel: string): Histogram {
   const h = dev.histogram;
   let raf = 0;
@@ -35,21 +37,37 @@ export function createHistogram(mount: HTMLElement, dev: ChanceDev, markerLabel:
     const x0 = pad;
     const x1 = W - pad;
     const top = pad * 0.5 + labelH * 2.4;
+    // a row of its own for the rule's marker label, so that it never sits on a bar
+    const markerRow = top + labelH * 0.7;
+    const barsTop = top + labelH * 1.5;
     const bottom = H - axisH - labelH;
     const lo = h.edges[0]!;
     const hi = h.edges[h.edges.length - 1]!;
     const x = scaleLinear().domain([Math.min(lo, h.real_x), Math.max(hi, h.real_x)]).range([x0, x1]);
     // axis extent of the bar heights (a Rendering operation)
     const maxCount = Math.max(1, ...h.counts);
-    const y = scaleLinear().domain([0, maxCount]).range([bottom, top]);
+    const y = scaleLinear().domain([0, maxCount]).range([bottom, barsTop]);
 
     const root = svg("svg", { class: "histogram__svg", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": dev.alt_text });
+    const hatchId = `histogram-hatch-${++hatchUid}`;
+    root.append(
+      svg(
+        "defs",
+        {},
+        svg(
+          "pattern",
+          { id: hatchId, width: 5, height: 5, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
+          svg("line", { class: "histogram__hatch", x1: 0, y1: 0, x2: 0, y2: 5 }),
+        ),
+      ),
+    );
+    // engraved bars: a hairline outline and a light hatch, no heavy fill
     const bars = svg("g", { class: "histogram__bars" });
     h.counts.forEach((c, i) => {
       if (c <= 0) return;
       const a = x(h.edges[i]!);
       const b = x(h.edges[i + 1]!);
-      bars.append(svg("rect", { class: "histogram__bar", x: a + 0.5, y: y(c), width: Math.max(1, b - a - 1), height: bottom - y(c) }));
+      bars.append(svg("rect", { class: "histogram__bar", x: a + 0.5, y: y(c), width: Math.max(1, b - a - 1), height: bottom - y(c), fill: `url(#${hatchId})` }));
     });
     const frame = svg("g", { class: "histogram__frame" });
     frame.append(
@@ -72,8 +90,8 @@ export function createHistogram(mount: HTMLElement, dev: ChanceDev, markerLabel:
     const marker = svg(
       "g",
       { class: "histogram__marker" },
-      svg("line", { class: "histogram__marker-line", x1: mx, x2: mx, y1: top - labelH * 0.4, y2: bottom }),
-      svg("text", { class: "histogram__marker-label", x: right ? mx - 6 : mx + 6, y: top + labelH * 0.2, "text-anchor": right ? "end" : "start" }, markerLabel),
+      svg("line", { class: "histogram__marker-line", x1: mx, x2: mx, y1: markerRow + labelH * 0.3, y2: bottom }),
+      svg("text", { class: "histogram__marker-label", x: right ? mx - 6 : mx + 6, y: markerRow, "text-anchor": right ? "end" : "start", "dominant-baseline": "middle" }, markerLabel),
     );
     root.append(bars, frame, marker);
     mount.replaceChildren(root);

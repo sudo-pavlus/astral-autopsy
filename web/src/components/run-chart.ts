@@ -39,6 +39,26 @@ interface Marker {
   tradeId: number;
 }
 
+/** A direct label that follows the revealed end of its series (outside the reveal clip). */
+interface DirectLabel {
+  node: SVGTextElement;
+  values: readonly number[];
+  /** lastPos[i]: last index <= i with a positive value, or -1 */
+  lastPos: Int32Array;
+  y: (v: number) => number;
+  width: number;
+}
+
+function lastPositiveIndex(values: readonly number[], n: number): Int32Array {
+  const out = new Int32Array(n);
+  let last = -1;
+  for (let i = 0; i < n; i++) {
+    if ((values[i] ?? 0) > 0) last = i;
+    out[i] = last;
+  }
+  return out;
+}
+
 let uid = 0;
 
 export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opener: HTMLElement) => void): RunChart {
@@ -46,6 +66,9 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
   let input: RunChartInput | null = null;
   let day = 0;
   let markers: Marker[] = [];
+  let directLabels: DirectLabel[] = [];
+  let liqLabel: { node: SVGElement; from: number } | null = null;
+  let plot = { x0: 0, x1: 0, top: 0, bottom: 0, labelH: 0 };
   let reveal: SVGRectElement | null = null;
   let head: SVGGElement | null = null;
   let xOf: ((i: number) => number) | null = null;
@@ -79,20 +102,25 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
     const eqDomain = logDomain(unionExtent(eqExt, bahExt) ?? [1, 1]);
 
     const pad = tokenPx("--chart-pad");
+    const gutter = tokenPx("--chart-axis-w");
+    const railH = tokenPx("--chart-rail-h");
     const laneH = tokenPx("--chart-lane-h");
     const axisH = tokenPx("--chart-axis-h");
     const gap = tokenPx("--chart-gap");
     const labelH = tokenPx("--t-small") * 1.35;
 
-    const x0 = pad;
+    // Tick labels, lane labels and the rail label live in the left gutter, never over data.
+    const x0 = gutter;
     const x1 = W - pad;
     const laneTop = (i: number): number => pad * 0.25 + i * (laneH + 4);
-    const priceTop = laneTop(2) + gap * 0.75;
-    const avail = H - axisH - priceTop - gap;
+    const priceTop = laneTop(2) + gap * 0.5;
+    const avail = H - axisH - priceTop - railH - gap * 1.5;
     const priceH = Math.round(avail * 0.56);
     const priceBottom = priceTop + priceH;
-    const eqTop = priceBottom + gap;
+    const railY = priceBottom + gap * 0.5 + railH / 2;
+    const eqTop = priceBottom + gap * 0.5 + railH + gap * 0.5;
     const eqBottom = H - axisH;
+    const gutterX = x0 - tokenPx("--s-2");
 
     const x = scaleLinear().domain([0, Math.max(1, T - 1)]).range([x0, x1]);
     xOf = (i: number) => x(i);
@@ -127,15 +155,12 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
     const data = svg("g", { class: "run-chart__data", "clip-path": `url(#${id}-clip)` });
 
     // lanes: the rule's windows as decided (before the spot mapping and the next-open shift)
-    const laneLabels = [
-      "LONG windows",
-      dev.spot_mapped ? "SHORT windows, held FLAT in spot" : "SHORT windows",
-    ];
+    const laneLabels = ["LONG", "SHORT"];
     for (let i = 0; i < 2; i++) {
       const yy = laneTop(i);
       frameG.append(
         svg("rect", { class: "run-chart__lane", x: x0, y: yy, width: x1 - x0, height: laneH }),
-        svg("text", { class: "run-chart__lane-label", x: x0 + 4, y: yy + laneH * 0.72 }, laneLabels[i] ?? ""),
+        svg("text", { class: "run-chart__lane-label", x: gutterX, y: yy + laneH / 2, "text-anchor": "end", "dominant-baseline": "middle" }, laneLabels[i] ?? ""),
       );
     }
     for (const [s, len] of segmentsOf(dev.rule_positions, 1)) {
@@ -167,7 +192,7 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
         const yy = yP(t);
         frameG.append(
           svg("line", { class: "run-chart__grid", x1: x0, x2: x1, y1: yy, y2: yy }),
-          svg("text", { class: "run-chart__tick", x: x0, y: yy - 4 }, tickLabel(t)),
+          svg("text", { class: "run-chart__tick", x: gutterX, y: yy, "text-anchor": "end", "dominant-baseline": "middle" }, tickLabel(t)),
         );
       }
       // exposure bands (held), full height of the price pane
@@ -184,6 +209,11 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
       data.append(svg("path", { class: "run-chart__price", d: pl(idx) ?? "" }));
     }
     frameG.append(svg("line", { class: "run-chart__rule", x1: x0, x2: x1, y1: priceBottom, y2: priceBottom }));
+    // the marker rail: trades are thin ticks here, so that the price line stays the figure
+    frameG.append(
+      svg("line", { class: "run-chart__rail", x1: x0, x2: x1, y1: railY, y2: railY }),
+      svg("text", { class: "run-chart__lane-label", x: gutterX, y: railY, "text-anchor": "end", "dominant-baseline": "middle" }, "trades"),
+    );
 
     // equity pane
     frameG.append(
@@ -193,7 +223,7 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
       const yy = yE(t);
       frameG.append(
         svg("line", { class: t === 1 ? "run-chart__grid run-chart__grid--start" : "run-chart__grid", x1: x0, x2: x1, y1: yy, y2: yy }),
-        svg("text", { class: "run-chart__tick", x: x0, y: yy - 4 }, `${tickLabel(t)}×`),
+        svg("text", { class: "run-chart__tick", x: gutterX, y: yy, "text-anchor": "end", "dominant-baseline": "middle" }, `${tickLabel(t)}×`),
       );
     }
     const idx = Array.from({ length: T }, (_, i) => i);
@@ -202,19 +232,21 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
         .defined((i) => (values[i] ?? 0) > 0)
         .x((i) => x(i))
         .y((i) => yE(values[i] ?? 1))(idx) ?? "";
-    const labels: { y: number; x: number; text: string; cls: string }[] = [];
+    const labels: { values: readonly number[]; text: string; cls: string }[] = [];
     if (bah) {
       data.append(svg("path", { class: "run-chart__bah", d: series(bah.equity) }));
-      const lastB = lastPositive(bah.equity);
-      if (lastB >= 0) labels.push({ x: x(lastB), y: yE(bah.equity[lastB]!), text: "Buy and hold, reference only", cls: "run-chart__label--bah" });
+      labels.push({ values: bah.equity, text: "Buy and hold, reference only", cls: "run-chart__label--bah" });
       if (bah.liquidation) {
         const bi = dayIndex(bah.liquidation.day, dev.start_day);
         if (bi >= 0 && bi < T) data.append(svg("path", { class: "run-chart__bah-cross", d: cross(x(bi), eqBottom - 6, 4) }));
       }
     }
     data.append(svg("path", { class: "run-chart__equity", d: series(eq) }));
-    const lastE = lastPositive(eq);
-    if (lastE >= 0) labels.push({ x: x(lastE), y: yE(eq[lastE]!), text: L === "1" ? "The rule" : `The rule at ${L}x`, cls: "run-chart__label--rule" });
+    labels.push({ values: eq, text: L === "1" ? "The rule" : `The rule at ${L}x`, cls: "run-chart__label--rule" });
+
+    // Labels are outside the reveal clip, so the reveal never cuts them.
+    const labelsG = svg("g", { class: "run-chart__labels" });
+    liqLabel = null;
 
     // liquidation of the selected run (Req 13.3): blood-red rule, cross, equity 0 from that day on
     const liq = dev.liquidation[L];
@@ -226,26 +258,19 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
           svg("line", { class: "run-chart__liq-rule", x1: lx, x2: lx, y1: priceTop + labelH, y2: eqBottom }),
           svg("line", { class: "run-chart__zero", x1: lx, x2: x1, y1: eqBottom - 1, y2: eqBottom - 1 }),
           svg("path", { class: "run-chart__liq-cross", d: cross(lx, eqBottom - 8, 6) }),
-          svg("text", { class: "run-chart__liq-label", x: Math.min(lx + 6, x1 - 4), y: eqBottom - 14, "text-anchor": lx + 120 > x1 ? "end" : "start" }, "Liquidated; equity 0 from here"),
         );
+        const node = svg("text", { class: "run-chart__liq-label", x: Math.min(lx + 6, x1 - 4), y: eqBottom - 14, "text-anchor": lx + 200 > x1 ? "end" : "start" }, "Liquidated; equity 0 from here");
+        labelsG.append(node);
+        liqLabel = { node, from: li };
       }
     }
 
-    // direct labels at the right end of each equity series, nudged apart when they would collide
-    if (labels.length === 2) {
-      const p = labels[0]!;
-      const q = labels[1]!;
-      if (Math.abs(p.y - q.y) < labelH) {
-        const upper = p.y <= q.y ? p : q;
-        const lower = upper === p ? q : p;
-        upper.y -= labelH / 2;
-        lower.y += labelH / 2;
-      }
-    }
-    for (const lb of labels) {
-      const yy = Math.min(eqBottom - 4, Math.max(eqTop + labelH * 1.6, lb.y - 6));
-      data.append(svg("text", { class: `run-chart__label ${lb.cls}`, x: Math.max(x0 + 80, Math.min(x1, lb.x)) - 2, y: yy, "text-anchor": "end" }, lb.text));
-    }
+    directLabels = labels.map((lb) => {
+      const node = svg("text", { class: `run-chart__label ${lb.cls}`, x: x0, y: eqBottom, "dominant-baseline": "middle" }, lb.text);
+      labelsG.append(node);
+      return { node, values: lb.values, lastPos: lastPositiveIndex(lb.values, T), y: (v: number) => yE(v), width: 0 };
+    });
+    plot = { x0, x1, top: eqTop + labelH * 1.6, bottom: eqBottom - labelH * 0.6, labelH };
 
     // year axis under the equity pane
     frameG.append(svg("line", { class: "run-chart__baseline", x1: x0, x2: x1, y1: eqBottom, y2: eqBottom }));
@@ -259,37 +284,65 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
 
     // playhead hairline
     head = svg("g", { class: "run-chart__head" }, svg("line", { x1: 0, x2: 0, y1: laneTop(0), y2: eqBottom }));
-    root.append(frameG, data, head);
+    root.append(frameG, data, labelsG, head);
 
-    // ---------- trade markers (HTML buttons over the price line)
+    // ---------- trade markers (HTML buttons on the rail under the price; small ticks, larger hit area)
     const layer = el("div", { class: "run-chart__markers" });
     markers = [];
-    if (yP) {
-      for (const tr of dev.trades) {
-        const i = dayIndex(tr.entry_day, dev.start_day);
-        if (i < 0 || i >= T) continue;
-        const c = closes[i + off];
-        const at = tradeAt(tr, L);
-        const btn = el(
-          "button",
-          {
-            class: `trade-marker trade-marker--${tr.position === "LONG" ? "long" : "short"}${at?.exit_reason === "liquidation" ? " is-liquidated" : ""}${at ? "" : " is-absent"}`,
-            type: "button",
-            tabindex: -1,
-            "data-trade-id": tr.trade_id,
-            "aria-label": `Trade ${tr.trade_id}: ${tr.position}, filled at the open of ${tr.entry_day}. Why did the bot trade?`,
-          },
-        );
-        btn.style.transform = `translate(${x(i).toFixed(1)}px, ${(c !== undefined && c > 0 ? yP(c) : priceBottom).toFixed(1)}px)`;
-        btn.addEventListener("click", () => onTrade(tr, btn));
-        btn.addEventListener("keydown", (e) => roving(e, btn));
-        btn.addEventListener("focus", () => setTabbable(btn));
-        layer.append(btn);
-        markers.push({ btn, idx: i, tradeId: tr.trade_id });
-      }
+    for (const tr of dev.trades) {
+      const i = dayIndex(tr.entry_day, dev.start_day);
+      if (i < 0 || i >= T) continue;
+      const at = tradeAt(tr, L);
+      const btn = el(
+        "button",
+        {
+          class: `trade-marker trade-marker--${tr.position === "LONG" ? "long" : "short"}${at?.exit_reason === "liquidation" ? " is-liquidated" : ""}${at ? "" : " is-absent"}`,
+          type: "button",
+          tabindex: -1,
+          "data-trade-id": tr.trade_id,
+          "aria-label": `Trade ${tr.trade_id}: ${tr.position}, filled at the open of ${tr.entry_day}. Why did the bot trade?`,
+        },
+      );
+      btn.style.transform = `translate(${x(i).toFixed(1)}px, ${railY.toFixed(1)}px)`;
+      btn.addEventListener("click", () => onTrade(tr, btn));
+      btn.addEventListener("keydown", (e) => roving(e, btn));
+      btn.addEventListener("focus", () => setTabbable(btn));
+      layer.append(btn);
+      markers.push({ btn, idx: i, tradeId: tr.trade_id });
     }
     mount.replaceChildren(root, layer);
     applyDay();
+  }
+
+  function placeLabels(): void {
+    if (!xOf || directLabels.length === 0) return;
+    const { x0, x1, top, bottom, labelH } = plot;
+    const placed: { d: DirectLabel; px: number; py: number }[] = [];
+    for (const d of directLabels) {
+      const n = d.lastPos.length;
+      const i = n > 0 ? d.lastPos[Math.min(n - 1, Math.max(0, day))]! : -1;
+      if (i < 0) {
+        d.node.setAttribute("visibility", "hidden");
+        continue;
+      }
+      d.node.removeAttribute("visibility");
+      placed.push({ d, px: xOf(i), py: Math.min(bottom, Math.max(top, d.y(d.values[i]!))) });
+    }
+    if (placed.length === 2 && Math.abs(placed[0]!.py - placed[1]!.py) < labelH) {
+      const [a, b] = placed[0]!.py <= placed[1]!.py ? [placed[0]!, placed[1]!] : [placed[1]!, placed[0]!];
+      const mid = (a.py + b.py) / 2;
+      a.py = mid - labelH / 2;
+      b.py = mid + labelH / 2;
+    }
+    const space = tokenPx("--s-2");
+    for (const { d, px, py } of placed) {
+      if (!d.width) d.width = d.node.getComputedTextLength() || (d.node.textContent ?? "").length * labelH * 0.4;
+      // to the right of the revealed end when there is room (empty, unrevealed space), else left of it
+      const right = px + space + d.width <= x1;
+      d.node.setAttribute("text-anchor", right ? "start" : "end");
+      d.node.setAttribute("x", (right ? px + space : Math.max(x0 + d.width, px - space)).toFixed(1));
+      d.node.setAttribute("y", py.toFixed(1));
+    }
   }
 
   function visible(): Marker[] {
@@ -319,6 +372,11 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
       reveal.setAttribute("transform", `scale(${s.toFixed(5)} 1)`);
     }
     if (head && xOf) head.setAttribute("transform", `translate(${xOf(day).toFixed(1)} 0)`);
+    placeLabels();
+    if (liqLabel) {
+      if (day >= liqLabel.from) liqLabel.node.removeAttribute("visibility");
+      else liqLabel.node.setAttribute("visibility", "hidden");
+    }
     let tabbable: HTMLButtonElement | null = null;
     for (const m of markers) {
       const future = m.idx > day;
@@ -352,11 +410,6 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
       mount.replaceChildren();
     },
   };
-}
-
-function lastPositive(values: readonly number[]): number {
-  for (let i = values.length - 1; i >= 0; i--) if ((values[i] ?? 0) > 0) return i;
-  return -1;
 }
 
 function cross(cx: number, cy: number, r: number): string {

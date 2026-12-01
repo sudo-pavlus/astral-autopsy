@@ -49,8 +49,32 @@ for (const vp of viewports) {
     const file = path.join(dir, `${t.section}-${t.step}.png`);
     await page.screenshot({ path: file });
   }
+  // Act 5 loads its certificates when it comes near, so its groups are found after the walk.
+  const groups = await page.evaluate(() => document.querySelectorAll("#autopsy .cert-group").length);
+  for (let g = 0; g < groups && (!only || only.includes("autopsy")); g++) {
+    const y = await page.evaluate((i) => document.querySelectorAll("#autopsy .cert-group")[i].getBoundingClientRect().top + scrollY - 80, g);
+    const cur = await page.evaluate(() => scrollY);
+    await page.mouse.wheel(0, y - cur);
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: path.join(dir, `autopsy-group${g}.png`) });
+  }
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  if (overflow > 0) problems.push(`[${vp.width}] horizontal overflow ${overflow}px`);
+  if (overflow > 0) {
+    problems.push(`[${vp.width}] horizontal overflow ${overflow}px`);
+    // Name the outermost elements that stick out past the viewport (their parent does not).
+    const culprits = await page.evaluate(() => {
+      const out = [];
+      const sticks = (el) => el.getBoundingClientRect().right > innerWidth + 0.5;
+      for (const el of document.querySelectorAll("body *")) {
+        if (!sticks(el) || (el.parentElement && el.parentElement !== document.body && sticks(el.parentElement))) continue;
+        const r = el.getBoundingClientRect();
+        out.push(`${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${String(el.className?.baseVal ?? el.className).split(" ").join(".")} in ${el.parentElement?.tagName.toLowerCase()}.${String(el.parentElement?.className ?? "").split(" ").join(".")} "${(el.textContent ?? "").slice(0, 30)}" right=${Math.round(r.right)}`);
+        if (out.length >= 8) break;
+      }
+      return out;
+    });
+    for (const c of culprits) problems.push(`[${vp.width}]   overflowing: ${c}`);
+  }
   await page.close();
 }
 await browser.close();

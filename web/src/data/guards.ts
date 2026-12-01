@@ -60,6 +60,7 @@ const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | 
   "astral-autopsy/astrologer-rules": [["rules", "array"]],
   "astral-autopsy/run": [
     ["rule_id", "string"],
+    ["rule_name", "string"],
     ["asset", "string"],
     ["mode", "string"],
     ["dev.start_day", "string"],
@@ -77,6 +78,7 @@ const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | 
   ],
   "astral-autopsy/chance": [
     ["test_key", "string"],
+    ["rule_name", "string"],
     ["dev.method", "string"],
     ["dev.method_text", "string"],
     ["dev.untestable", "boolean"],

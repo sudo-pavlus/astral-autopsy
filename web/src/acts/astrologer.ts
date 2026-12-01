@@ -88,6 +88,7 @@ function mount(ctx: ActContext, shared: Shared): void {
       el(
         "li",
         { class: "rule-card" },
+        el("p", { class: "rule-card__name" }, r.rule_name ?? r.id),
         el("p", { class: "rule-card__id" }, r.id),
         el("p", { class: "rule-card__claim" }, r.claim),
         el("p", { class: "rule-card__source" }, el("span", { class: "rule-card__source-label" }, "Source: "), r.source_text),
@@ -261,6 +262,8 @@ function setText(id: string, text: string | null | undefined): void {
   const node = byId(id);
   node.textContent = text ?? "";
   node.hidden = !text;
+  const box = document.getElementById(`${id}-box`);
+  if (box) box.hidden = !text;
 }
 
 function renderTexts(run: RunFile, lev: LeverageKey, rule: RuleEntry | undefined, caveat: string | null): void {
@@ -291,7 +294,7 @@ function renderTexts(run: RunFile, lev: LeverageKey, rule: RuleEntry | undefined
     ];
     for (const [k, v] of pairs) if (v !== undefined) list.append(el("dt", {}, k), el("dd", { class: "num" }, v));
   }
-  byId("astro-caption-title").textContent = `${run.rule_id}, ${run.asset}, ${run.mode}, ${lev}x`;
+  byId("astro-caption-title").textContent = `${run.rule_name ?? run.rule_id}, ${run.asset}, ${run.mode}, ${lev}x`;
 }
 
 const POS_WORD: Record<number, string> = { 1: "LONG", 0: "FLAT", [-1]: "SHORT" };

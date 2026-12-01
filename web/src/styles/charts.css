@@ -41,6 +41,15 @@
   width: 100%;
 }
 
+.control--rule,
+.controls__note {
+  grid-column: 1 / -1;
+}
+
+.controls__note {
+  margin: 0;
+}
+
 .stage__controls {
   flex: none;
   position: relative;
@@ -53,12 +62,24 @@
 
 @media (min-width: 960px) {
   .controls {
-    grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
-    align-items: start;
+    grid-template-columns: minmax(0, 1fr) repeat(3, max-content);
+    align-items: end;
+  }
+
+  .controls .control__select {
+    min-width: var(--control-select-min);
+  }
+
+  .control--rule {
+    grid-column: auto;
+  }
+
+  .controls__note {
+    text-align: right;
   }
 
   .stage__controls--chance .controls {
-    grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) repeat(2, max-content);
   }
 
   .stage__controls {
@@ -73,6 +94,7 @@
 /* ---------- transport (play, pause, jump to end, follow the scroll) ---------- */
 
 .transport {
+  flex: none;
   display: flex;
   flex-wrap: nowrap;
   gap: var(--s-2);
@@ -81,6 +103,7 @@
 .transport__button {
   padding: 0 var(--s-3);
   background: var(--c-bg-darker);
+  white-space: nowrap;
 }
 
 .transport__button:disabled {
@@ -170,18 +193,19 @@
   font-size: var(--t-small);
   line-height: var(--lh-lead);
   color: var(--c-text);
-}
-
-.sky-now__day {
-  display: block;
-  color: var(--c-text-bright);
-}
-
-.sky-now__event {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.sky-now__day {
+  color: var(--c-text-bright);
+}
+
+.sky-now__day::after {
+  content: " ·";
+  color: var(--c-gold);
 }
 
 .stage__caption--chart {
@@ -209,6 +233,60 @@
 .stage__liquidation {
   color: var(--c-blood);
   border-left: var(--rule) solid var(--c-blood);
+}
+
+/* the buy-and-hold caveat: one compact line; the full exported text is one click away */
+.stage__note {
+  flex: none;
+  padding: 0 var(--s-3);
+  background: var(--c-bg-darker);
+  border-left: var(--rule) solid var(--c-gold-hair);
+  font-size: var(--t-small);
+  line-height: var(--lh-lead);
+}
+
+.stage__note-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--s-6);
+  list-style: none;
+  color: var(--c-text);
+}
+
+.stage__note-summary::-webkit-details-marker {
+  display: none;
+}
+
+.stage__note-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.stage__note-why {
+  flex: none;
+  color: var(--c-gold-bright);
+  text-decoration: underline;
+  text-decoration-color: var(--c-gold-hair);
+  text-underline-offset: 0.2em;
+}
+
+.stage__note[open] .stage__note-why {
+  text-decoration-color: var(--c-gold-bright);
+}
+
+.stage__note .stage__caveat {
+  padding: 0 0 var(--s-2);
+  border: 0;
+  background: none;
+}
+
+@media (pointer: coarse) {
+  .stage__note-summary {
+    min-height: var(--target-min);
+  }
 }
 
 .stage__flag {
@@ -429,22 +507,27 @@
   place-items: center;
 }
 
-/* trade markers: HTML buttons over the price line */
+/* trade markers: thin ticks on the rail under the price; the button is the larger hit area */
 .run-chart__markers {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
+.run-chart__rail {
+  stroke: var(--c-gold-hair);
+  stroke-width: var(--hair);
+}
+
 .trade-marker {
   position: absolute;
-  left: calc(var(--marker-hit) / -2);
-  top: calc(var(--marker-hit) / -2);
-  width: var(--marker-hit);
-  height: var(--marker-hit);
+  left: calc(var(--marker-hit-w) / -2);
+  top: calc(var(--marker-hit-h) / -2);
+  width: var(--marker-hit-w);
+  height: var(--marker-hit-h);
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 0;
   background: transparent;
   pointer-events: auto;
   cursor: pointer;
@@ -455,21 +538,18 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: var(--marker-size);
-  height: calc(var(--marker-size) * 0.9);
-  filter: var(--marker-shadow);
+  width: var(--marker-tick-w);
+  height: var(--marker-tick-h);
 }
 
 .trade-marker--long::before {
   background: var(--c-sage);
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-  transform: translate(-50%, -110%);
+  transform: translate(-50%, -100%);
 }
 
 .trade-marker--short::before {
   background: var(--c-bruise);
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-  transform: translate(-50%, 10%);
+  transform: translate(-50%, 0);
 }
 
 .trade-marker.is-liquidated::before {
@@ -484,13 +564,15 @@
   visibility: hidden;
 }
 
-.trade-marker:hover::before {
+.trade-marker:hover::before,
+.trade-marker:focus-visible::before {
   background: var(--c-gold-bright);
+  height: calc(var(--marker-tick-h) * 1.6);
 }
 
 @media (pointer: coarse) {
   .run-chart {
-    --marker-hit: var(--target-min);
+    --marker-hit-h: var(--target-min);
   }
 }
 
@@ -513,7 +595,7 @@
 .cloud__oracle {
   fill: none;
   stroke: var(--c-gold-bright);
-  stroke-width: var(--line-oracle);
+  stroke-width: calc(var(--line-oracle) * 1.25);
   stroke-linejoin: round;
 }
 
@@ -551,7 +633,25 @@
 }
 
 .histogram__bar {
-  fill: var(--c-muted);
+  stroke: var(--c-muted);
+  stroke-width: var(--hair);
+  shape-rendering: crispEdges;
+}
+
+.histogram__hatch {
+  stroke: var(--c-hatch-muted);
+  stroke-width: var(--hair);
+}
+
+.cloud__exit-mark {
+  fill: none;
+  stroke: var(--c-blood);
+  stroke-width: var(--rule);
+}
+
+.cloud__svg .cloud__exit-note {
+  fill: var(--c-blood);
+  font-size: var(--t-label);
 }
 
 .histogram__marker-line {
@@ -924,9 +1024,19 @@
   margin-top: var(--s-3);
 }
 
+.rule-card__name {
+  margin: 0;
+  font-family: var(--f-display);
+  font-size: var(--t-lead);
+  font-weight: 600;
+  line-height: var(--lh-heading);
+  color: var(--c-text-bright);
+}
+
 .rule-card__id {
   margin: 0 0 var(--s-1);
-  color: var(--c-gold-bright);
+  color: var(--c-gold);
+  font-size: var(--t-label);
   font-variant-caps: all-small-caps;
   letter-spacing: var(--tracking-label);
   overflow-wrap: anywhere;
@@ -941,6 +1051,7 @@
   margin: 0;
   font-size: var(--t-small);
   color: var(--c-text);
+  overflow-wrap: anywhere;
 }
 
 .rule-card__source-label {

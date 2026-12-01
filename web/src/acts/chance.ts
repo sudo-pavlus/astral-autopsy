@@ -120,6 +120,8 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     const n = byId(id);
     n.textContent = text ?? "";
     n.hidden = !text;
+    const box = document.getElementById(`${id}-box`);
+    if (box) box.hidden = !text;
   };
 
   let token = 0;
@@ -146,7 +148,8 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     hist = null;
     current = null;
     tableBody.replaceChildren();
-    byId("chance-caption-title").textContent = `${s.ruleId}, ${s.asset}, ${s.mode}, 1x`;
+    const ruleName = rules.find((r) => r.id === s.ruleId)?.rule_name ?? s.ruleId;
+    byId("chance-caption-title").textContent = `${ruleName}, ${s.asset}, ${s.mode}, 1x`;
     if (!loader.has(path)) {
       stage.dataset["view"] = "missing";
       byId("chance-missing").replaceChildren(placeholderBlock(`No Chance file was exported for ${s.ruleId} on ${s.asset} in ${s.mode} mode.`));
@@ -185,7 +188,12 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     set("chance-p-step", dev.p_display ? `One-sided p = ${dev.p_display}` : null);
     set("chance-median", dev.median_display ? `Chance's median Sharpe ratio: ${dev.median_display}` : null);
     cloudMount.dataset["state"] = "ready";
-    cloud = createCloud(cloudMount, c, { startDay: loader.manifest.periods.dev.start_day, oracleLabel: "The rule", altText: dev.alt_text });
+    cloud = createCloud(cloudMount, c, {
+      startDay: loader.manifest.periods.dev.start_day,
+      oracleLabel: "The rule",
+      altText: dev.alt_text,
+      bahLiquidationDay: dev.buy_and_hold_liquidation_day ?? null,
+    });
     hist = createHistogram(histMount, dev, dev.real_sharpe_display ? `The rule: ${dev.real_sharpe_display}` : "The rule");
     playback.setFrames(cloud.batches + 1);
     // A Test reached again after its reveal is drawn at once; the first one is revealed on its Step.

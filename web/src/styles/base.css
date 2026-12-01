@@ -372,6 +372,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   padding: var(--s-9) var(--s-5) var(--s-8);
   text-align: center;
   isolation: isolate;
+  overflow-x: clip;
 }
 
 /* one warm light above the title, nothing under the disclaimer's muted-free text */

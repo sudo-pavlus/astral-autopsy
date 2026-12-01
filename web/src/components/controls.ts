@@ -25,24 +25,33 @@ function field(id: string, label: string, select: HTMLSelectElement, extra?: HTM
   return el("div", { class: "control" }, el("label", { class: "control__label", for: id }, label), select, extra ?? null);
 }
 
+/** Short labels so the closed selects never truncate; the full names stay in each option's aria-label. */
+const ASSET_SHORT: Record<Asset, string> = { BTCUSDT: "BTC", ETHUSDT: "ETH" };
+const MODE_SHORT: Record<Mode, string> = { spot: "Spot", futures: "Futures" };
+const MODE_FULL: Record<Mode, string> = { spot: "Spot (long or flat)", futures: "Futures (long or short)" };
+
 export function createControls(opts: ControlsOptions): Controls {
   const { idPrefix: p, store } = opts;
   const rule = el("select", { class: "control__select", id: `${p}-rule`, name: `${p}-rule` });
-  for (const r of opts.rules) rule.append(el("option", { value: r.id }, r.id));
+  for (const r of opts.rules) rule.append(el("option", { value: r.id, "aria-label": `${r.rule_name ?? r.id} (${r.id})` }, r.rule_name ?? r.id));
   const asset = el("select", { class: "control__select", id: `${p}-asset`, name: `${p}-asset` });
-  for (const a of ASSETS) asset.append(el("option", { value: a }, assetName(a)));
+  for (const a of ASSETS) asset.append(el("option", { value: a, "aria-label": assetName(a) }, ASSET_SHORT[a]));
   const mode = el("select", { class: "control__select", id: `${p}-mode`, name: `${p}-mode` });
-  for (const m of MODES) mode.append(el("option", { value: m }, m === "spot" ? "Spot (long or flat)" : "Futures (long or short)"));
+  for (const m of MODES) mode.append(el("option", { value: m, "aria-label": MODE_FULL[m] }, MODE_SHORT[m]));
 
-  const fields: HTMLElement[] = [field(rule.id, "Rule", rule), field(asset.id, "Asset", asset), field(mode.id, "Mode", mode)];
+  const fields: HTMLElement[] = [
+    el("div", { class: "control control--rule" }, el("label", { class: "control__label", for: rule.id }, "Rule"), rule),
+    field(asset.id, "Asset", asset),
+    field(mode.id, "Mode", mode),
+  ];
 
   let lev: HTMLSelectElement | null = null;
   let levNote: HTMLElement | null = null;
   if (opts.showLeverage) {
     lev = el("select", { class: "control__select", id: `${p}-leverage`, name: `${p}-leverage`, "aria-describedby": `${p}-leverage-note` });
     for (const l of LEVERAGES) lev.append(el("option", { value: l }, `${l}x`));
-    levNote = el("span", { class: "control__note", id: `${p}-leverage-note` }, "Verdicts are computed at 1x");
-    fields.push(field(lev.id, "Leverage", lev, levNote));
+    levNote = el("p", { class: "control__note controls__note", id: `${p}-leverage-note` }, "Verdicts are computed at 1x");
+    fields.push(field(lev.id, "Leverage", lev), levNote);
   }
 
   const root = el("div", { class: "controls", role: "group", "aria-label": "Choose what the Astrologer reads" }, ...fields);

@@ -1,6 +1,8 @@
 // Size budgets from design.md "File list and size budgets" (Req 22.1, 22.2). Fails the build
-// when a budget is exceeded. KB = 1024 bytes. gzip at level 9 approximates what GitHub Pages
-// serves (Pages may use a different level; treat the gz numbers as estimates).
+// when a budget is exceeded. KB = 1024 bytes. gzip at level 6, the level the Python export uses
+// for its own BUDGETS check, so both checks measure the same bytes (GitHub Pages may use a
+// different level; treat the gz numbers as estimates). Manifest and Chance budgets were raised
+// after the first real export (design.md: 17/6 KB and 142/55 KB).
 // No dependencies. Usage: node web/scripts/check-budgets.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -9,7 +11,7 @@ import zlib from "node:zlib";
 const WEB = path.resolve(import.meta.dirname, "..");
 const DIST = path.join(WEB, "dist");
 const KB = 1024;
-const gz = (buf) => zlib.gzipSync(buf, { level: 9 }).length;
+const gz = (buf) => zlib.gzipSync(buf, { level: 6 }).length;
 const kb = (n) => `${(n / KB).toFixed(1)} KB`;
 const failures = [];
 const rows = [];
@@ -57,14 +59,14 @@ if (fs.existsSync(manifestPath)) {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const evaluated = manifest.test_period?.status === "evaluated";
   const RULES = [
-    [/^manifest\.json$/, 10, 3, false],
+    [/^manifest\.json$/, 17, 6, false],
     [/^sky\/index\.json$/, 4, 1, false],
     [/^sky\/\d{4}\.json$/, 40, 12, false],
     [/^events\/dev\.json$/, 150, 30, false],
     [/^market\/dev\.json$/, 100, 35, false],
     [/^astrologer\/rules\.json$/, 10, 4, false],
     [/^runs\/astrologer\/[^/]+\/[^/]+\.json$/, 120, 35, true],
-    [/^chance\/astrologer\/[^/]+\/[^/]+\.json$/, 100, 35, true],
+    [/^chance\/astrologer\/[^/]+\/[^/]+\.json$/, 142, 55, true],
     [/^verdicts\.json$/, 80, 20, true],
     [/^machine\/[^/]+\.json$/, 200, 60, true],
     [/^chance\/machine\/[^/]+\.json$/, 100, 35, true],

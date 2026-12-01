@@ -325,9 +325,14 @@ const RULES = [
   { id: "fixture-jupiter-saturn-trine-long", claim: "Synthetic fixture rule: a Jupiter–Saturn trine is a harmonious sky, so hold LONG while it is in orb.",
     windows_text: "LONG while Jupiter and Saturn are within 3.0° of a trine (120°), checked at each day's close. FLAT otherwise.", declared_positions: ["LONG", "FLAT"] },
 ];
+const RULE_NAME = {
+  "fixture-waxing-moon-long": "Waxing Moon long (fixture)",
+  "fixture-mercury-retrograde-short": "Mercury retrograde short (fixture)",
+  "fixture-jupiter-saturn-trine-long": "Jupiter–Saturn trine long (fixture)",
+};
 write("astrologer/rules.json", "astral-autopsy/astrologer-rules", {
   preregistered_on: "2026-12-01", rules_sha256: crypto.createHash("sha256").update("fixture rules").digest("hex"),
-  rules: RULES.map((r) => ({ ...r, source_text: "Fixture: no source, made up for frontend tests.", source_ref: "fixture" })),
+  rules: RULES.map((r) => ({ ...r, rule_name: RULE_NAME[r.id], source_text: "Fixture: no source, made up for frontend tests. Long link for wrapping tests: https://example.org/a/very/long/path/that/should/wrap/inside/its/card/on/a/narrow/phone/screen", source_ref: "fixture" })),
 });
 
 // ---------------------------------------------------------------- rule decisions (synthetic)
@@ -472,7 +477,7 @@ function buildRun(ruleId, asset, mode, opts = {}) {
   const spotMapped = mode === "spot" && decisions.some((x) => x < 0);
   const untestable = held.every((x) => x === held[0]);
   const run = {
-    oracle: "astrologer", rule_id: ruleId, asset, mode,
+    oracle: "astrologer", rule_id: ruleId, rule_name: RULE_NAME[ruleId], asset, mode,
     dev: {
       period: "dev", sample: "dev", start_day: DEV.start_day, n_days: T,
       rule_positions: runLength(decisions), held: runLength(held), spot_mapped: spotMapped, leverages: levs,
@@ -510,7 +515,7 @@ function buildChance(ruleId, asset, mode, built, realSharpe) {
     + (futures ? " Futures are simulated on spot candles with the perpetual's historical funding." : "");
   if (built.untestable) {
     write(`chance/astrologer/${ruleId}/${asset}-${mode}.json`, "astral-autopsy/chance", {
-      test_key: testKey,
+      test_key: testKey, rule_name: RULE_NAME[ruleId],
       dev: { period: "dev", method: "circular_shift", method_text: methodText, n_null: 0, n_admissible: 0, untestable: true,
         untestable_text: "Untestable: the rule held the same position on every day in this mode, so shifting its calendar changes nothing and Chance cannot be measured.",
         sharpes: [], histogram: null, real_sharpe_display: null, median_display: null, p_display: null, rank_text: null, cloud: null,
@@ -538,10 +543,11 @@ function buildChance(ruleId, asset, mode, built, realSharpe) {
   const all = curves.flat().concat(oracle, bhm).filter((v) => v > 0);
   const S = fmtNum(real, 2);
   write(`chance/astrologer/${ruleId}/${asset}-${mode}.json`, "astral-autopsy/chance", {
-    test_key: testKey,
+    test_key: testKey, rule_name: RULE_NAME[ruleId],
     dev: {
       period: "dev", method: "circular_shift", method_text: methodText, n_null: N_NULL, n_admissible: 1300, untestable: false, untestable_text: null,
       sharpes, histogram: histogram(sharpes, real), real_sharpe_display: S, median_display: fmtNum(med, 2), p_display: fmtP(k, N_NULL),
+      buy_and_hold_liquidation_day: futures ? bah[`${asset}|${mode}`].liquidation?.day ?? null : null,
       rank_text: `Its development Sharpe of ${S} beats ${beats} of ${N_NULL} shifted calendars; Chance's median is ${fmtNum(med, 2)}.`,
       cloud: { sample: "dev", n_curves: CLOUD_N, of: N_NULL, step_days: 7, day_index: dayIdx, curves_milli: curves, oracle_milli: oracle,
         buy_and_hold_milli: bhm, extent_milli: [Math.min(...all), Math.max(...all)], offsets,
@@ -592,15 +598,15 @@ function cert(testKey, c, extra) {
   const pHolm = extra.p_holm;
   const texts = status === "descriptive"
     ? {
-        heading: `Autopsy notes: ${rule_id}, ${ASSET_NAME[asset]}, ${mode}, 1x`, cause_label: "Status", cause: "not in the pre-registered family; no verdict",
-        verdict: `Not in the pre-registered family, so it receives no verdict. Its Sharpe of ${c.S} beat ${c.beats} of ${N_NULL} shifted calendars (uncorrected p = ${p}).`,
+        heading: `Autopsy notes: ${RULE_NAME[rule_id]}, ${ASSET_NAME[asset]}, ${mode}, 1x`, cause_label: "Status", cause: "not in the pre-registered family; no verdict",
+        verdict: `Not in the pre-registered family, so it receives no verdict. Its one-sided p against Chance, uncorrected, is ${p}.`,
       }
     : {
-        heading: `Certificate of death: ${rule_id}, ${ASSET_NAME[asset]}, ${mode}, 1x`, cause_label: "Cause of death", cause: "chance",
-        verdict: `Cause of death: chance. From 2020 to 2023 its Sharpe of ${c.S} beat ${c.beats} of ${N_NULL} shifted calendars (one-sided p = ${p}). After the Holm correction across the ${M} pre-registered tests, p = ${fmtP4(pHolm)}, which is not below 0.05. A rule that fails the development stage cannot be alive, whatever the sealed test period shows.`,
+        heading: `Certificate of death: ${RULE_NAME[rule_id]}, ${ASSET_NAME[asset]}, ${mode}, 1x`, cause_label: "Cause of death", cause: "chance",
+        verdict: `Cause of death: chance. From 2020 to 2023 its one-sided p against Chance is ${p}. After the Holm correction across the ${M} pre-registered tests, p = ${fmtP4(pHolm)}, which is not below 0.05. A rule that fails the development stage cannot be alive, whatever the sealed test period shows.`,
       };
   return {
-    test_key: testKey, oracle, rule_id, asset, mode, leverage: 1, question: "direction", in_family: inFamily,
+    test_key: testKey, oracle, rule_id, rule_name: RULE_NAME[rule_id], asset, mode, leverage: 1, question: "direction", in_family: inFamily,
     status, untestable: false, holm_pass: inFamily ? false : null, alive: null,
     lines: { dev_sharpe: c.S, chance_median: fmtNum(c.med, 2), p, p_holm: inFamily ? fmtP4(pHolm) : null, m: String(M), detection: fmtDetection(d), detection_kind: "permutation" },
     texts: {
@@ -616,10 +622,11 @@ function cert(testKey, c, extra) {
 const cTri = { k: 455, beats: 544, med: 0.01, real: 0.08, S: "0.08", nActive: TRINE_LEN };
 const flatCert = {
   test_key: key("astrologer", "fixture-mercury-retrograde-short", "BTCUSDT", "spot"), oracle: "astrologer", rule_id: "fixture-mercury-retrograde-short",
+  rule_name: RULE_NAME["fixture-mercury-retrograde-short"],
   asset: "BTCUSDT", mode: "spot", leverage: 1, question: "direction", in_family: false, status: "descriptive", untestable: true, holm_pass: null, alive: null,
   lines: { dev_sharpe: "0.00", chance_median: null, p: null, p_holm: null, m: String(M), detection: null, detection_kind: null },
   texts: {
-    heading: "Autopsy notes: fixture-mercury-retrograde-short, Bitcoin (BTCUSDT), spot, 1x", cause_label: "Status", cause: "untestable in this mode",
+    heading: "Autopsy notes: Mercury retrograde short (fixture), Bitcoin (BTCUSDT), spot, 1x", cause_label: "Status", cause: "untestable in this mode",
     verdict: "Not in the pre-registered family, and untestable: in spot mode this rule never holds a position (its SHORT windows are held FLAT), so there is nothing to compare with Chance.",
     detection: "No detection limit: the rule never held a position in this mode.",
     rank: "No rank: Chance cannot be measured for a rule that never changes position.",
