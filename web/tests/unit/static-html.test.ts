@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import html from "../../index.html?raw";
+import manifest from "../fixtures/data/manifest.json";
+
+const text = (s: string): string =>
+  s
+    .replace(/<[^>]+>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+describe("static shell (index.html)", () => {
+  it("carries the full disclaimer of product.md twice, word for word, equal to the manifest's", () => {
+    const lists = [...html.matchAll(/<ul class="disclaimer__list" data-disclaimer="full">([\s\S]*?)<\/ul>/g)];
+    expect(lists).toHaveLength(2);
+    for (const [, inner] of lists) {
+      const items = [...(inner ?? "").matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => text(m[1] ?? ""));
+      expect(items).toEqual(manifest.disclaimer.full);
+    }
+  });
+
+  it("declares the CSP of the design", () => {
+    expect(html).toContain(
+      `content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"`,
+    );
+  });
+
+  it("has one h1, one h2 per act, the act anchors and a noscript block", () => {
+    expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
+    for (const id of ["summoning", "astrologer", "machine", "chance", "autopsy", "belief", "closing"]) {
+      expect(html).toContain(`id="${id}"`);
+      expect(html).toContain(`href="#${id}"`);
+    }
+    for (const id of ["summoning-title", "astrologer-title", "machine-title", "chance-title", "autopsy-title"]) {
+      expect(html).toMatch(new RegExp(`<h2 class="act__title" id="${id}"`));
+    }
+    expect(html).toContain("<noscript>");
+    expect(html).toContain("Skip to content");
+    expect(html.match(/Skip this act/g)?.length).toBe(5);
+  });
+
+  it("shows the short disclaimer at the end of every act", () => {
+    expect(html.match(/<footer class="act__foot"><p>Entertainment only\. Not financial advice\. Paper trading only\./g)?.length).toBe(5);
+  });
+
+  it("says in act 3 that the Machine has not yet spoken", () => {
+    const act3 = html.split('id="machine"')[1]?.split("</section>")[0] ?? "";
+    expect(act3).toContain("The Machine has not yet spoken.");
+  });
+});

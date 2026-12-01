@@ -18,3 +18,7 @@ data/cache/
 .DS_Store
 
 # NOTE: never add .kiro/ here — the hackathon requires it in the repo.
+
+# Web theatre: dependencies and build output (web/data/ is written by the export step and is NOT ignored)
+web/node_modules/
+web/dist/

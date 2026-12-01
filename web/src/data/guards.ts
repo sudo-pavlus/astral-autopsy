@@ -1,0 +1,177 @@
+/**
+ * Checks applied to every loaded Data file before any number from it is rendered
+ * (Req 2.3, 2.4, 2.7, 3.1). Pure functions, unit-tested.
+ */
+import { SUPPORTED, type SchemaMap, type SchemaName, type TestBlock } from "./types";
+
+export type DataErrorKind = "network" | "parse" | "schema" | "version" | "build_id" | "shape" | "unsealed" | "missing";
+
+export interface DataError {
+  kind: DataErrorKind;
+  path: string;
+  /** Plain-text message for the in-place error; names the file and what was found. */
+  message: string;
+}
+
+export type Checked<T> = { ok: true; value: T } | { ok: false; error: DataError };
+
+/**
+ * Fields a component reads, per schema. A missing one fails the file (minimal shape check).
+ * Dotted paths walk objects; only presence and basic type are checked.
+ */
+const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | "object" | "array"][] } = {
+  "astral-autopsy/manifest": [
+    ["fixture", "boolean"],
+    ["disclaimer.full", "array"],
+    ["disclaimer.short", "string"],
+    ["periods.dev.start_day", "string"],
+    ["periods.dev.end_day", "string"],
+    ["test_period.status", "string"],
+    ["sky.covered_start_day", "string"],
+    ["sky.covered_end_day", "string"],
+    ["sky.frame", "string"],
+    ["files", "array"],
+  ],
+  "astral-autopsy/sky-index": [
+    ["bodies", "array"],
+    ["signs", "array"],
+    ["moon_phase_names", "array"],
+    ["years", "array"],
+  ],
+  "astral-autopsy/sky-year": [
+    ["year", "number"],
+    ["start_day", "string"],
+    ["n_days", "number"],
+    ["sign", "object"],
+    ["deg10", "object"],
+    ["retro", "object"],
+    ["moon_phase_deg", "array"],
+    ["moon_phase_name", "array"],
+  ],
+  "astral-autopsy/events": [
+    ["start_day", "string"],
+    ["events", "array"],
+  ],
+  "astral-autopsy/market": [
+    ["start_day", "string"],
+    ["assets", "object"],
+    ["buy_and_hold", "object"],
+    ["extent", "object"],
+  ],
+  "astral-autopsy/rules": [["rules", "array"]],
+  "astral-autopsy/run": [
+    ["rule_id", "string"],
+    ["asset", "string"],
+    ["mode", "string"],
+    ["dev.start_day", "string"],
+    ["dev.held", "array"],
+    ["dev.rule_positions", "array"],
+    ["dev.spot_mapped", "boolean"],
+    ["dev.leverages", "array"],
+    ["dev.equity", "object"],
+    ["dev.extent", "object"],
+    ["dev.liquidation", "object"],
+    ["dev.summary", "object"],
+    ["dev.trades", "array"],
+    ["test.status", "string"],
+  ],
+  "astral-autopsy/chance": [
+    ["test_key", "string"],
+    ["dev.method_text", "string"],
+    ["dev.untestable", "boolean"],
+    ["dev.sharpes", "array"],
+    ["test.status", "string"],
+  ],
+  "astral-autopsy/verdicts": [
+    ["family.keys", "array"],
+    ["family.text", "string"],
+    ["certificates", "array"],
+  ],
+};
+
+export function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function typeOf(v: unknown): string {
+  if (Array.isArray(v)) return "array";
+  if (v === null) return "null";
+  return typeof v;
+}
+
+function getPath(obj: unknown, dotted: string): unknown {
+  let cur: unknown = obj;
+  for (const key of dotted.split(".")) {
+    if (!isObject(cur) || !(key in cur)) return undefined;
+    cur = cur[key];
+  }
+  return cur;
+}
+
+/** True only for the exact object {"status": "sealed"} (Req 3.1). */
+export function isSealed(block: unknown): boolean {
+  return isObject(block) && Object.keys(block).length === 1 && block["status"] === "sealed";
+}
+
+export function isTestBlock(block: unknown): block is TestBlock {
+  return isObject(block) && (block["status"] === "sealed" || block["status"] === "evaluated");
+}
+
+export function supportedVersions(schema: SchemaName): readonly number[] {
+  return SUPPORTED[schema];
+}
+
+/**
+ * Validates one parsed file.
+ * - `expected`: the schema the caller asked for (from the manifest entry).
+ * - `buildId`: the manifest's build_id; null when checking the manifest itself.
+ * - `sealed`: the manifest's test_period status is "sealed"; then every `test` block must be exactly sealed.
+ */
+export function checkFile<S extends SchemaName>(
+  path: string,
+  data: unknown,
+  expected: S,
+  buildId: string | null,
+  sealed: boolean,
+): Checked<SchemaMap[S]> {
+  const fail = (kind: DataErrorKind, message: string): Checked<SchemaMap[S]> => ({
+    ok: false,
+    error: { kind, path, message },
+  });
+  if (!isObject(data)) return fail("shape", `${path}: the file is not a JSON object.`);
+  const schema = data["schema"];
+  if (schema !== expected) {
+    return fail("schema", `${path}: expected schema "${expected}", found "${String(schema)}".`);
+  }
+  const version = data["schema_version"];
+  const supported = SUPPORTED[expected] as readonly number[];
+  if (typeof version !== "number" || !supported.includes(version)) {
+    return fail(
+      "version",
+      `${path}: schema version ${String(version)} is not supported; this site reads version ${supported.join(", ")}.`,
+    );
+  }
+  const fileBuild = data["build_id"];
+  if (typeof fileBuild !== "string" || fileBuild.length === 0) {
+    return fail("shape", `${path}: build_id is missing.`);
+  }
+  if (buildId !== null && fileBuild !== buildId) {
+    return fail("build_id", `${path}: the file belongs to another build (${fileBuild.slice(0, 12)}…, expected ${buildId.slice(0, 12)}…).`);
+  }
+  for (const [field, kind] of REQUIRED[expected]) {
+    const v = getPath(data, field);
+    if (typeOf(v) !== kind) {
+      return fail("shape", `${path}: field "${field}" is missing or not of type ${kind}.`);
+    }
+  }
+  if (sealed && "test" in data && !isSealed(data["test"])) {
+    return fail("unsealed", `${path}: the test period is sealed, but this file carries a test block that is not sealed.`);
+  }
+  return { ok: true, value: data as unknown as SchemaMap[S] };
+}
+
+/** The manifest is checked against itself: no build_id to compare, sealed state read from it. */
+export function checkManifest(data: unknown): Checked<SchemaMap["astral-autopsy/manifest"]> {
+  const sealed = isObject(data) && isObject(data["test_period"]) && data["test_period"]["status"] === "sealed";
+  return checkFile("manifest.json", data, "astral-autopsy/manifest", null, sealed);
+}

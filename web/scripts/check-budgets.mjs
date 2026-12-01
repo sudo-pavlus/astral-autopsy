@@ -1,0 +1,110 @@
+// Size budgets from design.md "File list and size budgets" (Req 22.1, 22.2). Fails the build
+// when a budget is exceeded. KB = 1024 bytes. gzip at level 9 approximates what GitHub Pages
+// serves (Pages may use a different level; treat the gz numbers as estimates).
+// No dependencies. Usage: node web/scripts/check-budgets.mjs
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+
+const WEB = path.resolve(import.meta.dirname, "..");
+const DIST = path.join(WEB, "dist");
+const KB = 1024;
+const gz = (buf) => zlib.gzipSync(buf, { level: 9 }).length;
+const kb = (n) => `${(n / KB).toFixed(1)} KB`;
+const failures = [];
+const rows = [];
+
+function files(dir, rel = "") {
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) out.push(...files(path.join(dir, e.name), r));
+    else out.push(r);
+  }
+  return out;
+}
+const all = files(DIST);
+const read = (r) => fs.readFileSync(path.join(DIST, r));
+
+function budget(label, list, maxRaw, maxGz) {
+  let raw = 0, z = 0;
+  for (const r of list) { const b = read(r); raw += b.length; z += gz(b); }
+  const okRaw = maxRaw == null || raw <= maxRaw;
+  const okGz = maxGz == null || z <= maxGz;
+  rows.push(`${okRaw && okGz ? "  " : "✗ "}${label.padEnd(40)} ${String(list.length).padStart(3)} file(s)  raw ${kb(raw).padStart(10)}${maxRaw != null ? " / " + kb(maxRaw) : ""}  gz ${kb(z).padStart(9)}${maxGz != null ? " / " + kb(maxGz) : ""}`);
+  if (!okRaw || !okGz) failures.push(label);
+  return { raw, z };
+}
+
+// ---- code and assets (outside dist/data)
+const code = all.filter((r) => !r.startsWith("data/"));
+const js = budget("JavaScript (total)", code.filter((r) => r.endsWith(".js")), null, 90 * KB);
+const css = budget("CSS (total)", code.filter((r) => r.endsWith(".css")), null, 20 * KB);
+const html = budget("HTML", code.filter((r) => r.endsWith(".html")), null, 15 * KB);
+const fonts = code.filter((r) => /\.(woff2?|ttf|otf)$/.test(r));
+const f = budget("Fonts (raw, at most 4 files)", fonts, 160 * KB, null);
+if (fonts.length > 4) failures.push(`fonts: ${fonts.length} files, budget 4`);
+const nonLatin = fonts.filter((r) => /(cyrillic|greek|vietnamese|latin-ext|math|symbols)/.test(r));
+if (nonLatin.length) failures.push(`fonts: non-latin subsets in the build: ${nonLatin.join(", ")}`);
+const tex = budget("Textures and images", code.filter((r) => /\.(png|webp|jpe?g|avif)$/.test(r)), 250 * KB, null);
+budget("glyphs.svg", code.filter((r) => r === "glyphs.svg"), 20 * KB, null);
+
+// ---- data files, per-file budgets (sealed state; evaluated files get 1.8x when they have a test block)
+const manifestPath = path.join(DIST, "data/manifest.json");
+let firstViewData = 0;
+if (fs.existsSync(manifestPath)) {
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const evaluated = manifest.test_period?.status === "evaluated";
+  const RULES = [
+    [/^manifest\.json$/, 10, 3, false],
+    [/^sky\/index\.json$/, 4, 1, false],
+    [/^sky\/\d{4}\.json$/, 40, 12, false],
+    [/^events\/dev\.json$/, 150, 30, false],
+    [/^market\/dev\.json$/, 100, 35, false],
+    [/^astrologer\/rules\.json$/, 10, 4, false],
+    [/^runs\/astrologer\/[^/]+\/[^/]+\.json$/, 120, 35, true],
+    [/^chance\/astrologer\/[^/]+\/[^/]+\.json$/, 100, 35, true],
+    [/^verdicts\.json$/, 80, 20, true],
+    [/^machine\/[^/]+\.json$/, 200, 60, true],
+    [/^chance\/machine\/[^/]+\.json$/, 100, 35, true],
+    [/^menu\/index\.json$/, 40, 8, false],
+    [/^menu\/combos\/[^/]+\.json$/, 80, 25, true],
+  ];
+  const dataFiles = all.filter((r) => r.startsWith("data/")).map((r) => r.slice(5));
+  let totalRaw = 0, totalGz = 0;
+  for (const r of dataFiles) {
+    const b = read(`data/${r}`);
+    const raw = b.length, z = gz(b);
+    totalRaw += raw; totalGz += z;
+    const rule = RULES.find(([re]) => re.test(r));
+    if (!rule) { failures.push(`data/${r}: no budget defined for this file type`); rows.push(`✗ data/${r}: no budget`); continue; }
+    const factor = evaluated && rule[3] ? 1.8 : 1;
+    const maxRaw = rule[1] * KB * factor, maxGz = rule[2] * KB * factor;
+    const ok = raw <= maxRaw && z <= maxGz;
+    if (!ok) failures.push(`data/${r}`);
+    rows.push(`${ok ? "  " : "✗ "}data/${r.padEnd(60)} raw ${kb(raw).padStart(9)} / ${kb(maxRaw)}  gz ${kb(z).padStart(8)} / ${kb(maxGz)}  (${(100 * raw / maxRaw).toFixed(0)}% of raw)`);
+  }
+  const maxTotalRaw = (evaluated ? 32 : 20) * KB * KB, maxTotalGz = 6.5 * KB * KB;
+  const ok = totalRaw <= maxTotalRaw && (evaluated || totalGz <= maxTotalGz);
+  if (!ok) failures.push("data total");
+  rows.push(`${ok ? "  " : "✗ "}${"Data total".padEnd(40)} raw ${kb(totalRaw)} / ${kb(maxTotalRaw)}  gz ${kb(totalGz)}`);
+
+  // First-view data: manifest + sky index + the largest sky year (the visitor's year is one of them).
+  const skyYears = dataFiles.filter((r) => /^sky\/\d{4}\.json$/.test(r)).map((r) => gz(read(`data/${r}`)));
+  firstViewData = gz(read("data/manifest.json")) + (dataFiles.includes("sky/index.json") ? gz(read("data/sky/index.json")) : 0) + Math.max(0, ...skyYears);
+}
+
+// ---- first view (Req 22.2): HTML + CSS + JS + fonts + textures + act-1 data, compressed.
+// Fonts and PNG are already compressed; their raw size is what is transferred.
+const firstView = html.z + css.z + js.z + f.raw + tex.raw + firstViewData;
+const fvOk = firstView <= 450 * KB;
+if (!fvOk) failures.push("first view");
+rows.push(`${fvOk ? "  " : "✗ "}${"First view (upper bound, all JS/CSS)".padEnd(40)} ${kb(firstView)} / ${kb(450 * KB)}`);
+
+for (const r of rows) console.log(r);
+if (failures.length) {
+  console.error(`check-budgets: FAILED: ${failures.join("; ")}`);
+  process.exit(1);
+}
+console.log("check-budgets: all budgets met");

@@ -1,0 +1,830 @@
+/*
+ * Acts: layout of Stage and Steps, the wheel, the sky-over-price chart, act shells.
+ * Values come from tokens.css only.
+ */
+
+/* ---------- act frame ---------- */
+
+.act {
+  position: relative;
+  padding-top: var(--s-10);
+}
+
+.act__head {
+  max-width: var(--page-max);
+  margin: 0 auto var(--s-8);
+  padding: 0 var(--s-5);
+  text-align: center;
+}
+
+.act__numeral {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-4);
+  color: var(--c-gold);
+  margin: 0 0 var(--s-4);
+}
+
+.act__numeral::before,
+.act__numeral::after {
+  flex: 0 1 var(--s-9);
+}
+
+.act__title {
+  font-size: var(--t-display);
+  font-weight: 500;
+}
+
+.skip-act {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  margin-top: var(--s-4);
+  color: var(--c-gold);
+  text-decoration: none;
+}
+
+.skip-act:hover {
+  color: var(--c-gold-bright);
+}
+
+.act__foot {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--s-7) var(--s-5) 0;
+  text-align: center;
+  font-size: var(--t-small);
+  color: var(--c-muted);
+}
+
+.act__foot p {
+  margin: 0;
+}
+
+/* ---------- Stage + Steps ---------- */
+
+.act__body {
+  position: relative;
+  max-width: var(--page-max);
+  margin: 0 auto;
+}
+
+.stage {
+  position: sticky;
+  top: var(--header-h);
+  z-index: 2;
+  height: var(--stage-mobile-h);
+  background: var(--c-bg-darker);
+  box-shadow: var(--shadow-stage);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.no-js .stage {
+  display: none;
+}
+
+/* the candle: one warm light behind the active subject */
+.stage__light {
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 46%;
+  width: 120%;
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side, var(--c-light), var(--c-light-edge));
+  transform: translate(-50%, -50%);
+  transition: transform var(--d-long) var(--ease-in-out), opacity var(--d-long) var(--ease-in-out);
+  animation: candle var(--d-flicker) var(--ease-in-out) var(--flicker-delay, 0ms) infinite alternate;
+  pointer-events: none;
+}
+
+.stage[data-view="price"] .stage__light {
+  transform: translate(-50%, -38%) scale(1.15, 0.8);
+}
+
+.stage[data-wheel="paused"] .stage__light {
+  animation-play-state: paused;
+}
+
+:root[data-motion="reduced"] .stage__light {
+  animation: none;
+}
+
+@keyframes candle {
+  from { opacity: 1; }
+  to { opacity: calc(1 - var(--flicker-depth)); }
+}
+
+.stage__view {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-3) var(--s-3) var(--s-2);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--d-medium) var(--ease-out), visibility 0ms linear var(--d-medium);
+}
+
+.stage[data-view="wheel"] .stage__view--wheel,
+.stage[data-view="price"] .stage__view--price {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--d-medium) var(--ease-out), visibility 0ms linear 0ms;
+}
+
+.stage__caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--s-3);
+  padding-top: var(--s-2);
+  text-align: center;
+  font-size: var(--t-small);
+  line-height: var(--lh-lead);
+  color: var(--c-text);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.stage__instant {
+  color: var(--c-text-bright);
+}
+
+.stage__frame {
+  color: var(--c-gold);
+  font-style: italic;
+}
+
+.pause-control {
+  position: absolute;
+  right: var(--s-3);
+  top: var(--s-3);
+  background: var(--c-bg-darker);
+}
+
+.pause-control__icon {
+  display: inline-block;
+  width: var(--ornament);
+  height: var(--s-3);
+  border-left: var(--rule) solid currentColor;
+  border-right: var(--rule) solid currentColor;
+}
+
+.pause-control[aria-pressed="true"] .pause-control__icon {
+  border-right: 0;
+  border-left: var(--ornament) solid currentColor;
+  border-top: calc(var(--s-3) / 2) solid transparent;
+  border-bottom: calc(var(--s-3) / 2) solid transparent;
+  width: 0;
+  height: 0;
+}
+
+.steps {
+  position: relative;
+  z-index: 1;
+  padding: var(--s-7) var(--s-5) var(--step-tail);
+}
+
+.step {
+  position: relative;
+  max-width: var(--measure);
+  margin: 0 auto var(--step-gap);
+  padding: var(--s-5) var(--s-5) var(--s-5) var(--s-6);
+  background: var(--c-bg);
+}
+
+.step:last-child {
+  margin-bottom: 0;
+}
+
+/* active marker: a gold hairline that draws in (transform only; text never dims) */
+.step::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: var(--s-5);
+  bottom: var(--s-5);
+  width: var(--hair);
+  background: var(--c-gold-bright);
+  transform: scaleY(0.15);
+  transform-origin: top;
+  opacity: 0.4;
+  transition: transform var(--d-long) var(--ease-out), opacity var(--d-long) var(--ease-out);
+}
+
+.step.is-active::before {
+  transform: scaleY(1);
+  opacity: 1;
+}
+
+.step__eyebrow {
+  color: var(--c-gold);
+  margin: 0 0 var(--s-3);
+}
+
+.step__lead {
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-h3);
+  line-height: var(--lh-lead);
+  color: var(--c-text-bright);
+  margin-bottom: var(--s-5);
+}
+
+.step__subhead {
+  font-size: var(--t-lead);
+  font-weight: 600;
+  margin: var(--s-6) 0 var(--s-3);
+}
+
+.step__note {
+  font-size: var(--t-small);
+  color: var(--c-muted);
+  margin-top: var(--s-5);
+}
+
+.step__next {
+  margin-top: var(--s-6);
+  font-family: var(--f-display);
+  font-size: var(--t-lead);
+  font-style: italic;
+}
+
+.step__next a::after {
+  content: " →";
+}
+
+.oracle {
+  font-weight: 600;
+}
+
+.oracle--astrologer {
+  color: var(--c-gold-bright);
+}
+
+.oracle--machine {
+  color: var(--c-verdigris);
+}
+
+.oracle--chance {
+  color: var(--c-text-bright);
+  font-style: italic;
+}
+
+/* ---------- date control and notice ---------- */
+
+.date-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3) var(--s-4);
+  margin: var(--s-5) 0;
+}
+
+.date-control__label {
+  color: var(--c-gold);
+}
+
+.notice {
+  flex-basis: 100%;
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border-left: var(--rule) solid var(--c-gold-bright);
+  background: var(--c-bg-darker);
+  color: var(--c-text);
+  font-size: var(--t-small);
+}
+
+/* ---------- body list (text equivalents of the wheel) ---------- */
+
+.body-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-height: calc(10 * var(--s-6));
+  columns: 1;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.body-list__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: var(--s-6);
+  break-inside: avoid;
+  color: var(--c-text);
+  border-bottom: var(--hair) solid var(--c-grid);
+}
+
+.body-list__item.is-retro .body-list__text {
+  color: var(--c-text-bright);
+}
+
+.body-list__placeholder {
+  color: var(--c-text);
+  font-style: italic;
+}
+
+.moon-line {
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--c-text-bright);
+}
+
+/* ---------- glyphs ---------- */
+
+.glyph {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--glyph-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+
+.glyph--inline {
+  flex: none;
+  width: var(--icon-inline);
+  height: var(--icon-inline);
+  color: var(--c-gold);
+  stroke-width: var(--glyph-stroke-inline);
+}
+
+.body-list__item.is-retro .glyph--inline {
+  color: var(--c-bruise);
+}
+
+/* ---------- the wheel ---------- */
+
+.wheel-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+
+.wheel {
+  width: 100%;
+  height: 100%;
+  max-width: var(--wheel-max);
+  overflow: visible;
+}
+
+.wheel__rotor {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: wheel-turn var(--wheel-turn) linear infinite;
+}
+
+.wheel__upright {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wheel-turn var(--wheel-turn) linear infinite reverse;
+}
+
+.stage[data-wheel="paused"] .wheel__rotor,
+.stage[data-wheel="paused"] .wheel__upright {
+  animation-play-state: paused;
+}
+
+:root[data-motion="reduced"] .wheel__rotor,
+:root[data-motion="reduced"] .wheel__upright {
+  animation: none;
+}
+
+@keyframes wheel-turn {
+  from { transform: rotate(0turn); }
+  to { transform: rotate(1turn); }
+}
+
+.wheel__bbox {
+  fill: none;
+  stroke: none;
+}
+
+.wheel__line,
+.wheel__ticks,
+.wheel__sector,
+.wheel__pointer,
+.wheel__leader,
+.wheel__moon-rim,
+.wheel__moon-halo {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+}
+
+.wheel__line {
+  stroke: var(--c-gold-hair);
+  stroke-width: var(--hair);
+}
+
+.wheel__line--strong {
+  stroke: var(--c-gold);
+}
+
+.wheel__line--faint {
+  stroke: var(--c-gold-hair-faint);
+}
+
+.wheel__ticks {
+  stroke: var(--c-gold-hair);
+  stroke-width: var(--hair);
+}
+
+.wheel__ticks--fine {
+  stroke: var(--c-hatch-dark);
+}
+
+.wheel__ticks--strong {
+  stroke: var(--c-gold);
+}
+
+.wheel__sector {
+  stroke: none;
+}
+
+.wheel__sector--hatched {
+  fill: inherit;
+}
+
+.wheel__hatch-line {
+  stroke: var(--c-hatch-dark);
+  stroke-width: var(--hair);
+  vector-effect: non-scaling-stroke;
+}
+
+.wheel__hatch-line--fine {
+  stroke: var(--c-hatch);
+}
+
+.wheel__origin {
+  fill: var(--c-gold-bright);
+  stroke: none;
+}
+
+.wheel__sign {
+  color: var(--c-gold);
+  transition: color var(--d-long) var(--ease-out);
+}
+
+.wheel__signs .glyph {
+  stroke-width: var(--glyph-stroke);
+}
+
+.wheel__bodies {
+  transition: opacity var(--d-medium) var(--ease-out);
+}
+
+.wheel__bodies.is-entering,
+.wheel__bodies.is-leaving {
+  opacity: 0;
+}
+
+.wheel__body {
+  color: var(--c-text-bright);
+  transition: opacity var(--d-long) var(--ease-out);
+}
+
+.wheel__body-ground {
+  fill: var(--c-bg-darker);
+  stroke: var(--c-gold-hair-faint);
+  stroke-width: var(--hair);
+  vector-effect: non-scaling-stroke;
+}
+
+.wheel__body-glyph {
+  stroke-width: var(--glyph-stroke-inline);
+}
+
+.wheel__retro {
+  color: var(--c-bruise);
+  stroke-width: var(--glyph-stroke-inline);
+}
+
+.wheel__pointer {
+  stroke: var(--c-gold-bright);
+  stroke-width: var(--rule);
+}
+
+.wheel__leader {
+  stroke: var(--c-gold-hair);
+  stroke-width: var(--hair);
+}
+
+.wheel__moon {
+  opacity: 0;
+  transition: opacity var(--d-long) var(--ease-out);
+}
+
+.wheel__moon.is-ready {
+  opacity: 1;
+}
+
+.wheel__moon-dark {
+  fill: var(--c-bg-darker);
+}
+
+.wheel__moon-hatch {
+  stroke: none;
+}
+
+.wheel__moon-lit {
+  fill: var(--c-moon-lit);
+  stroke: none;
+  transition: opacity var(--d-medium) var(--ease-out);
+}
+
+.wheel__moon-rim {
+  stroke: var(--c-gold);
+  stroke-width: var(--hair);
+}
+
+.wheel__moon-halo {
+  stroke: var(--c-gold-hair-faint);
+  stroke-width: var(--hair);
+}
+
+/* Step focus: what the narrator is pointing at. Opacity is used on graphics only, never on text. */
+.wheel[data-focus="signs"] .wheel__sign {
+  color: var(--c-gold-bright);
+}
+
+.wheel[data-focus="signs"] .wheel__body,
+.wheel[data-focus="moon"] .wheel__body:not([data-body="moon"]) {
+  opacity: 0.45;
+}
+
+.wheel[data-focus="dim"] .wheel__body,
+.wheel[data-focus="dim"] .wheel__moon.is-ready {
+  opacity: 0.6;
+}
+
+.wheel[data-focus="moon"] .wheel__moon-halo {
+  stroke: var(--c-gold);
+}
+
+/* ---------- the sky over the price ---------- */
+
+.sky-price {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.sky-price__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sky-price__rows text,
+.sky-price__plot text,
+.sky-price__axis text {
+  font-family: var(--f-text);
+  font-size: var(--t-small);
+  font-variant-numeric: lining-nums tabular-nums;
+  paint-order: stroke;
+  stroke: var(--c-bg-darker);
+  stroke-width: var(--s-1);
+  stroke-linejoin: round;
+}
+
+.sky-price__row-label {
+  fill: var(--c-text);
+}
+
+.sky-price__row-rule {
+  stroke: var(--c-grid);
+  stroke-width: var(--hair);
+}
+
+.sky-price__new {
+  fill: var(--c-gold-bright);
+}
+
+.sky-price__full {
+  fill: var(--c-bg-darker);
+  stroke: var(--c-gold-bright);
+  stroke-width: var(--hair);
+}
+
+.sky-price__quarter {
+  stroke: var(--c-gold-hair);
+  stroke-width: var(--hair);
+}
+
+.sky-price__span {
+  stroke: none;
+}
+
+.sky-price__hatch-line {
+  stroke: var(--c-bruise);
+  stroke-width: var(--hair);
+}
+
+.sky-price__span-edge {
+  stroke: var(--c-bruise);
+  stroke-width: var(--hair);
+  fill: none;
+}
+
+.sky-price__eclipse {
+  fill: var(--c-bg-darker);
+  stroke: var(--c-text-bright);
+  stroke-width: var(--hair);
+}
+
+.sky-price__eclipse-shadow {
+  fill: var(--c-text-bright);
+}
+
+.sky-price__grid {
+  stroke: var(--c-grid);
+  stroke-width: var(--hair);
+}
+
+.sky-price__tick,
+.sky-price__year {
+  fill: var(--c-gold);
+}
+
+.sky-price__axis-label {
+  fill: var(--c-text);
+  font-style: italic;
+}
+
+.sky-price__line {
+  fill: none;
+  stroke: var(--c-text-bright);
+  stroke-width: var(--line-price);
+  stroke-linejoin: round;
+}
+
+.sky-price__wash {
+  stroke: none;
+}
+
+.sky-price__wash-stop {
+  stop-color: var(--c-price-wash);
+}
+
+.sky-price__wash-stop--end {
+  stop-color: var(--c-price-wash-edge);
+}
+
+.sky-price__baseline,
+.sky-price__year-tick {
+  stroke: var(--c-gold);
+  stroke-width: var(--hair);
+}
+
+/* The rows arrive one after another when the Step is entered (transform and opacity only). */
+.sky-price__rows .sky-price__row,
+.sky-price__plot {
+  opacity: 0;
+  transform: translateY(var(--s-2));
+  transition: opacity var(--d-long) var(--ease-out), transform var(--d-long) var(--ease-out);
+}
+
+.stage[data-view="price"] .sky-price__row,
+.stage[data-view="price"] .sky-price__plot {
+  opacity: 1;
+  transform: none;
+}
+
+.stage[data-view="price"] .sky-price__row--mercury {
+  transition-delay: calc(var(--d-medium) / 2);
+}
+
+.stage[data-view="price"] .sky-price__row--eclipse {
+  transition-delay: var(--d-medium);
+}
+
+.stage[data-view="price"] .sky-price__plot {
+  transition-delay: calc(var(--d-medium) * 1.5);
+}
+
+:root[data-motion="reduced"] .stage[data-view="price"] .sky-price__row,
+:root[data-motion="reduced"] .stage[data-view="price"] .sky-price__plot {
+  transition-delay: 0ms;
+}
+
+.sky-price[data-state="loading"]::after {
+  content: "The prices are being fetched from the archive.";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--c-text);
+  font-style: italic;
+}
+
+/* ---------- act shells (acts 2 to 5, this build) ---------- */
+
+.act--shell .plate {
+  max-width: var(--plate-max);
+  margin: 0 auto;
+  padding: var(--s-8) var(--s-7);
+  text-align: center;
+}
+
+.plate__lead {
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-h3);
+  line-height: var(--lh-lead);
+  color: var(--c-text-bright);
+}
+
+.plate__note {
+  margin: 0;
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.belief {
+  padding: var(--s-9) var(--s-5) 0;
+}
+
+.belief__title {
+  font-size: var(--t-h2);
+  text-align: center;
+  margin-bottom: var(--s-7);
+}
+
+/* ---------- wide layout: Stage beside the Steps ---------- */
+
+@media (min-width: 960px) {
+  .act__body {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: var(--s-6);
+    padding: 0 var(--s-6);
+  }
+
+  .steps {
+    grid-column: 1 / span 5;
+    grid-row: 1;
+    padding: var(--step-lead-in) 0 var(--step-tail);
+  }
+
+  .stage {
+    grid-column: 6 / span 7;
+    grid-row: 1;
+    align-self: start;
+    height: calc(100vh - var(--header-h));
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .step {
+    background: transparent;
+    padding-left: var(--s-6);
+  }
+
+  .stage__view {
+    padding: var(--s-6) var(--s-5) var(--s-5);
+  }
+
+  .body-list {
+    columns: 2;
+    column-gap: var(--s-6);
+    min-height: calc(5 * var(--s-6));
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1279px) {
+  .body-list {
+    columns: 1;
+    min-height: calc(10 * var(--s-6));
+  }
+}
+
+@media (max-width: 959px) {
+  .steps {
+    background: var(--c-bg);
+  }
+
+  .stage__caption {
+    font-size: var(--t-label);
+  }
+
+  .pause-control__label {
+    position: absolute;
+    width: var(--hair);
+    height: var(--hair);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .pause-control {
+    padding: 0;
+  }
+}

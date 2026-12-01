@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en" class="no-js" data-motion="full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Astral Autopsy: a séance-powered paper-trading lab that tests astrology against chance. Entertainment only. Not financial advice.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0f0d0b">
+  <title>Astral Autopsy</title>
+  <script type="module" src="./src/main.ts"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="masthead" id="top">
+    <a class="masthead__brand" href="#opening">Astral Autopsy</a>
+    <details class="toc">
+      <summary class="toc__summary"><span>Contents</span></summary>
+      <nav class="toc__panel" aria-label="Table of contents">
+        <ol class="toc__list">
+          <li><a href="#summoning"><span class="toc__num">I</span> The Summoning</a></li>
+          <li><a href="#astrologer"><span class="toc__num">II</span> The Astrologer speaks</a></li>
+          <li><a href="#machine"><span class="toc__num">III</span> The Machine awakens</a></li>
+          <li><a href="#chance"><span class="toc__num">IV</span> Chance enters</a></li>
+          <li><a href="#autopsy"><span class="toc__num">V</span> The Autopsy</a></li>
+          <li><a href="#belief"><span class="toc__num">V·b</span> Do you have a belief?</a></li>
+          <li><a href="#closing"><span class="toc__num">·</span> Methods and sources</a></li>
+        </ol>
+      </nav>
+    </details>
+    <button class="motion-toggle" id="motion-toggle" type="button" aria-pressed="true">
+      Motion <span class="motion-toggle__state">on</span>
+    </button>
+  </header>
+
+  <p class="fixture-stamp" id="fixture-banner" hidden>FIXTURE DATA — not results</p>
+
+  <main id="main" tabindex="-1">
+
+    <!-- ===================== Opening ===================== -->
+    <section class="opening" id="opening" aria-labelledby="title">
+      <div class="opening__inner">
+        <p class="opening__kicker">A séance in five acts</p>
+        <h1 class="opening__title" id="title">Astral Autopsy</h1>
+        <p class="opening__premise">A séance-powered paper-trading lab that puts astrology on the dissection table. Three oracles are summoned: the Astrologer, the Machine and Chance. Each is tested the same honest way, and the autopsy reports what it finds.</p>
+        <aside class="disclaimer" id="disclaimer" aria-labelledby="disclaimer-title">
+          <h2 class="disclaimer__title" id="disclaimer-title">Before the séance begins</h2>
+          <ul class="disclaimer__list" data-disclaimer="full">
+            <li>Entertainment and educational project. <strong>Not financial advice.</strong></li>
+            <li>There is no scientific evidence that astrology predicts returns. The literature reports small, contested lunar-phase and Mercury-retrograde effects in equities (usually explained by investor beliefs, not causation). Crypto evidence is weak.</li>
+            <li><strong>Paper trading only.</strong> No exchange accounts, no API keys, no order endpoints. Shorts, leverage and funding are simulated from public historical data.</li>
+          </ul>
+        </aside>
+        <noscript>
+          <div class="noscript">
+            <p>The story draws the sky and the charts with JavaScript, which is turned off in this browser. The disclaimer above and the methods at the end of the page can be read without it.</p>
+          </div>
+        </noscript>
+        <a class="opening__cue" href="#summoning">Scroll to begin</a>
+      </div>
+    </section>
+
+    <!-- ===================== Act I ===================== -->
+    <section class="act act--summoning" id="summoning" aria-labelledby="summoning-title" data-act="summoning">
+      <header class="act__head">
+        <p class="act__numeral">Act I</p>
+        <h2 class="act__title" id="summoning-title">The Summoning</h2>
+        <a class="skip-act" href="#astrologer">Skip this act</a>
+      </header>
+
+      <div class="act__body">
+        <div class="stage" data-view="wheel" id="summoning-stage">
+          <div class="stage__light" aria-hidden="true"></div>
+
+          <figure class="stage__view stage__view--wheel" id="wheel-figure" aria-labelledby="wheel-caption">
+            <div class="wheel-frame" id="wheel-mount"></div>
+            <figcaption class="stage__caption" id="wheel-caption">
+              <span class="stage__instant" id="sky-instant">The sky is being summoned</span>
+              <span class="stage__frame" id="sky-frame">geocentric, tropical</span>
+            </figcaption>
+            <button class="pause-control" id="wheel-pause" type="button" aria-pressed="false">
+              <span class="pause-control__icon" aria-hidden="true"></span>
+              <span class="pause-control__label">Pause the turning sky</span>
+            </button>
+          </figure>
+
+          <figure class="stage__view stage__view--price" id="price-figure" aria-labelledby="price-caption" hidden>
+            <div class="sky-price" id="price-mount"></div>
+            <figcaption class="stage__caption" id="price-caption">
+              <span class="stage__instant">Bitcoin (BTCUSDT) daily close, development period 2020–2023, log scale</span>
+              <span class="stage__frame">The sky's rhythm above it. No rule has spoken yet.</span>
+            </figcaption>
+          </figure>
+        </div>
+
+        <div class="steps">
+          <article class="step" data-step="0">
+            <p class="step__eyebrow">The circle</p>
+            <p class="step__lead">Draw the curtains. Light the candle. Before any oracle speaks, we look at the sky itself.</p>
+            <p>The ring is the zodiac: twelve signs of thirty degrees each, laid along the path the Sun appears to take through the year. Zero degrees of Aries sits at the left, and the degrees climb counter-clockwise.</p>
+            <p>The wheel turns slowly while you read. The planets turn with it and keep their places among the signs.</p>
+          </article>
+
+          <article class="step" data-step="1">
+            <p class="step__eyebrow">Your sky</p>
+            <p class="step__lead">These are the positions of the Sun, the Moon and the planets for the day you arrived.</p>
+            <div class="date-control">
+              <label class="date-control__label" for="sky-date">Day of the sky (UTC)</label>
+              <input class="date-control__input" id="sky-date" name="sky-date" type="date" disabled>
+              <p class="notice" id="sky-notice" role="status" hidden></p>
+            </div>
+            <h3 class="step__subhead" id="bodies-title">The bodies, in words</h3>
+            <ul class="body-list" id="body-list" aria-labelledby="bodies-title" aria-busy="true">
+              <li class="body-list__placeholder">The sky is being summoned.</li>
+            </ul>
+            <p class="step__note">Positions are computed offline from NASA JPL's DE421 ephemeris, once per day at midnight UTC, and only looked up here. The Moon moves about thirteen degrees a day, so it can stand a little away from where it is tonight.</p>
+          </article>
+
+          <article class="step" data-step="2">
+            <p class="step__eyebrow">The Moon</p>
+            <p class="step__lead">At the centre hangs the Moon, lit from the side the Sun stands on.</p>
+            <p class="moon-line" id="moon-line" aria-live="off">The Moon's phase is being read.</p>
+            <p>Its phase is the angle between the Moon and the Sun along the zodiac: new at zero degrees, full at one hundred and eighty. Many of the rules you will meet are built on this angle.</p>
+          </article>
+
+          <article class="step" data-step="3">
+            <p class="step__eyebrow">The oracles</p>
+            <p class="step__lead">Three oracles will be asked the same question: does the sky know which way the market moves?</p>
+            <p><span class="oracle oracle--astrologer">The Astrologer</span> reads the sky by rules written down before any test was run. <span class="oracle oracle--machine">The Machine</span> learns its own horoscope from the sky, one day at a time. <span class="oracle oracle--chance">Chance</span> shuffles the calendar and speaks at random.</p>
+            <p>An oracle is only counted alive if it beats Chance. Every test was fixed before its result was seen.</p>
+          </article>
+
+          <article class="step" data-step="4">
+            <p class="step__eyebrow">The sky over the price</p>
+            <p class="step__lead">Under the sky runs the price of Bitcoin, day by day, from 2020 to the end of 2023.</p>
+            <p>Above the price, each row is one of the sky's rhythms: the phases of the Moon, the spans when Mercury appears to move backwards, and the eclipses of the Moon. They repeat whatever the market does.</p>
+            <p>No rule has been applied yet. In the next act the Astrologer turns these rhythms into positions.</p>
+            <details class="table-view" id="price-table">
+              <summary>Show as table</summary>
+              <div class="table-view__body" id="price-table-body"></div>
+            </details>
+            <p class="step__next"><a href="#astrologer">The Astrologer speaks</a></p>
+          </article>
+        </div>
+      </div>
+
+      <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
+    </section>
+
+    <!-- ===================== Act II ===================== -->
+    <section class="act act--shell" id="astrologer" aria-labelledby="astrologer-title" data-act="astrologer">
+      <header class="act__head">
+        <p class="act__numeral">Act II</p>
+        <h2 class="act__title" id="astrologer-title">The Astrologer speaks</h2>
+        <a class="skip-act" href="#machine">Skip this act</a>
+      </header>
+      <div class="plate plate--shell">
+        <p class="plate__lead">The pre-registered rules will play out on the prices of 2020 to 2023 here.</p>
+        <p class="plate__note">This act is in preparation.</p>
+      </div>
+      <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
+    </section>
+
+    <!-- ===================== Act III ===================== -->
+    <section class="act act--shell" id="machine" aria-labelledby="machine-title" data-act="machine">
+      <header class="act__head">
+        <p class="act__numeral">Act III</p>
+        <h2 class="act__title" id="machine-title">The Machine awakens</h2>
+        <a class="skip-act" href="#chance">Skip this act</a>
+      </header>
+      <div class="plate plate--shell">
+        <p class="plate__lead">The Machine has not yet spoken.</p>
+        <p class="plate__note">This act is in preparation.</p>
+      </div>
+      <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
+    </section>
+
+    <!-- ===================== Act IV ===================== -->
+    <section class="act act--shell" id="chance" aria-labelledby="chance-title" data-act="chance">
+      <header class="act__head">
+        <p class="act__numeral">Act IV</p>
+        <h2 class="act__title" id="chance-title">Chance enters</h2>
+        <a class="skip-act" href="#autopsy">Skip this act</a>
+      </header>
+      <div class="plate plate--shell">
+        <p class="plate__lead">A thousand fake astrologers will gather here as a pale cloud.</p>
+        <p class="plate__note">This act is in preparation.</p>
+      </div>
+      <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
+    </section>
+
+    <!-- ===================== Act V ===================== -->
+    <section class="act act--shell" id="autopsy" aria-labelledby="autopsy-title" data-act="autopsy">
+      <header class="act__head">
+        <p class="act__numeral">Act V</p>
+        <h2 class="act__title" id="autopsy-title">The Autopsy</h2>
+        <a class="skip-act" href="#closing">Skip this act</a>
+      </header>
+      <div class="plate plate--shell">
+        <p class="plate__lead">Each oracle's certificate will be laid out here, with every number it rests on.</p>
+        <p class="plate__note">This act is in preparation.</p>
+      </div>
+
+      <section class="belief" id="belief" aria-labelledby="belief-title">
+        <h3 class="belief__title" id="belief-title">Do you have a belief?</h3>
+        <div class="plate plate--shell">
+          <p class="plate__lead">Pick a sky state, a position, an asset and a mode, and read its precomputed autopsy.</p>
+          <p class="plate__note">This part is in preparation.</p>
+        </div>
+      </section>
+      <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
+    </section>
+
+    <!-- ===================== Closing ===================== -->
+    <section class="closing" id="closing" aria-labelledby="closing-title">
+      <h2 class="closing__title" id="closing-title">Methods and sources</h2>
+      <div class="closing__cols">
+        <div class="closing__col">
+          <h3>How the autopsy works</h3>
+          <p>Everything on this page was computed offline in Python and written to static files. The browser only looks numbers up and draws them.</p>
+          <p>Sky positions come from NASA JPL's DE421 ephemeris through the Skyfield library, geocentric, in tropical ecliptic coordinates of date. Prices are Binance daily candles for BTCUSDT and ETHUSDT from public historical files; funding is the historical USDⓈ-M perpetual funding rate.</p>
+          <p>A position decided at the close of a day is filled at the next day's open. Each fill pays commission and slippage. Rules were written down and committed before any backtest. The development period is 2020 to 2023; the test period, 2024 to October 2026, is opened once, at the end.</p>
+          <p>Chance is the same rule on shifted calendars, or the Machine retrained on shuffled labels, a thousand times each. The p-value is one-sided, and a Holm correction covers the whole pre-registered family.</p>
+        </div>
+        <div class="closing__col">
+          <h3>Licences</h3>
+          <p>Code: MIT. Fonts: Cormorant Garamond and Source Serif 4, SIL Open Font License 1.1, served from this site. Glyphs and textures were made for the project.</p>
+          <h3>This build</h3>
+          <dl class="build-info">
+            <dt>Build</dt><dd id="build-id">not loaded</dd>
+            <dt>Data contract</dt><dd id="contract-version">not loaded</dd>
+            <dt>Test period</dt><dd id="test-status">not loaded</dd>
+          </dl>
+        </div>
+      </div>
+      <aside class="disclaimer disclaimer--closing" aria-labelledby="disclaimer-closing-title">
+        <h3 class="disclaimer__title" id="disclaimer-closing-title">Disclaimer</h3>
+        <ul class="disclaimer__list" data-disclaimer="full">
+          <li>Entertainment and educational project. <strong>Not financial advice.</strong></li>
+          <li>There is no scientific evidence that astrology predicts returns. The literature reports small, contested lunar-phase and Mercury-retrograde effects in equities (usually explained by investor beliefs, not causation). Crypto evidence is weak.</li>
+          <li><strong>Paper trading only.</strong> No exchange accounts, no API keys, no order endpoints. Shorts, leverage and funding are simulated from public historical data.</li>
+        </ul>
+      </aside>
+    </section>
+  </main>
+
+  <div class="visually-hidden" id="live" aria-live="polite"></div>
+</body>
+</html>
