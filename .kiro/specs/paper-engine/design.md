@@ -138,6 +138,14 @@ The arrays in `MarketArrays` are made read-only (`flags.writeable = False`). `re
 
 `fills` and `trades`: columns as in Requirement 9. Empty frames keep their columns and dtypes. `trades.pnl` for a closed trade is the equity right after its closing fill minus the equity right before its opening fill; for `open_at_end` it is marked at the last close.
 
+Details pinned during implementation (no requirement fixed them):
+
+- On the liquidation Day `j`, `held` and `ledger.units` show the liquidated position (the old one for checks (a) and (b), the one held during Day `j` for check (c) and intraday). `held` is FLAT from Day `j+1` on.
+- `ledger.liq_price` on Day `j` is NaN for checks (a) and (b) (the liquidated position is not held during Day `j`), and `P_liq,j` for check (c) and intraday.
+- A check-(b) closing fill is recorded with its full commission and slippage, and `equity_after = 0` (the negative remainder is the reported `shortfall`). Its trade has `exit_reason = liquidation`, `exit_fill_price` = that fill's price, and `exit_decision_day_utc` = the decision Day of that fill. For the other liquidation kinds the exit decision Day is NaT and the exit prices equal the liquidation price.
+- An `open_at_end` trade has `exit_day_utc` NaT, `exit_fill_price` NaN and `exit_ref_price` = the last close (the mark).
+- A trade's `funding` sums the Days it was held, including a liquidation Day of kind (c) or intraday.
+
 ## Accounting model
 
 Notation as in the requirements glossary. `L` is the leverage, `kb = s + c(1+s)` and `ks = s + c(1−s)` the cost factors.
@@ -210,13 +218,14 @@ Inputs: `O, H, Lo, C` of shape `(T,)`; `Gm[a] = G_{a−1}` and `G` from `MarketA
      k   = where(h > 0, kb, ks);  base = 1 / (1 + L k);  rho = L × base;  Oa = O[a]
      u   = h × rho / Oa
      S   = G − Gm[a]
-     e_open  = base + u × ((O − Oa) − S)
-     e_close = base + u × ((C − Oa) − S)
      Pliq    = Oa + S − h × Oa / L
-   (where h == 0: e_open = e_close = 1, Pliq = NaN)
+     e_open  = u × (O − Pliq)          # = base + u × ((O − Oa) − S)
+     e_close = u × (C − Pliq)          # = base + u × ((C − Oa) − S)
+   (where h == 0: e_open = e_close = 1)
 5. per Day, for the segment that closes at this open (where closes):
-     X = e_gap(prev segment at O) − rho_prev × kc_prev × O / Oa_prev,   kc_prev = where(hp > 0, ks, kb)
-     where e_gap(prev at O) = base_prev + u_prev × ((O − Oa_prev) − S_prev[Day − 1])
+     X = e_gap − rho_prev × kc_prev × O / Oa_prev,   kc_prev = where(hp > 0, ks, kb)
+     where e_gap = u_prev × (O − Pliq_prev), with u_prev, Pliq_prev, rho_prev, Oa_prev the
+     previous Day's values (the previous Day's arrays shifted right by one column)
    (where not closes: X = 1)
 6. M = cumprod(maximum(X, 0), axis=1)
 7. liq flags:
@@ -233,6 +242,7 @@ Inputs: `O, H, Lo, C` of shape `(T,)`; `Gm[a] = G_{a−1}` and `G` from `MarketA
 
 Notes:
 
+- **Factored form (changed during implementation).** Steps 4 and 5 first used `base + u × ((P − Oa) − S)`. The property test against the Reference loop found that this form cancels catastrophically when the price has fallen far below the entry open: a spot long held through a fall from 2 to 6e-8 gave `E = 1.4901161305e-08` against the true `1.4901161194e-08` (relative error 7e-9), because `base` and `u (P − Oa)` are both about 1 and nearly cancel. The algebraically equal `u × (P − Pliq)` has no such cancellation (for spot `Pliq = 0` exactly) and makes the liquidation sign test `e ≤ 0` agree exactly with `P ≤ Pliq` for a long. `Pliq` stays finite on FLAT Days inside the kernel (NaN only in the ledger), so no comparison with NaN happens.
 - Steps 4 and 5 use fancy indexing `O[a]`, `Gm[a]` with `a` of shape `(n, T)`; no Python loop over Days.
 - Values computed for Days after the first liquidation describe a hypothetical account and are discarded by step 8. They never feed a result, because death is absorbing and nothing before `j` depends on anything after it.
 - `maximum(X, 0)` in step 6 keeps `M` from changing sign or overflowing on hypothetical post-death paths; it never changes a live value, because a live closing factor is positive.
@@ -282,7 +292,7 @@ def reference_run(O, H, Lo, C, f, decisions, mode, L, c, s, E0):
         E += q * (C[i] - O[i]); out.append(E); h_prev = h         # 9
 ```
 
-The engine must match it (Req 13.12): equity within `1e-9` relative, identical fill Days and sides, identical liquidation Day and gapped flag. Hypothesis examples in which an open, high or low lies within `1e-9` relative of the Reference loop's liquidation price on any Day are discarded with `assume` (rare), except in the dedicated boundary tests, which use exact binary-representable prices. Rounding near the boundary therefore cannot flip one implementation and not the other.
+The engine must match it (Req 13.12): equity within `1e-9` relative, identical fill Days and sides, identical liquidation Day and gapped flag. "Relative" is measured against the running peak of the Reference loop's equity, because the loop accumulates P/L step by step and its absolute error scales with the largest equity reached, not with a current equity that may have shrunk by orders of magnitude. Hypothesis examples in which an open, high or low lies within `1e-9` relative of the Reference loop's liquidation price on any Day are discarded with `assume` (rare), as are examples in which the equity at any liquidation check is within `1e-9` of zero relative to the previous close's equity, except in the dedicated boundary tests, which use exact binary-representable prices. Rounding near the boundary therefore cannot flip one implementation and not the other.
 
 ## Worked examples
 
@@ -354,12 +364,14 @@ Mode `futures`, `L = 3`, `f = 0`, default costs.
 |---|---|---|---|---|---|
 | 0 | 100 | 100 | 100 | 100 | LONG |
 | 1 | 100 | 101 | 90 | 95 | LONG |
-| 2 | 95 | 96 | **66** | 94 | LONG |
+| 2 | 95 | 96 | **66** | 94 | FLAT |
 | 3 | 94 | 95 | 93 | 95 | FLAT |
+
+Held: FLAT, LONG, LONG, FLAT. (Correction, found by the Reference loop before the engine was written: an earlier version of this table had `LONG` as the Day-2 decision, which holds the long through Day 3 and contradicts the Day-3 sell of the surviving variant. The Day-2 decision is `FLAT`; no other number changes.)
 
 - Day 1 open: `N = 3 × 10 000 / (1 + 3 kb) = 29 865.560181`, `q = 298.65560181`, equity after `= N/3 = 9 955.186727` (costs `44.813273`). `P_liq = 100 × (1 − 1/3) = 66.666667` on every Day of the segment (no funding). `Lo1 = 90`, no liquidation. `E1 = q × (95 − 200/3) = 8 461.908718`.
 - Day 2: gap 0, `E_open2 = 8 461.908718`, `P_liq,2 = 95 − 8 461.908718 / q = 200/3`. `Lo2 = 66 ≤ 66.667`: liquidated at `200/3`, although `C2 = 94` would have left equity `8 163.25`. `E2 = 0`, `r2 = −1`.
-- Day 3: dead. No fill despite the FLAT decision; `E3 = 0`, `r3 = 0`.
+- Day 3: dead. No fill despite the Day-2 FLAT decision; `E3 = 0`, `r3 = 0`.
 - `r1 = −0.1538091`. Liquidation record: Day 2020-01-03, price `200/3`, `LONG`, units `298.65560181`, `equity_before = 8 461.908718`, `gapped = False`, `shortfall = 0`, trade 0. Trade `pnl = −10 000`.
 - **Surviving variant** (`Lo2 = 67`): no liquidation; `E2 = q × (94 − 200/3) = 8 163.253116`; Day 3 sell at `93.953`: `E3 = E2 − q × 94 × ks = 8 121.156713`.
 
