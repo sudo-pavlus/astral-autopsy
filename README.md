@@ -64,22 +64,19 @@ Built and tested (Python lab, `src/astral_autopsy/`):
 | `rules` | Strict parser for the rule file; one rule → daily target positions with a traceable `reason_event_id` |
 | `engine` | Paper account: spot and futures, leverage, funding, liquidation at the day's adverse extreme, a fast batched path |
 | `report` | Sharpe, the circular-shift Chance null, p-values, Holm correction, detection limits, JSON verdicts with the test period sealed |
-| `cli` | `sample` (regenerate `data/sample/`) and `dev-report` (gated, see below) |
+| `export` | Writes the static data contract in `web/data/` (sky snapshots, runs, Chance clouds, certificates); a reference gate checks every number against the committed development report |
+| `cli` | `sample`, `dev-report` and `build --out web/data` |
 
-The full suite has 659 passing tests and 1 test skipped by design (the real development-report integration test,
-which waits for the owner's family decision).
+The static site (`web/`, Vite + TypeScript + D3 modules + Canvas) shows acts 1 (the Summoning), 2 (the Astrologer),
+4 (Chance) and 5 (the Autopsy) on the development period; act 3 (the Machine) is a placeholder until the Machine
+exists. 746 Python tests and 100 web unit tests pass; the web build also checks sizes, contrast and forbidden patterns.
 
-Pending owner decisions (details in `docs/consistency-review.md` and each spec's "Open questions"):
+Results so far (development period 2020–2023 only; `docs/dev-results.md`): the Holm family is 5 Astrologer rules ×
+BTC/ETH (futures, 1x) plus 2 reserved Machine tests (m = 12). All 10 Astrologer tests fail the development stage;
+the smallest raw p is 0.143. The test period is still sealed.
 
-- **The Holm family.** `report.DEFAULT_FAMILY_PENDING_OWNER` is `True`, so `dev-report` exits with code 5 before
-  loading any data. No development-period verdict exists yet.
-- The conviction (strength-sized) question, which as written needs several rules' states at once.
-- scikit-learn as a dependency for the Machine, and the Machine's null design.
-- The frontend stack, fonts and textures for the static site.
-- Whether futures may be priced on spot candles, and whether the committed sample rows may be redistributed.
-
-Not built yet: `machine`, `seance`, `export`, and the static site in `web/`. `.kiro/specs/machine` and
-`.kiro/specs/app` hold their requirements and designs.
+Not built yet: `machine` and the act-5 menu (`.kiro/specs/machine`, `.kiro/specs/menu`). Open owner questions are
+listed in each spec's "Open questions" and in `docs/WEB-REPORT.md`.
 
 ## Quickstart
 
@@ -90,6 +87,15 @@ uv sync                              # install the locked environment
 uv run pytest -q                     # full suite, about 2 minutes
 uv run pytest -q -m "not slow"       # fast subset for the on-save hook, under 30 seconds
 uv run python -m astral_autopsy sample   # regenerate data/sample/ from data/cache/ (needs the cache)
+uv run python -m astral_autopsy build --out web/data   # re-export the site data (needs the cache and de421)
+```
+
+The site (Node.js 26; `web/data/` is committed, so no Python is needed to view it):
+
+```sh
+npm --prefix web ci
+npm --prefix web run dev       # http://localhost:5173/
+npm --prefix web run build     # static site in web/dist/, with size, contrast and static checks
 ```
 
 The ephemeris tests need `de421.bsp` in `~/.cache/astral_autopsy/` (or the directory in `ASTRAL_AUTOPSY_CACHE`).
@@ -103,8 +109,8 @@ subset deselect them.
 ## Data
 
 - **Market data:** public, read-only files from [data.binance.vision](https://data.binance.vision): monthly daily
-  klines and USDⓈ-M perpetual funding rates (`futures/um/monthly/fundingRate`) for BTCUSDT and ETHUSDT. No key, no
-  account. The klines appear to be the spot files; this is inferred from the file format and not verified.
+  klines from `data/spot/` and USDT-margined (USD-M) perpetual funding rates (`futures/um/monthly/fundingRate`) for BTCUSDT and ETHUSDT. No key, no
+  account. Futures are therefore priced on spot candles, with the perpetual's historical funding (a documented approximation).
 - **Ephemeris:** NASA JPL `de421.bsp` (about 16.8 MB) from
   `https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de421.bsp`, read through Skyfield.
 - **Not committed:** `de421.bsp` and the market cache `data/cache/` (both gitignored). The cache is provisioned
@@ -132,12 +138,12 @@ The test period, 2024-01-01 to 2026-10-31, is evaluated once, at the end.
   rule, determinism, the verdict, and the working style (name what is hard first, check against reality, report
   uncertainty).
 - **Specs** (`.kiro/specs/<feature>/`): EARS requirements, a design and a task list per feature (sky-events, market,
-  rules, paper-engine, report; machine and app have requirements and design so far). Property-based tests in
+  rules, paper-engine, report, export; machine and app have requirements and design; menu has a full spec, not built). Property-based tests in
   `tests/` are derived from the requirements' correctness properties.
 - **Custom agent** (`.kiro/agents/lab-builder.json`): the lab was written by a `lab-builder` agent with narrow
-  permissions. It may read the repo, write code, specs, tests and docs, and run only `uv`, `pytest`, the package CLI,
-  `git status` and `git diff`. It may not write `rules/`, the steering files, its own agent file or `.git/`, and may
-  not run `curl`, `wget`, `rm -rf`, `sudo`, `git commit`, `git push`, `git reset` or `git checkout`. A separate
+  permissions. It may read the repo, write code, specs, tests, docs and `web/`, and run only `uv`, `pytest`, the package
+  CLI, `npm --prefix web …`, `git status` and `git diff`. It may not write `rules/`, the steering files, its own agent file or `.git/`, and may
+  not run `curl`, `wget`, `rm -rf`, `sudo`, `npx`, `npm publish`, `git commit`, `git push`, `git reset` or `git checkout`. A separate
   orchestrator session reviews each step and makes the commits.
 - **Hooks:** the planned hooks (pytest on `.py` save, a guard against exchange-order and API-key commands) are not in
   `.kiro/hooks/` yet. The fast subset (`uv run pytest -q -m "not slow"`) exists for the on-save hook.
