@@ -100,6 +100,24 @@ AVAILABILITY: Mapping[str, str] = {
 }
 
 ASSET_NAMES: Mapping[str, str] = {"BTCUSDT": "Bitcoin (BTCUSDT)", "ETHUSDT": "Ether (ETHUSDT)"}
+
+# Human display names of the pre-registered rules, keyed by rule id. A fixed table here, not read from
+# rules/astrologer.yaml (which is frozen); it changes no rule, only how the Site titles it.
+RULE_NAMES: Mapping[str, str] = {
+    "lunar-new-long-full-short": "New Moon long, Full Moon short",
+    "mercury-retrograde-short": "Mercury retrograde short",
+    "lunar-eclipse-bearish-window": "Lunar eclipse bearish window",
+    "venus-jupiter-benefic-long": "Venus\u2013Jupiter benefic long",
+    "mars-saturn-hard-aspect-short": "Mars\u2013Saturn hard aspect short",
+}
+
+
+def rule_name(rule_id: str) -> str:
+    """Display name of a rule: the fixed table, else the id with hyphens as spaces, first letter capitalised."""
+    if rule_id in RULE_NAMES:
+        return RULE_NAMES[rule_id]
+    words = rule_id.replace("-", " ")
+    return words[:1].upper() + words[1:]
 SIGN_NAMES = tuple(s.capitalize() for s in sky.SIGNS)
 BODY_NAMES = {b: b.capitalize() for b in sky.SUPPORTED_BODIES}
 MOON_PHASE_NAMES = (
@@ -437,10 +455,9 @@ _T: Mapping[str, str] = {
     "cause_descriptive": "not in the pre-registered family; no verdict",
     "cause_untestable": "untestable in this mode",
     "verdict_dev_fail": (
-        "Cause of death: chance. From {y0} to {y1} its Sharpe of {S} beat {beats} of {n} shifted calendars "
-        "(one-sided p = {p}). After the Holm correction across the {m} pre-registered tests, p = {p_holm}, "
-        "which is not below 0.05. A rule that fails the development stage cannot be alive, whatever the "
-        "sealed test period shows."
+        "Cause of death: chance. From {y0} to {y1} its one-sided p against Chance is {p}. After the Holm "
+        "correction across the {m} pre-registered tests, p = {p_holm}, which is not below 0.05. A rule that "
+        "fails the development stage cannot be alive, whatever the sealed test period shows."
     ),
     "verdict_dev_fail_untestable": (
         "Cause of death: chance. The rule's positions never changed, so Chance cannot be measured and the "
@@ -448,13 +465,13 @@ _T: Mapping[str, str] = {
         "whatever the sealed test period shows."
     ),
     "verdict_dev_pass": (
-        "It survived the development stage: its Sharpe of {S} beat {beats} of {n} shifted calendars, and "
-        "its Holm-corrected p = {p_holm} is below 0.05 across {m} pre-registered tests. That is not a "
+        "It survived the development stage: its one-sided p against Chance is {p}, and its Holm-corrected "
+        "p = {p_holm} is below 0.05 across {m} pre-registered tests. That is not a "
         "verdict. The test period {t0}\u2013{t1} is sealed and decides; even a pass there would not show a cause."
     ),
     "verdict_descriptive": (
-        "Not in the pre-registered family, so it receives no verdict. Its Sharpe of {S} beat {beats} of "
-        "{n} shifted calendars (uncorrected p = {p})."
+        "Not in the pre-registered family, so it receives no verdict. Its one-sided p against Chance, "
+        "uncorrected, is {p}."
     ),
     "verdict_spot_mapped": " In spot mode its SHORT windows are held FLAT.",
     "verdict_descriptive_untestable": (
@@ -556,7 +573,7 @@ _T: Mapping[str, str] = {
     "methods_costs": "Every fill pays {commission} commission and {slippage} slippage.",
     "methods_futures": (
         "Futures are simulated on Binance spot daily candles (data.binance.vision/data/spot/) with the "
-        "historical funding of the USD\u24c8-M perpetual (data.binance.vision, futures/um). A futures position "
+        "historical funding of the USDT-margined (USD-M) perpetual (data.binance.vision, futures/um). A futures position "
         "buys a fixed number of units at entry and is not rebalanced."
     ),
     "methods_funding": (
@@ -691,7 +708,7 @@ def certificate_texts(
             "cause_label": _render("cause_label_dev_fail"),
             "cause": _render("cause_dev_fail"),
             "verdict": _render("verdict_dev_fail_untestable") if untestable else _render(
-                "verdict_dev_fail", y0=y0, y1=y1, S=S, beats=beats, n=n, p=p, m=m, p_holm=p_holm),
+                "verdict_dev_fail", y0=y0, y1=y1, p=p, m=m, p_holm=p_holm),
         }
     elif status == "dev_pass":
         if untestable:
@@ -700,13 +717,13 @@ def certificate_texts(
             "heading": _render("heading_dev_pass", rule=rule, asset_name=an, mode=mode),
             "cause_label": _render("cause_label_other"),
             "cause": _render("cause_dev_pass"),
-            "verdict": _render("verdict_dev_pass", S=S, beats=beats, n=n, p_holm=p_holm, m=m, t0=t0, t1=t1),
+            "verdict": _render("verdict_dev_pass", p=p, p_holm=p_holm, m=m, t0=t0, t1=t1),
         }
     elif status == "descriptive":
         if untestable:
             verdict, cause = _render("verdict_descriptive_untestable"), _render("cause_untestable")
         else:
-            verdict = _render("verdict_descriptive", S=S, beats=beats, n=n, p=p)
+            verdict = _render("verdict_descriptive", p=p)
             if spot_mapped:
                 verdict += _render("verdict_spot_mapped")
             cause = _render("cause_descriptive")
@@ -1167,7 +1184,7 @@ def _rules_payload(rule_set: rules.RuleSet, rules_sha256: str, sources: Mapping[
         "rules_sha256": rules_sha256,
         "rules": [
             {
-                "id": r.id, "claim": r.claim, "source_text": sources[r.id], "source_ref": SOURCE_REF,
+                "id": r.id, "rule_name": rule_name(r.id), "claim": r.claim, "source_text": sources[r.id], "source_ref": SOURCE_REF,
                 "windows_text": windows_text(r),
                 "declared_positions": [p for p in ("LONG", "FLAT", "SHORT") if p in r.declared_positions],
             }
@@ -1344,7 +1361,8 @@ def _run_payload(inputs: BuildInputs, rule_id: str, asset: str, mode: str
     v = inputs.verdict(rule_id, asset, mode)
     dev["untestable"] = bool(v.untestable)
     dev["untestable_text"] = _render("untestable") if v.untestable else None
-    doc = {"oracle": "astrologer", "rule_id": rule_id, "asset": asset, "mode": mode, "dev": dev, "test": dict(SEALED)}
+    doc = {"oracle": "astrologer", "rule_id": rule_id, "rule_name": rule_name(rule_id), "asset": asset,
+           "mode": mode, "dev": dev, "test": dict(SEALED)}
     return doc, results
 
 
@@ -1403,7 +1421,7 @@ def _chance_payload(inputs: BuildInputs, rule_id: str, asset: str, mode: str,
             "rank_text": _render("rank_untestable"), "cloud": None,
             "alt_text": _render("chance_alt_untestable", rule=rule_id, asset_name=an, mode=mode),
         })
-        return {"test_key": v.test_key, "dev": dev, "test": dict(SEALED)}
+        return {"test_key": v.test_key, "rule_name": rule_name(rule_id), "dev": dev, "test": dict(SEALED)}
     exhaustive = method == "circular_shift_exhaustive"
     sh = [q(s, 3) for s in v.null.sharpes.tolist()]
     med = fmt_sharpe(v.null.summary()["median"])
@@ -1442,7 +1460,7 @@ def _chance_payload(inputs: BuildInputs, rule_id: str, asset: str, mode: str,
         "alt_text": _render("chance_alt", n_curves=fmt_int(n), n=n_txt, rule=rule_id, asset_name=an, mode=mode,
                             step=fmt_int(cfg.cloud_step_days), final=final, beats=beats_txt),
     })
-    return {"test_key": v.test_key, "dev": dev, "test": dict(SEALED)}
+    return {"test_key": v.test_key, "rule_name": rule_name(rule_id), "dev": dev, "test": dict(SEALED)}
 
 
 # =============================================================================== verdicts
@@ -1475,7 +1493,7 @@ def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, An
     frame = inputs.positions[(v.rule_id, v.asset)]
     spot_mapped = bool(v.mode == "spot" and (report.position_codes(frame, "futures") < 0).any())
     texts = certificate_texts(
-        v.status, rule=v.rule_id, asset=v.asset, mode=v.mode, S=S, beats=fmt_int(int(v.beats)),
+        v.status, rule=rule_name(v.rule_id), asset=v.asset, mode=v.mode, S=S, beats=fmt_int(int(v.beats)),
         n=fmt_int(int(v.n_null)), p=p or "", m=fmt_int(m), p_holm=p_holm or "", med=med or "",
         exhaustive=v.null.method == "circular_shift_exhaustive", spot_mapped=spot_mapped, untestable=untestable,
         cfg=inputs.config,
@@ -1483,7 +1501,8 @@ def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, An
     d = fmt_detection(value) if value is not None else None
     texts["detection"] = detection_text(kind, d=d or "", n_active=fmt_int(int(det.n_active)), m=fmt_int(m))
     return {
-        "test_key": v.test_key, "oracle": v.oracle, "rule_id": v.rule_id, "asset": v.asset, "mode": v.mode,
+        "test_key": v.test_key, "oracle": v.oracle, "rule_id": v.rule_id, "rule_name": rule_name(v.rule_id),
+        "asset": v.asset, "mode": v.mode,
         "leverage": int(v.leverage), "question": v.question, "in_family": bool(v.in_family), "status": v.status,
         "untestable": untestable, "holm_pass": None if v.holm_pass is None else bool(v.holm_pass), "alive": None,
         "lines": {"dev_sharpe": S, "chance_median": med, "p": p, "p_holm": p_holm, "m": fmt_int(m),
@@ -1682,8 +1701,8 @@ _REQUIRED: Mapping[str, tuple[str, ...]] = {
     SCHEMA_EVENTS: ("period", "start_day", "events"),
     SCHEMA_MARKET: ("period", "start_day", "n_days", "assets", "extent", "buy_and_hold"),
     SCHEMA_RULES: ("preregistered_on", "rules_sha256", "rules"),
-    SCHEMA_RUN: ("oracle", "rule_id", "asset", "mode", "dev", "test"),
-    SCHEMA_CHANCE: ("test_key", "dev", "test"),
+    SCHEMA_RUN: ("oracle", "rule_id", "rule_name", "asset", "mode", "dev", "test"),
+    SCHEMA_CHANCE: ("test_key", "rule_name", "dev", "test"),
     SCHEMA_VERDICTS: ("family", "oracle_summary_text", "certificates"),
 }
 _REQUIRED_DEV: Mapping[str, tuple[str, ...]] = {
@@ -1696,7 +1715,7 @@ _REQUIRED_DEV: Mapping[str, tuple[str, ...]] = {
 _TRADE_KEYS = ("trade_id", "position", "entry_decision_day", "entry_day", "exit_decision_day", "exit_day",
                "entry_fill_price_display", "exit_fill_price_display", "reason_event_id", "exit_reason_event_id",
                "seance_text", "by_leverage")
-_CERT_KEYS = ("test_key", "oracle", "rule_id", "asset", "mode", "leverage", "question", "in_family", "status",
+_CERT_KEYS = ("test_key", "oracle", "rule_id", "rule_name", "asset", "mode", "leverage", "question", "in_family", "status",
               "untestable", "holm_pass", "alive", "lines", "texts", "notes", "test")
 
 

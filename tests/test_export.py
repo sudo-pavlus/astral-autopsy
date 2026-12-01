@@ -195,7 +195,10 @@ def test_certificate_texts_by_status() -> None:
     assert t["heading"] == "Certificate of death: some-rule, Bitcoin (BTCUSDT), futures, 1x"
     assert t["verdict"].startswith("Cause of death: chance.")
     assert "cannot be alive, whatever the sealed test period shows" in t["verdict"]
-    assert "0.42" in t["verdict"] and "869 of 1000" in t["verdict"] and "1.0000" in t["verdict"]
+    assert "0.1319 (132 in 1001)" in t["verdict"] and "1.0000" in t["verdict"]
+    # The rank lives only in texts.rank (export change B); the verdict keeps the p-values and Holm.
+    assert "869 of 1000" not in t["verdict"] and "shifted calendars" not in t["verdict"]
+    assert "0.42" in t["rank"] and "869 of 1000" in t["rank"]
 
     t = export.certificate_texts("dev_fail", **_fake_cert_inputs(untestable=True))
     assert "never changed" in t["verdict"] and "cannot be alive" in t["verdict"]
@@ -204,12 +207,15 @@ def test_certificate_texts_by_status() -> None:
     t = export.certificate_texts("dev_pass", **_fake_cert_inputs(p_holm="0.0120"))
     assert t["heading"].startswith("Certificate of survival, development stage:")
     assert "sealed and decides" in t["verdict"] and "That is not a verdict." in t["verdict"]
+    assert "0.0120" in t["verdict"] and "0.1319 (132 in 1001)" in t["verdict"]
+    assert "869 of 1000" not in t["verdict"]
     assert "alive" not in t["verdict"].lower()
 
     t = export.certificate_texts("descriptive", **_fake_cert_inputs(mode="spot", spot_mapped=True))
     assert t["heading"].startswith("Autopsy notes:")
     assert "receives no verdict" in t["verdict"] and "held FLAT" in t["verdict"]
-    assert "uncorrected p = 0.1319 (132 in 1001)" in t["verdict"]
+    assert "uncorrected, is 0.1319 (132 in 1001)" in t["verdict"]
+    assert "869 of 1000" not in t["verdict"]
 
     t = export.certificate_texts("descriptive", **_fake_cert_inputs(mode="spot", untestable=True))
     assert t["cause"] == "untestable in this mode" and "receives no verdict" not in t["verdict"]
@@ -219,6 +225,24 @@ def test_certificate_texts_by_status() -> None:
     assert "of all 61 admissible shifted calendars" in t["rank"]
     with pytest.raises(ValueError):
         export.certificate_texts("alive", **_fake_cert_inputs())
+
+
+def test_rule_name_table_and_fallback() -> None:
+    assert export.rule_name("lunar-new-long-full-short") == "New Moon long, Full Moon short"
+    assert export.rule_name("mercury-retrograde-short") == "Mercury retrograde short"
+    assert export.rule_name("lunar-eclipse-bearish-window") == "Lunar eclipse bearish window"
+    assert export.rule_name("venus-jupiter-benefic-long") == "Venus\u2013Jupiter benefic long"
+    assert export.rule_name("mars-saturn-hard-aspect-short") == "Mars\u2013Saturn hard aspect short"
+    assert export.rule_name("some-rule") == "Some rule"
+    for name in export.RULE_NAMES.values():
+        assert not export.numbers_in(name) and not export.forbidden_in(name)
+
+
+def test_rule_names_cover_the_preregistered_rules() -> None:
+    import yaml
+
+    doc = yaml.safe_load((REPO / "rules" / "astrologer.yaml").read_text(encoding="utf-8"))
+    assert {r["id"] for r in doc["rules"]} == set(export.RULE_NAMES)
 
 
 def _render_all_templates() -> list[str]:
