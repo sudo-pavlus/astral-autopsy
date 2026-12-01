@@ -131,10 +131,10 @@ Rules for every task:
     consecutive subtypes follow sign order).
   - _Requirements: 6.1–6.6, 11.14_
 
-- [ ] 9. Mercury stations and `is_retrograde`
-  - [ ] 9.1 `_mercury_rate` (central difference, `wrap180`), station cells and refinement, subtypes, alternation
+- [x] 9. Mercury stations and `is_retrograde`
+  - [x] 9.1 `_mercury_rate` (central difference, `wrap180`), station cells and refinement, subtypes, alternation
     check with `RuntimeError`, public `is_retrograde`.
-  - [ ] 9.2 Tests: `test_prop_retrograde_alternates`, `test_prop_retrograde_matches_daily_change`,
+  - [x] 9.2 Tests: `test_prop_retrograde_alternates`, `test_prop_retrograde_matches_daily_change`,
     `test_prop_is_retrograde_matches_central_difference` (20 instants; the test computes the central difference
     itself from `ecliptic_longitude`), `test_is_retrograde_near_stations` (±1 min, ±10 min, ±1 day around each 2020
     station), `test_range_inside_retrograde_has_no_synthetic_station` (a range strictly inside a retrograde returns
@@ -144,10 +144,10 @@ Rules for every task:
     published table before encoding them).
   - _Requirements: 7.1–7.6, 11.11–11.13_
 
-- [ ] 10. Aspects: exact crossings
-  - [ ] 10.1 Signed difference `D`, the eight targets, cell detection with the `|g_T| < 45` guard, refinement,
+- [x] 10. Aspects: exact crossings
+  - [x] 10.1 Signed difference `D`, the eight targets, cell detection with the `|g_T| < 45` guard, refinement,
     subtype mapping, alphabetical bodies, `pairs=()` handling. Enter/leave are placeholders until task 11.
-  - [ ] 10.2 Tests: `test_prop_aspect_pair_order_independent`, `test_prop_aspect_accuracy` (orb part; 0.05°),
+  - [x] 10.2 Tests: `test_prop_aspect_pair_order_independent`, `test_prop_aspect_accuracy` (orb part; 0.05°),
     `test_aspect_accuracy_moon_pairs` (fixed range with Moon pairs, so the accuracy check is not vacuous),
     `test_conjunction_and_opposition_found` (fixed month with `("moon", "sun")`: the aspect conjunctions and
     oppositions coincide with the new and full moons within 1 min), `test_sun_venus_only_conjunctions` (two years:
@@ -159,13 +159,16 @@ Rules for every task:
     distinct ids. The expected dates 2020-08-24, 2020-09-29 and 2021-01-23 are from memory: verify them against a
     published ephemeris before encoding; if unverifiable, assert only that more than one crossing of the same
     `crossing_deg` exists in that span).
+    **Done differently:** an hourly brute-force scan of raw Skyfield longitudes (in the test) gives 2020-08-24,
+    2020-09-29 and **2021-01-13**; the memory date 2021-01-23 was wrong and the test encodes 2021-01-13. Extra test
+    `test_aspect_window_counts_dev_period` pins the docs/astrologer-sources.md window counts (17, 9, 0, 1).
   - _Requirements: 8.1, 8.4, 8.5, 8.7–8.10, 8.12, 10.2, 11.8, 11.9_
 
-- [ ] 11. Aspects: orb windows
-  - [ ] 11.1 Outward chunked walk on the anchored grid to the first sample outside the orb, edge refinement on
+- [x] 11. Aspects: orb windows
+  - [x] 11.1 Outward chunked walk on the anchored grid to the first sample outside the orb, edge refinement on
     `|g_T| - orb` (the inside endpoint may be the root itself), clipping at the coverage span with `window_clipped`,
     and the `details` fields `orb_allowance`, `enter_utc`, `leave_utc`, `crossing_deg`, `window_clipped`.
-  - [ ] 11.2 Tests: `test_prop_aspect_accuracy` extended with `enter_utc <= ts_utc <= leave_utc`,
+  - [x] 11.2 Tests: `test_prop_aspect_accuracy` extended with `enter_utc <= ts_utc <= leave_utc`,
     `test_prop_orb_monotonic`, `test_window_edges_are_at_orb` (at `enter_utc` and `leave_utc`, `aspect_orb` is
     within 0.01° of the allowance), `test_window_independent_of_range` (a Jupiter–Saturn 2020 conjunction found from
     a range that starts after `enter_utc` has the same `enter_utc`), `test_tiny_orb_window_inside_one_cell`
@@ -173,10 +176,10 @@ Rules for every task:
     its events share `enter_utc` and `leave_utc`).
   - _Requirements: 8.6, 11.9, 11.10, 11.17_
 
-- [ ] 12. Lunar eclipses
-  - [ ] 12.1 Anchored 360-day blocks with 20-day margins, clipped to coverage; `eclipselib.lunar_eclipses`; mapping
+- [x] 12. Lunar eclipses
+  - [x] 12.1 Anchored 360-day blocks with 20-day margins, clipped to coverage; `eclipselib.lunar_eclipses`; mapping
     to `ECLIPSE_TYPES`; `orb` from the elongation at `ts_utc`; magnitude details if available.
-  - [ ] 12.2 Tests: `test_reference_lunar_eclipses_2020_2023` (exact date and type list from the design; verify it
+  - [x] 12.2 Tests: `test_reference_lunar_eclipses_2020_2023` (exact date and type list from the design; verify it
     against the NASA catalogue before encoding), `test_reference_total_lunar_eclipses_2025` (2025-03-14 06:58 and
     2025-09-07 18:11 UTC, ±3 min, subtype `total`), `test_eclipse_and_full_moon_coexist` (2025-03-14: both events,
     different ids, times within 2 h), `test_eclipse_block_boundary_stability` (ranges starting just before and just
@@ -184,11 +187,11 @@ Rules for every task:
     mentions "solar").
   - _Requirements: 9.1–9.5, 10.2_
 
-- [ ] 13. `sky_ephemeris`: load and cache `de421.bsp`
-  - [ ] 13.1 `src/astral_autopsy/sky_ephemeris.py` per the design: constants (set `EXPECTED_SIZE_BYTES` to the real
+- [x] 13. `sky_ephemeris`: load and cache `de421.bsp`
+  - [x] 13.1 `src/astral_autopsy/sky_ephemeris.py` per the design: constants (set `EXPECTED_SIZE_BYTES` to the real
     size measured in task 1.6), `resolve_cache_dir`, `_download`, `_verify`, `load_ephemeris`, `EphemerisError`,
     INFO logging.
-  - [ ] 13.2 Tests in `tests/test_sky_ephemeris.py` (the download is always faked):
+  - [x] 13.2 Tests in `tests/test_sky_ephemeris.py` (the download is always faked):
     `test_cache_dir_precedence` (argument > env > home, using monkeypatched `HOME` and env),
     `test_existing_file_loads_without_network` (symlink to the cached real file; `_download` patched to fail),
     `test_missing_file_downloads_once_and_moves_into_place` (the fake download copies the cached real file; called
@@ -201,28 +204,33 @@ Rules for every task:
     `test_sky_does_not_import_sky_ephemeris`.
   - _Requirements: 12.1–12.10, 12.12, 13.3_
 
-- [ ] 14. Full range, performance, purity guards and the test budget
-  - [ ] 14.1 Session fixture `full_range_events`: one timed `detect` over 2020-01-01..2027-02-01 with the default
+- [x] 14. Full range, performance, purity guards and the test budget
+  - [x] 14.1 Session fixture `full_range_events`: one timed `detect` over 2020-01-01..2027-02-01 with the default
     pairs. `test_full_range_under_30_seconds`.
-  - [ ] 14.2 Fixed tests on that fixture: `test_sun_ingress_cadence_full_range`,
+  - [x] 14.2 Fixed tests on that fixture: `test_sun_ingress_cadence_full_range`,
     `test_retrograde_matches_daily_change_full_range`, alternation on the full range, and a per-kind count sanity
     check (49 or 50 moon phases a year, 2 to 5 lunar eclipses a year, 3 or 4 Mercury retrogrades a year).
-  - [ ] 14.3 `test_determinism_across_processes`: run `detect` on a fixed 60-day range in a subprocess (`sys.executable
+  - [x] 14.3 `test_determinism_across_processes`: run `detect` on a fixed 60-day range in a subprocess (`sys.executable
     -c ...`, same cache path) and compare `event_id`, `ts_utc` and `details` with the in-process result.
-  - [ ] 14.4 Purity guards: `test_sky_imports_allowed_only` (AST: no pandas, plotly, pyswisseph, `random`,
+  - [x] 14.4 Purity guards: `test_sky_imports_allowed_only` (AST: no pandas, plotly, pyswisseph, `random`,
     `numpy.random`, project modules), `test_sky_has_no_clock_or_io_calls` (AST: no `open`, `datetime.now`, `utcnow`,
     `date.today`, `time.time`, `urllib`, `requests`, `socket`), `test_detect_leaves_global_random_state_alone`
     (`random.getstate()` and `numpy.random.get_state()` unchanged), `test_sky_has_no_exchange_or_key_code`
     (no `api_key`, `apikey`, `secret`, `binance`, `/order` in the source).
-  - [ ] 14.5 Measure: `uv run pytest -q --durations=25 tests/test_sky.py tests/test_sky_ephemeris.py`. The whole sky
+  - [x] 14.5 Measure: `uv run pytest -q --durations=25 tests/test_sky.py tests/test_sky_ephemeris.py`. The whole sky
     suite must finish in under 2 minutes. If not, lower the `max_examples` values (never above 20) or shorten
     property ranges (never above 90 days) and record the change and the measured times in the task summary.
+    **Measured:** full-range `detect` 2020-01-01..2027-02-01 with the default pairs takes 2.8–4.2 s (1728 events).
+    Sky suite: 111 s at first, then 78 s after two speed changes that do not change any value (window walk chunks
+    start at 4 steps and double; enter and leave edges refined in one batch). `test_prop_aspect_pair_order_independent`
+    moved from 15 to 10 examples (it calls `detect` twice). Task 14 also raised `COVERAGE_MARGIN_DAYS` from 2 to 7
+    days (see design item 7).
   - _Requirements: 2.4, 2.5, 4.6, 11.11, 11.12, 11.15, 11.16, 13.1–13.4, 14.1–14.6_
 
-- [ ] 15. Final traceability check
-  - [ ] 15.1 Walk every acceptance criterion in `requirements.md` and confirm it has a passing test named in this
+- [x] 15. Final traceability check
+  - [x] 15.1 Walk every acceptance criterion in `requirements.md` and confirm it has a passing test named in this
     file or in the design's "Correctness properties" table. Add any missing test.
-  - [ ] 15.2 `uv run pytest -q -rs`: all green, nothing skipped. In the summary, list every approximation or
+  - [x] 15.2 `uv run pytest -q -rs`: all green, nothing skipped. In the summary, list every approximation or
     unverified point that remains (design: items 2, 3, 6, 8 and 9 of "What makes this hard", and any reference value
     that could not be checked against a published source).
   - _Requirements: all_

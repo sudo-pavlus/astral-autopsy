@@ -23,6 +23,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from skyfield import eclipselib
 from skyfield.api import load
 from skyfield.framelib import ecliptic_frame
 
@@ -86,10 +87,10 @@ GRID_STEP_DAYS = 0.25
 SEARCH_PAD_DAYS = 1.0
 REFINE_BISECTIONS = 12  # bracket 6 h / 4096 = 5.27 s, then one secant step
 RATE_HALF_WINDOW_DAYS = 1 / 24  # +-1 h central difference (Req 11.13)
-COVERAGE_MARGIN_DAYS = 2.0
+COVERAGE_MARGIN_DAYS = 7.0  # > 5 d: eclipselib's find_maxima samples one 5-day step beyond its span
 ECLIPSE_BLOCK_DAYS = 360.0
 ECLIPSE_BLOCK_MARGIN_DAYS = 20.0
-WINDOW_WALK_CHUNK_STEPS = 64
+WINDOW_WALK_CHUNK_STEPS = 4  # first chunk; doubles each round. Affects speed only, never results.
 DETAIL_FLOAT_DECIMALS = 6
 
 # de421 keys; planetary system barycenters for planets with satellites (Req 8.4).
@@ -567,6 +568,238 @@ def _ingress_events(
     return events
 
 
+def _mercury_rate(ephemeris: SpiceKernel, x: Any) -> np.ndarray:
+    """Central-difference longitude rate of Mercury, deg/day: wrap180(lon(x+H) - lon(x-H)) / 2H.
+
+    One definition for the station search, ``is_retrograde`` and Req 11.13. ``wrap180`` keeps the
+    360 -> 0 wrap from reading as a retrograde (Mercury moves at most ~0.2 deg in 2 h).
+    """
+    x = np.atleast_1d(np.asarray(x, dtype=float))
+    h = RATE_HALF_WINDOW_DAYS
+    both = _lons_at_x(ephemeris, ("mercury",), np.concatenate((x + h, x - h)))["mercury"]
+    n = x.size
+    return _wrap180(both[:n] - both[n:]) / (2.0 * h)
+
+
+def is_retrograde(ephemeris: SpiceKernel, t: datetime) -> bool:
+    """True exactly when Mercury's +-1 h central-difference longitude change at ``t`` is negative."""
+    t = _check_instant(ephemeris, t)
+    return bool(_mercury_rate(ephemeris, _x_from_datetime(t))[0] < 0.0)
+
+
+def _mercury_station_events(ephemeris: SpiceKernel, grid: np.ndarray) -> list[SkyEvent]:
+    rate = _mercury_rate(ephemeris, grid)
+    cells = _sign_change_cells(rate)
+    if cells.size == 0:
+        return []
+    # rate >= 0 -> < 0 is a station retrograde (start); the reverse is a station direct (end).
+    starts = rate[cells] >= 0.0
+    if np.any(starts[1:] == starts[:-1]):
+        i = int(np.nonzero(starts[1:] == starts[:-1])[0][0]) + 1
+        at = _datetimes_from_x(grid[cells[i : i + 1]])[0]
+        raise RuntimeError(f"mercury_retrograde invariant broken: stations do not alternate near {at}")
+    roots = _refine(
+        lambda xx: _mercury_rate(ephemeris, xx), grid[cells], grid[cells + 1],
+        rate[cells], rate[cells + 1],
+    )
+    lon = _lons_at_x(ephemeris, ("mercury",), roots)["mercury"]
+    events = []
+    for i, ts in enumerate(_datetimes_from_x(roots)):
+        angle = _round_deg(lon[i])
+        events.append(
+            _event(
+                KIND_MERCURY_RETROGRADE, "start" if starts[i] else "end", ("mercury",), ts, angle, 0.0,
+                {"sign": SIGNS[min(int(angle // 30.0), 11)]},
+            )
+        )
+    return events
+
+
+# Signed-difference targets D = lon_a - lon_b (design item 1) and their aspect names.
+_ASPECT_TARGETS: Mapping[float, str] = MappingProxyType(
+    {
+        0.0: "conjunction", 60.0: "sextile", 90.0: "square", 120.0: "trine",
+        180.0: "opposition", 240.0: "trine", 270.0: "square", 300.0: "sextile",
+    }
+)
+_CROSSING_MAX_ABS = 45.0  # |g_T| bound that rejects the +-180 wrap jump of g_T
+
+
+def _utc_str(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _window_walk(
+    abs_g: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    roots: np.ndarray,
+    targets: np.ndarray,
+    orb: float,
+    direction: int,
+    k_min: int,
+    k_max: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Walk the anchored grid outward from each root to the first sample with |g_T| >= orb.
+
+    Returns (inside, outside, clipped): ``inside`` is the last sample inside the orb (the root
+    itself if the very first sample is outside); ``outside`` is NaN where the walk hit the coverage
+    limit first (then ``clipped`` is True). Chunk sizes double each round; the result depends only
+    on the first outside sample, not on the chunking.
+    """
+    step = GRID_STEP_DAYS
+    n = roots.size
+    if direction > 0:
+        k_next = np.floor(roots / step).astype(np.int64) + 1
+    else:
+        k_next = np.ceil(roots / step).astype(np.int64) - 1
+    inside = roots.copy()
+    outside = np.full(n, np.nan)
+    clipped = np.zeros(n, dtype=bool)
+    active = np.arange(n)
+    chunk = WINDOW_WALK_CHUNK_STEPS
+    while active.size:
+        ks = k_next[active, None] + direction * np.arange(chunk, dtype=np.int64)[None, :]
+        valid = (ks >= k_min) & (ks <= k_max)
+        xs = ks.astype(float) * step
+        vals = np.full(ks.shape, -np.inf)
+        if np.any(valid):
+            tt = np.broadcast_to(targets[active, None], ks.shape)
+            vals[valid] = abs_g(xs[valid], tt[valid])
+        out = valid & (vals - orb >= 0.0)
+        still: list[int] = []
+        for row, i in enumerate(active):
+            hits = np.nonzero(out[row])[0]
+            stop = np.nonzero(~valid[row])[0]
+            first_stop = stop[0] if stop.size else chunk
+            if hits.size and hits[0] < first_stop:
+                j = int(hits[0])
+                outside[i] = xs[row, j]
+                if j > 0:
+                    inside[i] = xs[row, j - 1]
+            elif stop.size:
+                if first_stop > 0:
+                    inside[i] = xs[row, first_stop - 1]
+                clipped[i] = True
+            else:
+                inside[i] = xs[row, -1]
+                k_next[i] = ks[row, -1] + direction
+                still.append(i)
+        active = np.array(still, dtype=np.int64)
+        chunk *= 2
+    return inside, outside, clipped
+
+
+def _aspect_events(
+    ephemeris: SpiceKernel,
+    grid: np.ndarray,
+    lons: Mapping[str, np.ndarray],
+    pairs: tuple[tuple[str, str], ...],
+    orb: float,
+    k_limits: tuple[int, int],
+) -> list[SkyEvent]:
+    events: list[SkyEvent] = []
+    target_values = np.array(list(_ASPECT_TARGETS), dtype=float)
+    for a, b in pairs:
+        diff = _norm360(lons[a] - lons[b])
+        cells_list, tgt_list = [], []
+        for T in target_values:
+            c = _sign_change_cells(_wrap180(diff - T), _CROSSING_MAX_ABS)
+            cells_list.append(c)
+            tgt_list.append(np.full(c.size, T))
+        cells = np.concatenate(cells_list)
+        if cells.size == 0:
+            continue
+        targets = np.concatenate(tgt_list)
+
+        def pair_diff(x: np.ndarray, a: str = a, b: str = b) -> np.ndarray:
+            lx = _lons_at_x(ephemeris, (a, b), x)
+            return _norm360(lx[a] - lx[b])
+
+        roots = _refine(
+            lambda x: _wrap180(pair_diff(x) - targets), grid[cells], grid[cells + 1],
+            _wrap180(diff[cells] - targets), _wrap180(diff[cells + 1] - targets),
+        )
+
+        def abs_g(x: np.ndarray, tt: np.ndarray) -> np.ndarray:
+            return np.abs(_wrap180(pair_diff(x) - tt))
+
+        # Walk both directions, then refine all enter and leave edges in one batch.
+        walks = [_window_walk(abs_g, roots, targets, orb, d, *k_limits) for d in (-1, 1)]
+        clipped_any = walks[0][2] | walks[1][2]
+        edges = [w[0].copy() for w in walks]  # clipped edges stay at the last inside sample
+        lo_parts, hi_parts, tt_parts, where = [], [], [], []
+        for side, (direction, (inside, outside, clipped)) in enumerate(zip((-1, 1), walks)):
+            ok = np.nonzero(~clipped)[0]
+            lo_parts.append(inside[ok] if direction > 0 else outside[ok])
+            hi_parts.append(outside[ok] if direction > 0 else inside[ok])
+            tt_parts.append(targets[ok])
+            where.append((side, ok))
+        tt_all = np.concatenate(tt_parts)
+        if tt_all.size:
+            refined = _refine(
+                lambda x: abs_g(x, tt_all) - orb, np.concatenate(lo_parts), np.concatenate(hi_parts)
+            )
+            start = 0
+            for side, ok in where:
+                edges[side][ok] = refined[start : start + ok.size]
+                start += ok.size
+        enter, leave = edges
+        enter_dt = _datetimes_from_x(enter)
+        leave_dt = _datetimes_from_x(leave)
+        for i, ts in enumerate(_datetimes_from_x(roots)):
+            T = float(targets[i])
+            subtype = _ASPECT_TARGETS[T]
+            events.append(
+                _event(
+                    KIND_ASPECT, subtype, (a, b), ts, ASPECT_ANGLES[subtype], 0.0,
+                    {
+                        "orb_allowance": float(orb),
+                        "enter_utc": _utc_str(enter_dt[i]),
+                        "leave_utc": _utc_str(leave_dt[i]),
+                        "crossing_deg": T,
+                        "window_clipped": int(clipped_any[i]),
+                    },
+                )
+            )
+    return events
+
+
+def _lunar_eclipse_events(
+    ephemeris: SpiceKernel, grid: np.ndarray, x_cov: tuple[float, float]
+) -> list[SkyEvent]:
+    """Skyfield's lunar eclipse search on fixed absolute 360-day blocks (design item 6)."""
+    events: list[SkyEvent] = []
+    j_lo = math.floor(grid[0] / ECLIPSE_BLOCK_DAYS)
+    j_hi = math.floor(grid[-1] / ECLIPSE_BLOCK_DAYS)
+    for j in range(j_lo, j_hi + 1):
+        b0, b1 = j * ECLIPSE_BLOCK_DAYS, (j + 1) * ECLIPSE_BLOCK_DAYS
+        lo = max(b0 - ECLIPSE_BLOCK_MARGIN_DAYS, x_cov[0])
+        hi = min(b1 + ECLIPSE_BLOCK_MARGIN_DAYS, x_cov[1])
+        if not lo < hi:
+            continue
+        t, codes, info = eclipselib.lunar_eclipses(_time_from_x(lo), _time_from_x(hi), ephemeris)
+        if len(codes) == 0:
+            continue
+        x = (np.asarray(t.whole, dtype=float) - GRID_ANCHOR_TT_JD) + np.asarray(t.tt_fraction, dtype=float)
+        keep = np.nonzero((x >= b0) & (x < b1))[0]
+        if keep.size == 0:
+            continue
+        dts = _datetimes_from_x(x[keep])
+        at = _lons_at_x(ephemeris, ("moon", "sun"), [_x_from_datetime(d) for d in dts])
+        elong = _norm360(at["moon"] - at["sun"])
+        for n, i in enumerate(keep):
+            details: dict[str, str | float | int] = {}
+            for key in ("umbral_magnitude", "penumbral_magnitude"):
+                if key in info:
+                    details[key] = _round_detail(info[key][i])
+            events.append(
+                _event(
+                    KIND_LUNAR_ECLIPSE, ECLIPSE_TYPES[int(codes[i])], ("moon", "sun"), dts[n], 180.0,
+                    _round_detail(abs(_wrap180(elong[n] - 180.0))), details,
+                )
+            )
+    return events
+
+
 def _sort_key(e: SkyEvent) -> tuple:
     return (e.ts_utc, e.kind, e.subtype, e.bodies)
 
@@ -614,18 +847,27 @@ def detect(
             f"requested range [{t0.isoformat()}, {t1.isoformat()}) is outside the ephemeris "
             f"coverage [{cov0.isoformat()}, {cov1.isoformat()}]"
         )
-    canonical_pairs = _canonical_pairs(pairs)  # noqa: F841  (used by aspects, task 10)
-    _check_orb(orb)
+    canonical_pairs = _canonical_pairs(pairs)
+    orb = _check_orb(orb)
 
-    # 2. Sample the padded anchored grid.
+    # 2. Sample the padded anchored grid (one earth.at for every body needed).
     grid = _grid(_x_from_datetime(t0), _x_from_datetime(t1))
-    lons = _lons_at_x(ephemeris, ("moon", "sun"), grid)
+    needed = ["moon", "sun"] + sorted({b for p in canonical_pairs for b in p} - {"moon", "sun"})
+    lons = _lons_at_x(ephemeris, needed, grid)
+    x_cov = (_x_from_datetime(cov0), _x_from_datetime(cov1))
+    k_limits = (
+        math.ceil(x_cov[0] / GRID_STEP_DAYS),
+        math.floor(x_cov[1] / GRID_STEP_DAYS),
+    )
 
     # 3. Event kinds.
     events: list[SkyEvent] = []
     events += _moon_phase_events(ephemeris, grid, lons)
     events += _ingress_events(ephemeris, grid, lons["moon"], "moon", KIND_MOON_SIGN_INGRESS)
     events += _ingress_events(ephemeris, grid, lons["sun"], "sun", KIND_SUN_INGRESS)
+    events += _mercury_station_events(ephemeris, grid)
+    events += _aspect_events(ephemeris, grid, lons, canonical_pairs, orb, k_limits)
+    events += _lunar_eclipse_events(ephemeris, grid, x_cov)
 
     # 4. Filter, sort, dedupe.
     return _finalize(events, t0, t1)

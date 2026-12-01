@@ -132,11 +132,14 @@ assumptions" at the end).
 
 7. **Coverage from the kernel (Req 3.3).** `coverage(ephemeris)` reads the segment spans in the loaded kernel
    (`ephemeris.spk.segments`, the jplephem `Segment` attributes `start_jd` and `end_jd`, in TDB). It takes their
-   intersection and shrinks it by `COVERAGE_MARGIN_DAYS = 2.0` on each side. The margin covers everything `detect`
+   intersection and shrinks it by `COVERAGE_MARGIN_DAYS = 7.0` on each side. The margin covers everything `detect`
    evaluates beyond `[t0, t1)`: the 1-day search pad, up to one grid step of snapping (0.25 day), the ±1 h rate
-   window, and light-time back-dating inside `observe()` (up to about 5.5 h for Pluto). Without the margin, a range
+   window, light-time back-dating inside `observe()` (up to about 5.5 h for Pluto), and Skyfield's
+   `find_maxima` inside `eclipselib.lunar_eclipses`, which samples one `step_days = 5.0` step beyond the span it is
+   given. (The first version used 2.0 days; Hypothesis found a range starting 1900-01-01 where the eclipse search
+   reached before the kernel start and raised `OutOfRangeError`. Changed in task 14.) Without the margin, a range
    ending exactly at the kernel edge would raise Skyfield's `EphemerisRangeError` deep in a search instead of the
-   clean `ValueError` of Req 3.2. Nothing is hard-coded: for de421 the result is roughly 1899-07-31 to 2053-10-07,
+   clean `ValueError` of Req 3.2. Nothing is hard-coded: for de421 the result is about 1899-08-04 to 2053-10-01,
    whatever the kernel says.
 
 8. **Time scales and datetimes.** Skyfield works in TT/TDB; the API and the ids are UTC.
@@ -314,10 +317,10 @@ GRID_STEP_DAYS = 0.25
 SEARCH_PAD_DAYS = 1.0
 REFINE_BISECTIONS = 12            # bracket 6 h / 4096 = 5.27 s, then one secant step
 RATE_HALF_WINDOW_DAYS = 1 / 24    # ±1 h central difference (Req 11.13)
-COVERAGE_MARGIN_DAYS = 2.0
+COVERAGE_MARGIN_DAYS = 7.0        # was 2.0; see "What makes this hard", item 7
 ECLIPSE_BLOCK_DAYS = 360.0
 ECLIPSE_BLOCK_MARGIN_DAYS = 20.0
-WINDOW_WALK_CHUNK_STEPS = 64
+WINDOW_WALK_CHUNK_STEPS = 4       # first walk chunk; doubles each round (was a fixed 64); speed only
 DETAIL_FLOAT_DECIMALS = 6
 ```
 
@@ -668,3 +671,24 @@ If any of these turns out false, the design note in this file is updated before 
 
 - A turning-point check on planet–planet `D` to catch double crossings inside one 6 h cell (item 3).
 - Locking concurrent first-run downloads.
+
+## Implementation notes and deviations (tasks 9–15)
+
+- **Window walk (item 5).** The walk starts with a 4-step chunk and doubles it each round instead of fixed 64-step
+  chunks. The result depends only on the first grid sample outside the orb, so chunking changes speed, never values.
+  This keeps very long windows cheap: Neptune–Pluto with a 29.99° orb has a window from 1917 to the end of the kernel
+  coverage. A sample counts as outside when `|g_T| >= orb` (the design said `>`), so the inside endpoint always has
+  `h < 0` and the bracket always has a sign change. All enter and leave edges of a pair are refined in one batch.
+- **Clipped windows.** When the walk reaches the coverage limit first, the edge is the last grid sample inside the orb
+  (not refined) and `window_clipped = 1`. Only reachable within months of 1899 or 2053, or with very large orbs.
+- **Shared windows of a multiple pass.** Two crossings in one window get the same edges whenever each edge bracket
+  is a pair of grid samples. If the window edge falls in the same 6 h cell as the last crossing (only possible for
+  orbs below about 0.9° for planet pairs), that crossing's bracket starts at the root and the edges can differ by
+  less than one cell. Not handled.
+- **Mars–Saturn square triple pass.** The design said 2020-08-24, 2020-09-29 and 2021-01-23 from memory. An hourly
+  brute-force scan of raw Skyfield longitudes in the test gives 2020-08-24, 2020-09-29 and **2021-01-13** (D = 90°
+  each time). The first two share one 3° window (2020-08-15 to 2020-10-09); the third has its own.
+- **Eclipse orb** is computed from the elongation at the truncated `ts_utc`, rounded to 6 decimals.
+- **sky_ephemeris `_verify`** opens the temporary file with `skyfield.jpllib.SpiceKernel(path)` because
+  `load_file()` dispatches on the file extension and rejects `.part`. It checks the NAIF targets 1–10, 199, 299, 301
+  and 399, then closes the kernel.
