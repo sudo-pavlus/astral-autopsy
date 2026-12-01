@@ -247,11 +247,20 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .toc {
-  position: relative;
+  position: static;
 }
 
 .toc__summary {
   list-style: none;
+}
+
+.toc__icon {
+  display: none;
+  width: var(--icon-menu-w);
+  height: var(--icon-menu-h);
+  border-top: var(--rule) solid currentColor;
+  border-bottom: var(--rule) solid currentColor;
+  background: linear-gradient(currentColor, currentColor) center / 100% var(--rule) no-repeat;
 }
 
 .toc__summary::-webkit-details-marker {
@@ -274,9 +283,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .toc__panel {
   position: absolute;
-  right: 0;
+  right: var(--s-3);
   top: calc(100% + var(--s-2));
-  min-width: min(var(--toc-w), calc(100vw - 2 * var(--s-4)));
+  width: min(var(--toc-w), calc(100vw - 2 * var(--s-3)));
   padding: var(--s-3) 0;
   background-color: var(--c-raised);
   background-image: var(--tex-grain);
@@ -644,4 +653,99 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .masthead {
     padding: 0 var(--s-6);
   }
+
+  .toc__panel {
+    right: var(--s-6);
+  }
+}
+
+/* Narrow phones: the header must fit 360 px without horizontal scrolling (review finding 1). */
+@media (max-width: 479px) {
+  .masthead {
+    gap: var(--s-2);
+    padding: 0 var(--s-3);
+  }
+
+  .masthead__brand {
+    font-size: var(--t-lead);
+    letter-spacing: var(--tracking-display);
+  }
+
+  .toc__summary {
+    padding: 0;
+  }
+
+  .toc__summary-text {
+    position: absolute;
+    width: var(--hair);
+    height: var(--hair);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .toc__summary::after {
+    display: none;
+  }
+
+  .toc__icon {
+    display: block;
+  }
+
+  .motion-toggle {
+    padding: 0 var(--s-3);
+    gap: var(--s-1);
+  }
+}
+
+/* ---------- native selects (styled in the palette, Req 15.7) ---------- */
+
+select {
+  appearance: none;
+  min-height: var(--target-min);
+  padding: 0 var(--select-pad-right) 0 var(--s-3);
+  background-color: var(--c-bg-darker);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--c-gold) 50%),
+    linear-gradient(135deg, var(--c-gold) 50%, transparent 50%);
+  background-position:
+    calc(100% - var(--s-4) - var(--select-arrow)) 50%,
+    calc(100% - var(--s-4)) 50%;
+  background-size: var(--select-arrow) var(--select-arrow), var(--select-arrow) var(--select-arrow);
+  background-repeat: no-repeat;
+  color: var(--c-text-bright);
+  border: var(--hair) solid var(--c-gold-hair);
+  border-radius: var(--r-1);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color var(--d-instant) var(--ease-out);
+}
+
+select:hover:not(:disabled) {
+  border-color: var(--c-gold);
+}
+
+select:disabled {
+  cursor: default;
+  color: var(--c-gold);
+  border-style: dashed;
+}
+
+select option {
+  background: var(--c-raised);
+  color: var(--c-text);
+}
+
+.button--small {
+  min-height: var(--target-min);
+  padding: 0 var(--s-3);
+}
+
+details > summary {
+  cursor: pointer;
+}
+
+details > summary::-webkit-details-marker {
+  color: var(--c-gold);
 }

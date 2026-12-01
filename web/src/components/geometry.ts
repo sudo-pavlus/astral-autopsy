@@ -25,6 +25,12 @@ export function sectorPath(a: number, b: number, r1: number, r2: number): string
   return `M${f(x1)} ${f(y1)}A${r2} ${r2} 0 ${large} 0 ${f(x2)} ${f(y2)}L${f(x3)} ${f(y3)}A${r1} ${r1} 0 ${large} 1 ${f(x4)} ${f(y4)}Z`;
 }
 
+/** Ring between radii r1 < r2 as one path; fill it with fill-rule="evenodd". */
+export function annulusPath(r1: number, r2: number): string {
+  const ring = (r: number): string => `M${r} 0A${r} ${r} 0 1 0 ${-r} 0A${r} ${r} 0 1 0 ${r} 0Z`;
+  return ring(r2) + ring(r1);
+}
+
 /** Radial tick marks every `step` degrees from r1 to r2, as one path. */
 export function ticksPath(step: number, r1: number, r2: number, skipEvery = 0): string {
   let d = "";

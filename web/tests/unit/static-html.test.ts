@@ -9,9 +9,9 @@ const text = (s: string): string =>
     .trim();
 
 describe("static shell (index.html)", () => {
-  it("carries the full disclaimer of product.md twice, word for word, equal to the manifest's", () => {
+  it("carries the full disclaimer of product.md three times (opening, act-5 menu, closing), word for word, equal to the manifest's", () => {
     const lists = [...html.matchAll(/<ul class="disclaimer__list" data-disclaimer="full">([\s\S]*?)<\/ul>/g)];
-    expect(lists).toHaveLength(2);
+    expect(lists).toHaveLength(3);
     for (const [, inner] of lists) {
       const items = [...(inner ?? "").matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => text(m[1] ?? ""));
       expect(items).toEqual(manifest.disclaimer.full);
@@ -45,5 +45,22 @@ describe("static shell (index.html)", () => {
   it("says in act 3 that the Machine has not yet spoken", () => {
     const act3 = html.split('id="machine"')[1]?.split("</section>")[0] ?? "";
     expect(act3).toContain("The Machine has not yet spoken.");
+  });
+
+  it("links a project favicon (no 404 on load) and keeps the stage ids the acts mount into", () => {
+    expect(html).toMatch(/<link rel="icon" type="image\/svg\+xml" href="\.\/src\/assets\/favicon\.svg">/);
+    for (const id of [
+      "astro-chart", "astro-controls-stage", "astro-controls-flow", "astro-steps", "astro-trades", "astro-transport",
+      "chance-cloud", "chance-histogram", "chance-steps", "chance-transport", "autopsy-certificates", "autopsy-family",
+      "machine-status", "closing-build",
+    ]) {
+      expect(html, id).toContain(`id="${id}"`);
+    }
+  });
+
+  it("says the act-5 menu is in preparation and offers no menu control yet", () => {
+    const belief = html.split('id="belief"')[1]?.split("</section>")[0] ?? "";
+    expect(belief).toContain("in preparation");
+    expect(belief).not.toMatch(/<select|<input/);
   });
 });

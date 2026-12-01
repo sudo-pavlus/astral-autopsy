@@ -1,0 +1,1005 @@
+/*
+ * Acts 2 and 4: controls, transport, the run chart, the Chance cloud, the histogram,
+ * the small sky wheel, the trade list and the "Why did the bot trade?" panel.
+ * Values come from tokens.css only. Chart text sits on a dark halo (paint-order stroke)
+ * so that it keeps its contrast over hairlines and the candle light.
+ */
+
+/* ---------- controls ---------- */
+
+.controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3) var(--s-4);
+}
+
+.control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.control__label,
+.control__note {
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+  line-height: var(--lh-tight);
+}
+
+.control__label {
+  color: var(--c-gold);
+}
+
+.control__note {
+  color: var(--c-text);
+  margin-top: var(--s-1);
+}
+
+.control__select {
+  width: 100%;
+}
+
+.stage__controls {
+  flex: none;
+  position: relative;
+  z-index: 1;
+}
+
+.stage__controls:empty {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .controls {
+    grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .stage__controls--chance .controls {
+    grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  }
+
+  .stage__controls {
+    padding: var(--s-5) var(--s-5) 0;
+  }
+
+  .stage__view--chart .stage__controls {
+    padding: 0 0 var(--s-3);
+  }
+}
+
+/* ---------- transport (play, pause, jump to end, follow the scroll) ---------- */
+
+.transport {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--s-2);
+}
+
+.transport__button {
+  padding: 0 var(--s-3);
+  background: var(--c-bg-darker);
+}
+
+.transport__button:disabled {
+  color: var(--c-gold);
+  border-style: dashed;
+  cursor: default;
+}
+
+.transport__label {
+  font-size: var(--t-label);
+}
+
+.transport__icon {
+  flex: none;
+  display: inline-block;
+  width: 0;
+  height: 0;
+}
+
+.transport__icon--play {
+  border-left: var(--icon-play) solid currentColor;
+  border-top: calc(var(--icon-play) * 0.6) solid transparent;
+  border-bottom: calc(var(--icon-play) * 0.6) solid transparent;
+}
+
+.transport__icon--play.transport__icon--pause {
+  width: calc(var(--icon-play) * 0.8);
+  height: var(--icon-play);
+  border: 0;
+  border-left: var(--rule) solid currentColor;
+  border-right: var(--rule) solid currentColor;
+}
+
+.transport__icon--end {
+  width: calc(var(--icon-play) * 0.8);
+  height: var(--icon-play);
+  border-right: var(--rule) solid currentColor;
+  background: linear-gradient(to right, currentColor, currentColor) left center / 60% var(--rule) no-repeat;
+}
+
+.transport__icon--follow {
+  width: var(--icon-play);
+  height: var(--icon-play);
+  border: var(--hair) solid currentColor;
+  border-radius: 50%;
+  background: radial-gradient(circle, currentColor 30%, transparent 32%);
+}
+
+/* ---------- chart foot: the day, the small wheel and the transport ---------- */
+
+.stage__view--chart,
+.stage__view--cloud,
+.stage__view--histogram {
+  gap: var(--s-2);
+}
+
+.chart-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: var(--target-min);
+}
+
+.chart-foot--end {
+  justify-content: flex-end;
+}
+
+.sky-now {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sky-now__wheel {
+  flex: none;
+  width: var(--sky-now-wheel);
+  height: var(--sky-now-wheel);
+}
+
+.sky-now__text {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--t-small);
+  line-height: var(--lh-lead);
+  color: var(--c-text);
+}
+
+.sky-now__day {
+  display: block;
+  color: var(--c-text-bright);
+}
+
+.sky-now__event {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.stage__caption--chart {
+  flex: none;
+  justify-content: flex-start;
+  text-align: left;
+  padding-top: 0;
+}
+
+.stage__caveat,
+.stage__liquidation {
+  flex: none;
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-small);
+  line-height: var(--lh-lead);
+  background: var(--c-bg-darker);
+}
+
+.stage__caveat {
+  color: var(--c-text);
+  border-left: var(--rule) solid var(--c-gold-hair);
+}
+
+.stage__liquidation {
+  color: var(--c-blood);
+  border-left: var(--rule) solid var(--c-blood);
+}
+
+.stage__flag {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  margin: var(--s-3) var(--s-5) 0;
+  padding: var(--s-2) var(--s-3);
+  border: var(--hair) solid var(--c-gold);
+  background: var(--c-bg-darker);
+  color: var(--c-text-bright);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+/* ---------- shared chart text ---------- */
+
+.run-chart__svg text,
+.cloud__svg text,
+.histogram__svg text {
+  font-family: var(--f-text);
+  font-size: var(--t-small);
+  font-variant-numeric: lining-nums tabular-nums;
+  paint-order: stroke;
+  stroke: var(--c-bg-darker);
+  stroke-width: var(--label-halo);
+  stroke-linejoin: round;
+}
+
+.run-chart__tick,
+.run-chart__year,
+.cloud__tick,
+.cloud__year,
+.histogram__tick {
+  fill: var(--c-gold);
+}
+
+.run-chart__pane-title,
+.cloud__pane-title,
+.histogram__pane-title,
+.histogram__axis-label {
+  fill: var(--c-text);
+  font-style: italic;
+}
+
+.run-chart__pane-note,
+.histogram__pane-note {
+  fill: var(--c-gold);
+  font-size: var(--t-label);
+}
+
+.run-chart__grid,
+.cloud__grid {
+  stroke: var(--c-grid);
+  stroke-width: var(--hair);
+}
+
+.run-chart__grid--start,
+.cloud__grid--start {
+  stroke: var(--c-gold-hair);
+}
+
+.run-chart__baseline,
+.run-chart__year-tick,
+.run-chart__rule,
+.cloud__baseline,
+.cloud__year-tick,
+.histogram__baseline,
+.histogram__tick-mark {
+  stroke: var(--c-gold);
+  stroke-width: var(--hair);
+}
+
+.run-chart__rule {
+  stroke: var(--c-gold-hair-faint);
+}
+
+/* ---------- the run chart (act 2) ---------- */
+
+.run-chart {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.run-chart__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.run-chart__lane {
+  fill: var(--c-lane);
+  stroke: var(--c-gold-hair-faint);
+  stroke-width: var(--hair);
+}
+
+.run-chart__lane-label {
+  fill: var(--c-text);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.run-chart__win--long {
+  fill: var(--c-sage);
+}
+
+.run-chart__win--short {
+  stroke: var(--c-bruise);
+  stroke-width: var(--hair);
+}
+
+.run-chart__short-hatch {
+  stroke: var(--c-bruise);
+  stroke-width: var(--rule);
+}
+
+.run-chart__held--long {
+  fill: var(--c-long-band);
+}
+
+.run-chart__held--short {
+  fill: var(--c-short-band);
+}
+
+.run-chart__price {
+  fill: none;
+  stroke: var(--c-text-bright);
+  stroke-width: var(--line-price);
+  stroke-linejoin: round;
+}
+
+.run-chart__equity {
+  fill: none;
+  stroke: var(--c-gold-bright);
+  stroke-width: var(--line-oracle);
+  stroke-linejoin: round;
+}
+
+.run-chart__bah,
+.cloud__bah {
+  fill: none;
+  stroke: var(--c-reference);
+  stroke-width: var(--line-reference);
+  stroke-dasharray: var(--dash-reference);
+  stroke-linecap: round;
+}
+
+.run-chart__bah-cross {
+  fill: none;
+  stroke: var(--c-reference);
+  stroke-width: var(--line-reference);
+}
+
+.run-chart__label--rule,
+.cloud__label--oracle {
+  fill: var(--c-gold-bright);
+}
+
+.run-chart__label--bah,
+.cloud__label--bah {
+  fill: var(--c-text);
+  font-style: italic;
+}
+
+.cloud__label--chance {
+  fill: var(--c-text);
+  font-style: italic;
+}
+
+.run-chart__liq-rule {
+  stroke: var(--c-blood-hair);
+  stroke-width: var(--hair);
+}
+
+.run-chart__zero {
+  stroke: var(--c-blood);
+  stroke-width: var(--rule);
+  stroke-dasharray: var(--dash-zero);
+}
+
+.run-chart__liq-cross {
+  fill: none;
+  stroke: var(--c-blood);
+  stroke-width: var(--rule);
+  stroke-linecap: round;
+}
+
+.run-chart__svg .run-chart__liq-label {
+  fill: var(--c-blood);
+  font-size: var(--t-label);
+}
+
+.run-chart__head line {
+  stroke: var(--c-head);
+  stroke-width: var(--hair);
+}
+
+:root[data-motion="reduced"] .run-chart__head {
+  display: none;
+}
+
+.run-chart[data-state="loading"]::after {
+  content: "The Astrologer's ledger is being opened.";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--c-text);
+  font-style: italic;
+}
+
+.run-chart[data-state="missing"],
+.run-chart[data-state="error"] {
+  display: grid;
+  place-items: center;
+}
+
+/* trade markers: HTML buttons over the price line */
+.run-chart__markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.trade-marker {
+  position: absolute;
+  left: calc(var(--marker-hit) / -2);
+  top: calc(var(--marker-hit) / -2);
+  width: var(--marker-hit);
+  height: var(--marker-hit);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.trade-marker::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--marker-size);
+  height: calc(var(--marker-size) * 0.9);
+  filter: var(--marker-shadow);
+}
+
+.trade-marker--long::before {
+  background: var(--c-sage);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  transform: translate(-50%, -110%);
+}
+
+.trade-marker--short::before {
+  background: var(--c-bruise);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transform: translate(-50%, 10%);
+}
+
+.trade-marker.is-liquidated::before {
+  background: var(--c-blood);
+}
+
+.trade-marker.is-absent::before {
+  background: var(--c-absent);
+}
+
+.trade-marker.is-future {
+  visibility: hidden;
+}
+
+.trade-marker:hover::before {
+  background: var(--c-gold-bright);
+}
+
+@media (pointer: coarse) {
+  .run-chart {
+    --marker-hit: var(--target-min);
+  }
+}
+
+/* ---------- the Chance cloud and the histogram (act 4) ---------- */
+
+.cloud,
+.histogram {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cloud__canvas,
+.cloud__svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.cloud__oracle {
+  fill: none;
+  stroke: var(--c-gold-bright);
+  stroke-width: var(--line-oracle);
+  stroke-linejoin: round;
+}
+
+.cloud__oracle-halo {
+  fill: none;
+  stroke: var(--c-bg-darker);
+  stroke-width: var(--line-halo);
+  stroke-linejoin: round;
+}
+
+.cloud__oracle-layer,
+.cloud__bah-layer {
+  transition: opacity var(--d-long) var(--ease-out);
+}
+
+.stage[data-step="0"] .cloud__oracle-layer,
+.stage:not([data-step]) .cloud__oracle-layer {
+  opacity: 0;
+}
+
+.cloud[data-state="loading"]::after {
+  content: "Chance is being summoned.";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--c-text);
+  font-style: italic;
+}
+
+.histogram__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.histogram__bar {
+  fill: var(--c-muted);
+}
+
+.histogram__marker-line {
+  stroke: var(--c-gold-bright);
+  stroke-width: var(--line-oracle);
+}
+
+.histogram__svg .histogram__marker-label {
+  fill: var(--c-gold-bright);
+}
+
+.plate--inset {
+  max-width: var(--measure-narrow);
+  margin: var(--s-5);
+  padding: var(--s-6);
+  text-align: center;
+}
+
+/* ---------- the trade list ---------- */
+
+.act__after {
+  max-width: var(--page-max);
+  margin: var(--s-8) auto 0;
+  padding: 0 var(--s-5);
+}
+
+.act__after-title {
+  font-size: var(--t-h3);
+  font-weight: 600;
+  margin-bottom: var(--s-3);
+}
+
+.act__after-note {
+  max-width: var(--measure);
+  color: var(--c-text);
+}
+
+.trade-list-wrap {
+  max-height: 70vh;
+  overflow: auto;
+  border: var(--hair) solid var(--c-gold-hair-faint);
+}
+
+.trade-list {
+  min-width: 100%;
+}
+
+.trade-list th,
+.trade-list td {
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.trade-list tr.is-liquidated th {
+  box-shadow: inset var(--rule) 0 0 var(--c-blood);
+}
+
+.trade-list__absent {
+  color: var(--c-text);
+  font-style: italic;
+}
+
+.trade-list__empty {
+  padding: var(--s-5);
+  margin: 0;
+  color: var(--c-text);
+  font-style: italic;
+}
+
+.pos {
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+  font-weight: 600;
+}
+
+.pos--long {
+  color: var(--c-sage);
+}
+
+.pos--short {
+  color: var(--c-bruise);
+}
+
+@media (max-width: 759px) {
+  .trade-list-wrap {
+    max-height: none;
+    border: 0;
+  }
+
+  .trade-list thead {
+    position: absolute;
+    width: var(--hair);
+    height: var(--hair);
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .trade-list,
+  .trade-list tbody,
+  .trade-list tr,
+  .trade-list th,
+  .trade-list td {
+    display: block;
+  }
+
+  .trade-list tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-2) var(--s-4);
+    padding: var(--s-4) 0;
+    border-bottom: var(--hair) solid var(--c-gold-hair-faint);
+  }
+
+  .trade-list th,
+  .trade-list td {
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .trade-list td.num {
+    text-align: left;
+  }
+
+  .trade-list th[data-label]::before,
+  .trade-list td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--c-gold);
+    font-size: var(--t-label);
+    font-variant-caps: all-small-caps;
+    letter-spacing: var(--tracking-label);
+  }
+
+  .trade-list tr.is-liquidated th {
+    box-shadow: none;
+  }
+
+  .trade-list tr.is-liquidated {
+    border-left: var(--rule) solid var(--c-blood);
+    padding-left: var(--s-3);
+  }
+}
+
+/* ---------- "Why did the bot trade?" ---------- */
+
+.trace {
+  position: fixed;
+  z-index: 70;
+  right: 0;
+  top: var(--header-h);
+  bottom: 0;
+  width: min(var(--trace-w), 100vw);
+  display: flex;
+  flex-direction: column;
+  background-color: var(--c-raised);
+  background-image: var(--tex-grain);
+  background-size: var(--grain-size);
+  border-left: var(--hair) solid var(--c-gold-hair);
+  box-shadow: var(--shadow-stage);
+}
+
+.trace__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-5);
+  border-bottom: var(--hair) solid var(--c-gold-hair);
+}
+
+.trace__title {
+  font-size: var(--t-h3);
+  font-weight: 600;
+}
+
+.trace__title:focus {
+  outline: none;
+}
+
+.trace__title:focus-visible {
+  outline: var(--focus-w) solid var(--c-gold-bright);
+}
+
+.trace__close-icon {
+  position: relative;
+  width: var(--icon-play);
+  height: var(--icon-play);
+  background:
+    linear-gradient(45deg, transparent 45%, currentColor 45%, currentColor 55%, transparent 55%),
+    linear-gradient(-45deg, transparent 45%, currentColor 45%, currentColor 55%, transparent 55%);
+}
+
+.trace__body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--s-5);
+  overscroll-behavior: contain;
+}
+
+.trace__section + .trace__section {
+  margin-top: var(--s-6);
+  padding-top: var(--s-5);
+  border-top: var(--hair) solid var(--c-gold-hair-faint);
+}
+
+.trace__subtitle {
+  font-size: var(--t-lead);
+  font-weight: 600;
+  margin-bottom: var(--s-3);
+}
+
+.trace__dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-1) var(--s-4);
+  margin: 0;
+  font-size: var(--t-small);
+}
+
+.trace__dl dt {
+  color: var(--c-gold);
+}
+
+.trace__dl dd {
+  margin: 0;
+  color: var(--c-text);
+  overflow-wrap: anywhere;
+}
+
+.trace__liquidation {
+  margin: var(--s-4) 0 0;
+  padding: var(--s-2) var(--s-3);
+  border-left: var(--rule) solid var(--c-blood);
+  color: var(--c-text);
+  font-size: var(--t-small);
+}
+
+.trace__rule-id {
+  margin-bottom: var(--s-2);
+  color: var(--c-gold-bright);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.trace__claim {
+  color: var(--c-text-bright);
+}
+
+.trace__windows,
+.trace__source,
+.trace__note,
+.trace__event-label {
+  color: var(--c-text);
+  font-size: var(--t-small);
+}
+
+.trace__source-label {
+  color: var(--c-gold);
+}
+
+.trace__event-label {
+  font-size: var(--t-body);
+  color: var(--c-text-bright);
+}
+
+.trace__tag {
+  display: inline-block;
+  padding: var(--s-1) var(--s-2);
+  border: var(--hair) dashed var(--c-gold);
+  color: var(--c-text);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.trace__wheel {
+  width: var(--trace-wheel);
+  height: var(--trace-wheel);
+  margin: var(--s-4) auto 0;
+}
+
+.trace__seance {
+  margin: 0;
+  padding: var(--s-2) 0 var(--s-2) var(--s-4);
+  border-left: var(--hair) solid var(--c-gold);
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-lead);
+  line-height: var(--lh-lead);
+  color: var(--c-text-bright);
+}
+
+.trace__seance p {
+  margin: 0;
+}
+
+@media (max-width: 959px) {
+  .trace {
+    left: 0;
+    top: auto;
+    width: auto;
+    max-height: var(--trace-max-h);
+    border-left: 0;
+    border-top: var(--hair) solid var(--c-gold-hair);
+  }
+}
+
+@media (min-width: 960px) {
+  .chart-foot {
+    min-height: calc(var(--sky-now-wheel) + var(--s-2));
+  }
+}
+
+@media (max-width: 959px) {
+  .sky-now__wheel {
+    width: var(--sky-now-wheel-small);
+    height: var(--sky-now-wheel-small);
+  }
+
+  .transport__label {
+    position: absolute;
+    width: var(--hair);
+    height: var(--hair);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .transport__button {
+    padding: 0;
+  }
+
+  .stage__caveat {
+    max-height: var(--caveat-max-h);
+    overflow-y: auto;
+  }
+
+  /* The liquidation sentence is in Step 3 and the trade list; the chart keeps its blood-red mark. */
+  .stage__liquidation {
+    display: none;
+  }
+
+  .stage__flag {
+    margin: var(--s-2) var(--s-3) 0;
+  }
+}
+
+/* ---------- Steps of acts 2 and 4 ---------- */
+
+.rule-list {
+  list-style: none;
+  margin: 0 0 var(--s-5);
+  padding: 0;
+}
+
+.rule-list__placeholder {
+  color: var(--c-text);
+  font-style: italic;
+}
+
+.rule-card {
+  padding: var(--s-3) 0 var(--s-3) var(--s-4);
+  border-left: var(--hair) solid var(--c-gold-hair);
+}
+
+.rule-card + .rule-card {
+  margin-top: var(--s-3);
+}
+
+.rule-card__id {
+  margin: 0 0 var(--s-1);
+  color: var(--c-gold-bright);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+  overflow-wrap: anywhere;
+}
+
+.rule-card__claim {
+  margin: 0 0 var(--s-1);
+  color: var(--c-text-bright);
+}
+
+.rule-card__source {
+  margin: 0;
+  font-size: var(--t-small);
+  color: var(--c-text);
+}
+
+.rule-card__source-label {
+  color: var(--c-gold);
+}
+
+.step__quote {
+  padding-left: var(--s-4);
+  border-left: var(--hair) solid var(--c-gold);
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-lead);
+  line-height: var(--lh-lead);
+  color: var(--c-text-bright);
+}
+
+.step__quote--windows {
+  font-family: var(--f-text);
+  font-style: normal;
+  font-size: var(--t-body);
+  color: var(--c-text);
+}
+
+.step__caveat {
+  padding: var(--s-2) var(--s-3);
+  border-left: var(--rule) solid var(--c-gold-hair);
+  font-size: var(--t-small);
+  color: var(--c-text);
+}
+
+.step__liquidation {
+  padding: var(--s-2) var(--s-3);
+  border-left: var(--rule) solid var(--c-blood);
+  color: var(--c-blood);
+}
+
+.step__summary {
+  color: var(--c-text-bright);
+}
+
+.step__note-strong {
+  padding: var(--s-2) var(--s-3);
+  border-left: var(--rule) solid var(--c-bruise);
+  color: var(--c-text);
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-1) var(--s-5);
+  margin: 0 0 var(--s-5);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.figures dt {
+  color: var(--c-gold);
+}
+
+.figures dd {
+  margin: 0;
+  color: var(--c-text-bright);
+}

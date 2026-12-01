@@ -56,14 +56,14 @@ const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | 
     ["start_day", "string"],
     ["assets", "object"],
     ["buy_and_hold", "object"],
-    ["extent", "object"],
   ],
-  "astral-autopsy/rules": [["rules", "array"]],
+  "astral-autopsy/astrologer-rules": [["rules", "array"]],
   "astral-autopsy/run": [
     ["rule_id", "string"],
     ["asset", "string"],
     ["mode", "string"],
     ["dev.start_day", "string"],
+    ["dev.n_days", "number"],
     ["dev.held", "array"],
     ["dev.rule_positions", "array"],
     ["dev.spot_mapped", "boolean"],
@@ -77,6 +77,7 @@ const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | 
   ],
   "astral-autopsy/chance": [
     ["test_key", "string"],
+    ["dev.method", "string"],
     ["dev.method_text", "string"],
     ["dev.untestable", "boolean"],
     ["dev.sharpes", "array"],
@@ -84,7 +85,12 @@ const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | 
   ],
   "astral-autopsy/verdicts": [
     ["family.keys", "array"],
+    ["family.m", "number"],
+    ["family.family_complete", "boolean"],
+    ["family.pending", "array"],
+    ["family.pending_owner", "boolean"],
     ["family.text", "string"],
+    ["oracle_summary_text", "object"],
     ["certificates", "array"],
   ],
 };

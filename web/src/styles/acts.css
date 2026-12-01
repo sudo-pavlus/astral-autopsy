@@ -36,6 +36,26 @@
   font-weight: 500;
 }
 
+.act__period {
+  margin: var(--s-4) auto 0;
+  max-width: var(--measure);
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-lead);
+  color: var(--c-gold);
+}
+
+/* Controls under the act heading below 960 px; empty (moved into the Stage) when wide. */
+.act-controls {
+  max-width: var(--page-max);
+  margin: 0 auto var(--s-5);
+  padding: 0 var(--s-5);
+}
+
+.act-controls:empty {
+  display: none;
+}
+
 .skip-act {
   display: inline-flex;
   align-items: center;
@@ -130,10 +150,33 @@
 }
 
 .stage[data-view="wheel"] .stage__view--wheel,
-.stage[data-view="price"] .stage__view--price {
+.stage[data-view="price"] .stage__view--price,
+.stage[data-view="chart"] .stage__view--chart,
+.stage[data-view="cloud"] .stage__view--cloud,
+.stage[data-view="histogram"] .stage__view--histogram,
+.stage[data-view="untestable"] .stage__view--untestable,
+.stage[data-view="missing"] .stage__view--missing {
   opacity: 1;
   visibility: visible;
   transition: opacity var(--d-medium) var(--ease-out), visibility 0ms linear 0ms;
+}
+
+/* Chart Stages: controls on top, then the views. */
+.stage--chart {
+  display: flex;
+  flex-direction: column;
+}
+
+.stage__views {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.stage__view--untestable,
+.stage__view--missing {
+  justify-content: center;
+  align-items: center;
 }
 
 .stage__caption {
@@ -360,17 +403,42 @@
 
 .wheel-frame {
   position: relative;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   display: grid;
   place-items: center;
+  /* The wheel is sized by this box in both directions, so it never crops or covers the caption. */
+  container-type: size;
 }
 
 .wheel {
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+  max-width: var(--wheel-max);
+  max-height: var(--wheel-max);
+  overflow: visible;
+}
+
+.wheel.wheel--small {
   width: 100%;
   height: 100%;
-  max-width: var(--wheel-max);
-  overflow: visible;
+  max-width: none;
+  max-height: none;
+}
+
+.wheel--small .wheel__rotor,
+.wheel--small .wheel__upright {
+  animation: none;
+}
+
+.wheel--small .wheel__signs,
+.wheel--small .wheel__ticks:not(.wheel__ticks--strong),
+.wheel--small .wheel__leader {
+  display: none;
+}
+
+.wheel--small .wheel__body-glyph {
+  stroke-width: var(--glyph-stroke-inline);
 }
 
 .wheel__rotor {
@@ -446,8 +514,32 @@
   stroke: none;
 }
 
-.wheel__sector--hatched {
-  fill: inherit;
+.wheel__sector--a {
+  fill: var(--c-plate-a);
+}
+
+.wheel__sector--b {
+  fill: var(--c-plate-b);
+}
+
+.wheel__engraving {
+  stroke: none;
+}
+
+.wheel__plate {
+  stroke: none;
+}
+
+.wheel__brass-stop--hi {
+  stop-color: var(--c-brass-hi);
+}
+
+.wheel__brass-stop--mid {
+  stop-color: var(--c-brass-mid);
+}
+
+.wheel__brass-stop--lo {
+  stop-color: var(--c-brass-lo);
 }
 
 .wheel__hatch-line {
@@ -807,8 +899,22 @@
 }
 
 @media (max-width: 959px) {
+  /*
+   * The Steps are opaque cards that scroll OVER the sticky Stage (review finding 6): text is never
+   * hidden under the Stage, and it never sits over a chart because each card is opaque. The
+   * column itself is transparent and lets pointer events through to the Stage between cards.
+   */
   .steps {
+    z-index: 3;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .step {
+    pointer-events: auto;
     background: var(--c-bg);
+    border: var(--hair) solid var(--c-gold-hair-faint);
+    scroll-margin-top: calc(var(--header-h) + var(--stage-mobile-h));
   }
 
   .stage__caption {

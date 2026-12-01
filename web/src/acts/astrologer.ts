@@ -1,0 +1,340 @@
+/**
+ * Act 2, The Astrologer speaks (Req 7, 12, 13).
+ *
+ * Loads astrologer/rules.json, market/dev.json, events/dev.json and sky/index.json one viewport
+ * ahead, then the run file of the selection (default: first rule in file order, BTCUSDT, futures,
+ * 1x; Req 7.2). The scroll playhead reveals the run day by day; play, pause, jump to end and
+ * "follow the scroll" drive the same playhead (Req 5.6). In Reduced-motion mode each Step shows a
+ * fixed day instead (Req 18.2). Every number shown is a Display string or an exported day.
+ */
+import { byId, el } from "../el";
+import { addDays, dayIndex } from "../data/dates";
+import type { DataError } from "../data/guards";
+import type { Loader } from "../data/loader";
+import { whenNear } from "../data/loader";
+import { buyAndHold, eventById, eventDays, eventsByDay, lastDayAtOrBefore, runPath } from "../data/lookup";
+import type { EventsFile, LeverageKey, MarketFile, RuleEntry, RunFile, SkyEventEntry, SkyIndex } from "../data/types";
+import type { Store } from "../state";
+import { createPlayhead, observeSteps } from "../story/scroller";
+import { createControls } from "../components/controls";
+import { announce } from "../components/live";
+import { createRunChart, type RunChart } from "../components/run-chart";
+import { errorBlock, placeholderBlock } from "../components/status";
+import { closeTrace, isTraceOpen, openTrace } from "../components/trace-panel";
+import { buildTradeTable } from "../components/trade-table";
+import { createPlayback, type Playback } from "../components/transport";
+import { createWheel, type Wheel, type WheelBody } from "../components/wheel";
+
+/** Fixed day of each Step in Reduced-motion mode, as a share of the period (animation state). */
+const STEP_SHARE = [0.2, 0.45, 0.7, 1, 1];
+const PLAY_MS = 16000;
+const WIDE = "(min-width: 960px)";
+
+export interface ActContext {
+  loader: Loader;
+  store: Store;
+}
+
+interface Shared {
+  rules: RuleEntry[];
+  market: MarketFile;
+  events: EventsFile;
+  sky: SkyIndex | null;
+}
+
+export function initAstrologer(ctx: ActContext): void {
+  const section = byId("astrologer");
+  whenNear(section, () => void start(ctx));
+}
+
+async function start(ctx: ActContext): Promise<void> {
+  const { loader, store } = ctx;
+  const chartMount = byId("astro-chart");
+  const fail = (err: DataError): void => {
+    chartMount.dataset["state"] = "error";
+    chartMount.replaceChildren(errorBlock(err, () => void start(ctx)));
+  };
+  chartMount.dataset["state"] = "loading";
+  const [rules, market, events, sky] = await Promise.all([
+    loader.load("astrologer/rules.json", "astral-autopsy/astrologer-rules"),
+    loader.load("market/dev.json", "astral-autopsy/market"),
+    loader.load("events/dev.json", "astral-autopsy/events"),
+    loader.load("sky/index.json", "astral-autopsy/sky-index"),
+  ]);
+  if (!rules.ok) return fail(rules.error);
+  if (!market.ok) return fail(market.error);
+  if (!events.ok) return fail(events.error);
+  const shared: Shared = { rules: rules.value.rules, market: market.value, events: events.value, sky: sky.ok ? sky.value : null };
+  if (shared.rules.length === 0) {
+    chartMount.replaceChildren(placeholderBlock("No Astrologer rule is in the data yet."));
+    return;
+  }
+  const sel = store.get();
+  if (sel.ruleId === null || !shared.rules.some((r) => r.id === sel.ruleId)) store.set({ ruleId: shared.rules[0]!.id });
+  mount(ctx, shared);
+}
+
+function mount(ctx: ActContext, shared: Shared): void {
+  const { loader, store } = ctx;
+  const stage = byId("astro-stage");
+  const chartMount = byId("astro-chart");
+  const steps = Array.from(byId("astro-steps").querySelectorAll<HTMLElement>(".step"));
+  const eventsById = eventById(shared.events.events);
+  const rulesById = new Map(shared.rules.map((r) => [r.id, r]));
+
+  // ---- rules list (Req 7.1), in file order
+  byId("astro-rules").replaceChildren(
+    ...shared.rules.map((r) =>
+      el(
+        "li",
+        { class: "rule-card" },
+        el("p", { class: "rule-card__id" }, r.id),
+        el("p", { class: "rule-card__claim" }, r.claim),
+        el("p", { class: "rule-card__source" }, el("span", { class: "rule-card__source-label" }, "Source: "), r.source_text),
+      ),
+    ),
+  );
+
+  // ---- controls: inside the Stage when wide, under the act heading when narrow (design "Layout")
+  const controls = createControls({ idPrefix: "astro", rules: shared.rules, store, showLeverage: true });
+  const wide = window.matchMedia(WIDE);
+  const place = (): void => byId(wide.matches ? "astro-controls-stage" : "astro-controls-flow").append(controls.root);
+  place();
+  wide.addEventListener("change", place);
+
+  // ---- the small wheel of the day's sky events (Req 7.4)
+  let skyWheel: Wheel | null = null;
+  if (shared.sky) {
+    skyWheel = createWheel(byId("astro-sky-wheel"), { titleId: "astro-sky-title", small: true });
+    skyWheel.setSigns(shared.sky.signs);
+  }
+  const bodyNames = new Map((shared.sky?.bodies ?? []).map((b) => [b.id, b.name]));
+
+  // ---- chart, playhead, transport
+  let run: RunFile | null = null;
+  let lev: LeverageKey = "1";
+  let byDay = new Map<number, SkyEventEntry[]>();
+  let days: number[] = [];
+  let shownEventDay = -2;
+  const dayLabel = byId("astro-day");
+  const eventLabel = byId("astro-event");
+
+  const chart: RunChart = createRunChart(chartMount, (trade, opener) => {
+    if (!run) return;
+    openTrace(trade, {
+      run,
+      leverage: lev,
+      rule: rulesById.get(run.rule_id),
+      eventsById,
+      sky: shared.sky,
+      refocus: (id) => {
+        if (!chart.focusTrade(id)) document.querySelector<HTMLElement>(`#astro-trades [data-trade-id="${id}"]`)?.focus();
+      },
+    }, opener);
+  });
+
+  const onFrame = (d: number): void => {
+    chart.setDay(d);
+    if (!run) return;
+    dayLabel.textContent = addDays(run.dev.start_day, d);
+    const evDay = lastDayAtOrBefore(days, d);
+    if (evDay === shownEventDay) return;
+    shownEventDay = evDay;
+    const evs = byDay.get(evDay) ?? [];
+    if (evs.length === 0) {
+      eventLabel.textContent = "No sky event yet.";
+      skyWheel?.setSnapshot({ day: "", bodies: [], moonPhaseDeg: null, sunLon: null }, "Small zodiac wheel, no event");
+      return;
+    }
+    eventLabel.textContent = `${addDays(run.dev.start_day, evDay)}: ${evs.map((e) => e.label_text).join("; ")}`;
+    const seen = new Set<string>();
+    const bodies: WheelBody[] = [];
+    for (const e of evs) {
+      for (const b of e.bodies) {
+        const lon10 = e.lon10[b];
+        if (lon10 === undefined || seen.has(b)) continue;
+        seen.add(b);
+        // value -> screen angle only (the exported tenths of a degree at the event instant)
+        bodies.push({ id: b, name: bodyNames.get(b) ?? b, lon: lon10 / 10, retro: false });
+      }
+    }
+    skyWheel?.setSnapshot({ day: evs[0]!.ts_utc.slice(0, 10), bodies, moonPhaseDeg: null, sunLon: null }, `Small zodiac wheel: ${evs.map((e) => e.label_text).join("; ")}`);
+  };
+
+  const playback: Playback = createPlayback({
+    label: "Playback of the development period",
+    frames: 1,
+    durationMs: PLAY_MS,
+    onFrame,
+    followsScroll: true,
+  });
+  byId("astro-transport").append(playback.root);
+
+  const reduced = (): boolean => store.get().motion === "reduced";
+  let T = 1;
+  createPlayhead(byId("astro-steps"), (p) => {
+    if (!reduced()) playback.setFromScroll(Math.floor(p * (T - 1)));
+  });
+  const applyStep = (i: number): void => {
+    stage.dataset["step"] = String(i);
+    if (reduced()) playback.setFromScroll(Math.round((STEP_SHARE[i] ?? 1) * (T - 1)));
+  };
+  let handle = observeSteps(steps, applyStep, wide.matches ? undefined : "-80% 0px -20% 0px");
+  wide.addEventListener("change", () => {
+    handle.disconnect();
+    handle = observeSteps(steps, applyStep, wide.matches ? undefined : "-80% 0px -20% 0px");
+  });
+  store.subscribe((n, p) => {
+    if (n.motion !== p.motion && n.motion === "reduced" && handle.active >= 0) applyStep(handle.active);
+  });
+
+  // ---- run loading by selection
+  let token = 0;
+  let first = true;
+  const equityDetails = byId<HTMLDetailsElement>("astro-equity-table");
+  const equityBody = byId("astro-equity-table-body");
+  equityDetails.addEventListener("toggle", () => {
+    if (equityDetails.open && run && !equityBody.firstChild) equityBody.append(equityTable(run, lev, shared.market));
+  });
+
+  const load = async (): Promise<void> => {
+    const s = store.get();
+    if (s.ruleId === null) return;
+    const my = ++token;
+    if (isTraceOpen()) closeTrace();
+    const path = runPath(s.ruleId, s.asset, s.mode);
+    const tradesMount = byId("astro-trades");
+    if (!loader.has(path)) {
+      run = null;
+      chartMount.dataset["state"] = "missing";
+      chartMount.replaceChildren(placeholderBlock(`No run was exported for ${s.ruleId} on ${s.asset} in ${s.mode} mode.`));
+      tradesMount.replaceChildren();
+      return;
+    }
+    chartMount.dataset["state"] = "loading";
+    const res = await loader.load(path, "astral-autopsy/run");
+    if (my !== token) return;
+    if (!res.ok) {
+      run = null;
+      chartMount.dataset["state"] = "error";
+      chartMount.replaceChildren(errorBlock(res.error, () => void load()));
+      tradesMount.replaceChildren();
+      return;
+    }
+    const r = res.value;
+    run = r;
+    lev = r.dev.leverages.includes(s.leverage) ? s.leverage : "1";
+    T = r.dev.n_days;
+    byDay = eventsByDay(shared.events.events, dayIndex(shared.events.start_day, r.dev.start_day), T);
+    days = eventDays(byDay);
+    shownEventDay = -2;
+    chartMount.dataset["state"] = "ready";
+    const bah = buyAndHold(shared.market, r.asset, r.mode);
+    chart.setInput({ run: r, market: shared.market, leverage: lev, bah });
+    playback.setFrames(T);
+    onFrame(playback.frame);
+    renderTexts(r, lev, rulesById.get(r.rule_id), bah?.caveat_text ?? null);
+    tradesMount.replaceChildren(
+      buildTradeTable(r, lev, (trade, opener) =>
+        openTrace(trade, {
+          run: r,
+          leverage: lev,
+          rule: rulesById.get(r.rule_id),
+          eventsById,
+          sky: shared.sky,
+          refocus: (id) => document.querySelector<HTMLElement>(`#astro-trades [data-trade-id="${id}"]`)?.focus(),
+        }, opener),
+      ),
+    );
+    equityBody.replaceChildren();
+    if (equityDetails.open) equityBody.append(equityTable(r, lev, shared.market));
+    if (!first) announce(r.dev.summary[lev]?.text ?? r.dev.alt_text[lev]);
+    first = false;
+  };
+  store.subscribe((n, p) => {
+    if (n.ruleId !== p.ruleId || n.asset !== p.asset || n.mode !== p.mode || n.leverage !== p.leverage) void load();
+  });
+  void load();
+}
+
+function setText(id: string, text: string | null | undefined): void {
+  const node = byId(id);
+  node.textContent = text ?? "";
+  node.hidden = !text;
+}
+
+function renderTexts(run: RunFile, lev: LeverageKey, rule: RuleEntry | undefined, caveat: string | null): void {
+  const dev = run.dev;
+  setText("astro-windows", rule?.windows_text);
+  setText("astro-claim", rule?.claim);
+  setText(
+    "astro-spot-note",
+    run.mode === "spot" && dev.spot_mapped ? "Spot mode is long or flat at 1x: the rule's SHORT windows are held FLAT." : null,
+  );
+  setText("astro-caveat", caveat);
+  setText("astro-caveat-step", caveat);
+  const liq = dev.liquidation[lev];
+  setText("astro-liquidation", liq ? liq.text : null);
+  setText("astro-liquidation-step", liq ? liq.text : null);
+  const sum = dev.summary[lev];
+  setText("astro-summary", sum?.text);
+  setText("astro-untestable", dev.untestable ? dev.untestable_text : null);
+  const list = byId("astro-figures");
+  list.replaceChildren();
+  if (sum) {
+    const pairs: [string, string | undefined][] = [
+      ["Sharpe ratio", sum.sharpe_display],
+      ["Total return", sum.total_return_display],
+      ["Worst drawdown", sum.max_drawdown_display],
+      ["Final equity", sum.final_equity_display],
+      ["Trades", String(sum.trade_count)],
+    ];
+    for (const [k, v] of pairs) if (v !== undefined) list.append(el("dt", {}, k), el("dd", { class: "num" }, v));
+  }
+  byId("astro-caption-title").textContent = `${run.rule_id}, ${run.asset}, ${run.mode}, ${lev}x`;
+}
+
+const POS_WORD: Record<number, string> = { 1: "LONG", 0: "FLAT", [-1]: "SHORT" };
+
+/** "Show as table" for the chart (Req 19.5): exported values with their declared decimals. */
+function equityTable(run: RunFile, lev: LeverageKey, market: MarketFile): HTMLTableElement {
+  const dev = run.dev;
+  const closes = market.assets[run.asset]?.close ?? [];
+  const off = dayIndex(dev.start_day, market.start_day);
+  const eq = dev.equity[lev] ?? [];
+  const bah = buyAndHold(market, run.asset, run.mode)?.equity ?? [];
+  const held: number[] = new Array<number>(dev.n_days).fill(0);
+  for (const [s, len, code] of dev.held) for (let i = s; i < s + len && i < held.length; i++) held[i] = code;
+  const tbody = el("tbody");
+  for (let i = 0; i < dev.n_days; i++) {
+    const c = closes[i + off];
+    const e = eq[i];
+    const b = bah[i];
+    tbody.append(
+      el(
+        "tr",
+        {},
+        el("th", { scope: "row", class: "num" }, addDays(dev.start_day, i)),
+        el("td", { class: "num" }, c === undefined ? "—" : c.toFixed(2)),
+        el("td", {}, POS_WORD[held[i] ?? 0] ?? ""),
+        el("td", { class: "num" }, e === undefined ? "—" : e.toFixed(4)),
+        el("td", { class: "num" }, b === undefined ? "—" : b.toFixed(4)),
+      ),
+    );
+  }
+  return el(
+    "table",
+    { class: "data-table" },
+    el("caption", {}, `${run.rule_id} on ${run.asset} (${run.mode}, ${lev}x): daily close in USDT, position held, equity and buy-and-hold equity as multiples of the stake`),
+    el(
+      "thead",
+      {},
+      el(
+        "tr",
+        {},
+        ...["Day (UTC)", "Close", "Held", `Equity at ${lev}x`, "Buy and hold (reference only)"].map((h) => el("th", { scope: "col" }, h)),
+      ),
+    ),
+    tbody,
+  );
+}

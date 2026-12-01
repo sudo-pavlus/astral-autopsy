@@ -12,7 +12,9 @@
     "dev": "vite",
     "fixtures": "node scripts/make-fixtures.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "prebuild": "node scripts/make-fixtures.mjs",
     "build": "tsc --noEmit -p tsconfig.json && vite build && node scripts/copy-data.mjs && node scripts/verify-manifest.mjs && node scripts/check-budgets.mjs && node scripts/check-static.mjs",
+    "pretest": "node scripts/make-fixtures.mjs",
     "test": "vitest run",
     "check": "node scripts/check-contrast.mjs && node scripts/check-static.mjs",
     "licenses": "node scripts/check-licenses.mjs"

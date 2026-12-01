@@ -1,0 +1,110 @@
+/**
+ * The histogram of the null Sharpe values (Req 9.4): bars from the exported `edges` and `counts`
+ * (bins chosen by Python), a marker at the exported `real_x`, labelled with the exported Display
+ * string. Rendering operations only; no binning, sorting or ranking happens here.
+ */
+import { scaleLinear } from "d3-scale";
+import { el, svg } from "../el";
+import type { ChanceDev } from "../data/types";
+import { linearTicks, tickLabel } from "./axes";
+import { tokenPx } from "./tokens";
+
+export interface Histogram {
+  destroy(): void;
+}
+
+export function createHistogram(mount: HTMLElement, dev: ChanceDev, markerLabel: string): Histogram {
+  const h = dev.histogram;
+  let raf = 0;
+  const ro = new ResizeObserver(() => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      draw();
+    });
+  });
+
+  function draw(): void {
+    if (!h || h.edges.length < 2 || h.counts.length !== h.edges.length - 1) return;
+    const W = Math.floor(mount.clientWidth);
+    const H = Math.floor(mount.clientHeight);
+    if (W < 120 || H < 100) return;
+    const pad = tokenPx("--chart-pad");
+    const axisH = tokenPx("--chart-axis-h");
+    const labelH = tokenPx("--t-small") * 1.35;
+    const x0 = pad;
+    const x1 = W - pad;
+    const top = pad * 0.5 + labelH * 2.4;
+    const bottom = H - axisH - labelH;
+    const lo = h.edges[0]!;
+    const hi = h.edges[h.edges.length - 1]!;
+    const x = scaleLinear().domain([Math.min(lo, h.real_x), Math.max(hi, h.real_x)]).range([x0, x1]);
+    // axis extent of the bar heights (a Rendering operation)
+    const maxCount = Math.max(1, ...h.counts);
+    const y = scaleLinear().domain([0, maxCount]).range([bottom, top]);
+
+    const root = svg("svg", { class: "histogram__svg", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": dev.alt_text });
+    const bars = svg("g", { class: "histogram__bars" });
+    h.counts.forEach((c, i) => {
+      if (c <= 0) return;
+      const a = x(h.edges[i]!);
+      const b = x(h.edges[i + 1]!);
+      bars.append(svg("rect", { class: "histogram__bar", x: a + 0.5, y: y(c), width: Math.max(1, b - a - 1), height: bottom - y(c) }));
+    });
+    const frame = svg("g", { class: "histogram__frame" });
+    frame.append(
+      svg("text", { class: "histogram__pane-title", x: x0, y: pad * 0.5 + labelH * 0.75 }, W < 560 ? "Chance's Sharpe ratios, 2020–2023" : "Sharpe ratios of the Chance runs, development period 2020–2023"),
+      svg("text", { class: "histogram__pane-note", x: x0, y: pad * 0.5 + labelH * 1.75 }, "bar height: runs per bin"),
+      svg("line", { class: "histogram__baseline", x1: x0, x2: x1, y1: bottom, y2: bottom }),
+    );
+    for (const t of linearTicks(x.domain()[0]!, x.domain()[1]!, x1 - x0, tokenPx("--t-small") * 3.2)) {
+      const xx = x(t);
+      frame.append(
+        svg("line", { class: "histogram__tick-mark", x1: xx, x2: xx, y1: bottom, y2: bottom + axisH * 0.25 }),
+        svg("text", { class: "histogram__tick", x: xx, y: bottom + axisH * 0.75, "text-anchor": "middle" }, tickLabel(t)),
+      );
+    }
+    frame.append(
+      svg("text", { class: "histogram__axis-label", x: (x0 + x1) / 2, y: H - labelH * 0.3, "text-anchor": "middle" }, "annualised Sharpe ratio"),
+    );
+    const mx = x(h.real_x);
+    const right = mx > (x0 + x1) / 2;
+    const marker = svg(
+      "g",
+      { class: "histogram__marker" },
+      svg("line", { class: "histogram__marker-line", x1: mx, x2: mx, y1: top - labelH * 0.4, y2: bottom }),
+      svg("text", { class: "histogram__marker-label", x: right ? mx - 6 : mx + 6, y: top + labelH * 0.2, "text-anchor": right ? "end" : "start" }, markerLabel),
+    );
+    root.append(bars, frame, marker);
+    mount.replaceChildren(root);
+  }
+
+  ro.observe(mount);
+  draw();
+  return {
+    destroy() {
+      ro.disconnect();
+      mount.replaceChildren();
+    },
+  };
+}
+
+/** "Show as table" for the histogram (Req 19.5): exported edges (3 decimals) and counts. */
+export function histogramTable(dev: ChanceDev): HTMLTableElement | null {
+  const h = dev.histogram;
+  if (!h) return null;
+  const tbody = el("tbody");
+  h.counts.forEach((c, i) => {
+    const a = h.edges[i];
+    const b = h.edges[i + 1];
+    if (a === undefined || b === undefined) return;
+    tbody.append(el("tr", {}, el("td", { class: "num" }, a.toFixed(3)), el("td", { class: "num" }, b.toFixed(3)), el("td", { class: "num" }, String(c))));
+  });
+  return el(
+    "table",
+    { class: "data-table" },
+    el("caption", {}, "Chance's Sharpe ratios per bin: each bin holds the runs from its lower edge up to, not including, its upper edge (the last bin includes its upper edge)"),
+    el("thead", {}, el("tr", {}, ...["From", "To", "Runs"].map((t) => el("th", { scope: "col" }, t)))),
+    tbody,
+  );
+}

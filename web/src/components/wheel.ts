@@ -8,7 +8,7 @@
  *   New glyphs are synchronised to the rotor's current time with the Web Animations API.
  */
 import { glyph, svg } from "../el";
-import { assignLanes, moonLitPath, polar, rotationToward, sectorPath, ticksPath } from "./geometry";
+import { annulusPath, assignLanes, moonLitPath, polar, rotationToward, sectorPath, ticksPath } from "./geometry";
 
 const R = {
   outerFrame: 492,
@@ -25,6 +25,7 @@ const R = {
 const LANE_GAPS = [9.5, 11, 13];
 const SIGN_GLYPH = 46;
 const BODY_GLYPH = 50;
+const SMALL_BODY_GLYPH = 120;
 const RETRO_GLYPH = 22;
 
 export interface WheelBody {
@@ -53,6 +54,8 @@ let uid = 0;
 
 export function createWheel(mount: HTMLElement, opts: { titleId: string; describedBy?: string; small?: boolean }): Wheel {
   const id = `wheel-${++uid}`;
+  // Small event wheels draw only a few bodies; larger glyphs keep them legible at 100 px.
+  const bodyGlyph = opts.small ? SMALL_BODY_GLYPH : BODY_GLYPH;
   const title = svg("title", { id: opts.titleId }, "Zodiac wheel");
   const root = svg("svg", {
     class: `wheel${opts.small ? " wheel--small" : ""}`,
@@ -78,23 +81,39 @@ export function createWheel(mount: HTMLElement, opts: { titleId: string; describ
       { id: `${id}-hatch-fine`, width: 5, height: 5, patternUnits: "userSpaceOnUse", patternTransform: "rotate(-40)" },
       svg("line", { class: "wheel__hatch-line wheel__hatch-line--fine", x1: 0, y1: 0, x2: 0, y2: 5 }),
     ),
+    // Brass under candlelight: a warm highlight toward the upper left, falling off into shadow.
+    svg(
+      "radialGradient",
+      { id: `${id}-brass`, cx: "0.34", cy: "0.28", r: "0.85" },
+      svg("stop", { class: "wheel__brass-stop wheel__brass-stop--hi", offset: "0" }),
+      svg("stop", { class: "wheel__brass-stop wheel__brass-stop--mid", offset: "0.55" }),
+      svg("stop", { class: "wheel__brass-stop wheel__brass-stop--lo", offset: "1" }),
+    ),
   );
   root.append(defs);
+
+  // The plate itself does not turn: the light stays where the candle is.
+  root.append(
+    svg("path", { class: "wheel__plate", d: annulusPath(R.signInner, R.outer), fill: `url(#${id}-brass)`, "fill-rule": "evenodd" }),
+  );
 
   const rotor = svg("g", { class: "wheel__rotor" });
   root.append(rotor);
 
-  // ---- the static ring (no data needed)
+  // ---- the static ring (no data needed): a subtle tonal alternation of the signs,
+  // engraved with one continuous hatch over the whole band
   const ring = svg("g", { class: "wheel__ring" });
   for (let s = 0; s < 12; s++) {
     ring.append(
       svg("path", {
-        class: `wheel__sector${s % 2 === 0 ? " wheel__sector--hatched" : ""}`,
+        class: `wheel__sector ${s % 2 === 0 ? "wheel__sector--a" : "wheel__sector--b"}`,
         d: sectorPath(s * 30, s * 30 + 30, R.signInner, R.degree),
-        fill: s % 2 === 0 ? `url(#${id}-hatch)` : "none",
       }),
     );
   }
+  ring.append(
+    svg("path", { class: "wheel__engraving", d: annulusPath(R.signInner, R.degree), fill: `url(#${id}-hatch)`, "fill-rule": "evenodd" }),
+  );
   ring.append(
     svg("circle", { class: "wheel__line wheel__line--strong", r: R.outer }),
     svg("circle", { class: "wheel__line", r: R.outerFrame }),
@@ -174,7 +193,7 @@ export function createWheel(mount: HTMLElement, opts: { titleId: string; describ
         const r = R.lanes[lane] ?? R.lanes[0]!;
         const [px1, py1] = polar(b.lon, R.pointerOuter);
         const [px2, py2] = polar(b.lon, R.pointerInner);
-        const [lx, ly] = polar(b.lon, r + BODY_GLYPH / 2 + 4);
+        const [lx, ly] = polar(b.lon, r + bodyGlyph / 2 + 4);
         const [gx, gy] = polar(b.lon, r);
         const g = svg("g", { class: `wheel__body wheel__body--${b.id}${b.retro ? " is-retro" : ""}`, "data-body": b.id });
         g.append(
@@ -186,28 +205,28 @@ export function createWheel(mount: HTMLElement, opts: { titleId: string; describ
         );
         const inner = svg("g", {});
         inner.append(
-          svg("circle", { class: "wheel__body-ground", r: BODY_GLYPH / 2 + 3 }),
+          svg("circle", { class: "wheel__body-ground", r: bodyGlyph / 2 + 3 }),
           glyph(`body-${b.id}`, {
             class: "glyph wheel__body-glyph",
-            x: -BODY_GLYPH / 2,
-            y: -BODY_GLYPH / 2,
-            width: BODY_GLYPH,
-            height: BODY_GLYPH,
+            x: -bodyGlyph / 2,
+            y: -bodyGlyph / 2,
+            width: bodyGlyph,
+            height: bodyGlyph,
           }),
         );
         if (b.retro) {
           inner.append(
             glyph("retro", {
               class: "glyph wheel__retro",
-              x: BODY_GLYPH / 2 - 6,
-              y: BODY_GLYPH / 2 - 14,
+              x: bodyGlyph / 2 - 6,
+              y: bodyGlyph / 2 - 14,
               width: RETRO_GLYPH,
               height: RETRO_GLYPH,
             }),
           );
         }
         const pos = svg("g", { transform: `translate(${gx.toFixed(2)} ${gy.toFixed(2)})` });
-        pos.append(upright(inner, BODY_GLYPH / 2 + 12));
+        pos.append(upright(inner, bodyGlyph / 2 + 12));
         g.append(pos);
         next.append(g);
       });

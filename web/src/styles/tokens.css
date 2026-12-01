@@ -101,6 +101,21 @@
   --c-vignette: rgb(9 8 7 / 0.85);
   --c-moon-lit: rgb(232 216 187 / 0.92);
 
+  /* the wheel as an engraved brass plate under candlelight (tonal alternation, not a checkerboard) */
+  --c-plate-a: rgb(187 155 129 / 0.07);
+  --c-plate-b: rgb(187 155 129 / 0.025);
+  --c-brass-hi: rgb(224 194 120 / 0.13);
+  --c-brass-mid: rgb(187 155 129 / 0.05);
+  --c-brass-lo: rgb(187 155 129 / 0.015);
+
+  /* charts and verdicts */
+  --c-blood-hair: rgb(199 101 82 / 0.7);
+  --c-blood-wash: rgb(199 101 82 / 0.08);
+  --c-head: rgb(224 194 120 / 0.55);
+  --c-lane: rgb(187 155 129 / 0.05);
+  --c-absent: rgb(232 216 187 / 0.35);
+  --c-scrim: rgb(9 8 7 / 0.94);
+
   /* Parchment grain: max alpha of the generated texture (scripts/make-textures.mjs reads this). */
   --grain-alpha-max: 0.06;
   --grain-size: 8rem;
@@ -153,11 +168,27 @@
   --ornament-w: 16rem;
   --light-w: 70rem;
   --closing-max: 68rem;
-  --stage-mobile-h: min(60vh, 100vw);
+  /* Below 960 px the Stage is at most 60% of the viewport height (Req 17.3); the wheel fits inside it. */
+  --stage-mobile-h: 60vh;
   --target-min: 2.75rem;            /* 44 px touch targets */
   --wheel-max: 40rem;
   --ornament: 0.5rem;
   --seal-size: 4rem;
+  --icon-menu-w: 1.125rem;
+  --icon-menu-h: 0.75rem;
+  --icon-play: 0.625rem;
+  --select-arrow: 0.3125rem;
+  --select-pad-right: 2.25rem;
+  --control-min: 9.5rem;
+  --sky-now-wheel: 6rem;
+  --sky-now-wheel-small: 3.5rem;
+  --trace-w: 30rem;
+  --trace-max-h: 80vh;
+  --trace-wheel: 10rem;
+  --cert-min: 20rem;
+  --caveat-max-h: 5.2em;
+  --emblem: 7.5rem;
+  --cert-band: 0.375rem;
 
   /* ---------- Lines, radius, elevation ---------- */
   --hair: 1px;
@@ -179,6 +210,16 @@
   --chart-pad: 1rem;
   --chart-axis-h: 2rem;
   --chart-marker: 3.5px;
+  --chart-lane-h: 1.125rem;
+  --chart-gap: 1rem;
+  --line-reference: 1.5px;
+  --line-halo: 4px;
+  --dash-reference: 1.5px 4px;
+  --dash-zero: 5px 3px;
+  --marker-size: 0.8125rem;
+  --marker-hit: 1.5rem;
+  --marker-shadow: drop-shadow(0 0 0.125rem rgb(9 8 7 / 0.95));
+  --label-halo: 0.25rem;
 
   /* ---------- Motion (design "Motion tokens") ---------- */
   --d-instant: 100ms;
@@ -198,6 +239,16 @@
 @media (min-width: 960px) {
   :root {
     --t-body: 1.125rem;             /* 18 px */
+  }
+}
+
+/* Phones and tablets: the chart Stage is at most 60vh tall, so its furniture is tighter. */
+@media (max-width: 959px) {
+  :root {
+    --chart-lane-h: 0.875rem;
+    --chart-gap: 0.75rem;
+    --chart-axis-h: 1.75rem;
+    --caveat-max-h: 3.1em;
   }
 }
 

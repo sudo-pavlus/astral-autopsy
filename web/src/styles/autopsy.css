@@ -1,0 +1,424 @@
+/*
+ * Act 3 placeholder, act 5 certificates, the sealed block, the belief teaser and the closing
+ * additions. Values come from tokens.css only. Blood-red text on a raised plate is set at
+ * --t-h3 (>= 24 px) only (design "Contrast"); smaller notes use --c-text with a blood-red rule.
+ */
+
+/* ---------- act 3: the Machine has not yet spoken ---------- */
+
+.plate--machine,
+.plate--belief {
+  max-width: var(--plate-max);
+  margin: 0 auto;
+  padding: var(--s-8) var(--s-7);
+  text-align: center;
+}
+
+.plate__emblem {
+  display: block;
+  width: var(--emblem);
+  height: var(--emblem);
+  margin: 0 auto var(--s-5);
+  fill: none;
+  stroke: var(--c-verdigris);
+  stroke-width: var(--hair);
+  stroke-linecap: round;
+}
+
+.plate__body {
+  max-width: var(--measure-narrow);
+  margin: 0 auto var(--s-5);
+  color: var(--c-text);
+}
+
+.plate--machine .plate__lead {
+  color: var(--c-text-bright);
+}
+
+@media (max-width: 599px) {
+  .plate--machine,
+  .plate--belief {
+    padding: var(--s-7) var(--s-5);
+    margin: 0 var(--s-4);
+  }
+}
+
+/* ---------- act 5 ---------- */
+
+.autopsy {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 0 var(--s-5);
+}
+
+.autopsy__intro {
+  max-width: var(--measure);
+  margin: 0 auto var(--s-7);
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-lead);
+  line-height: var(--lh-lead);
+  text-align: center;
+  color: var(--c-text-bright);
+}
+
+.family-banner {
+  max-width: var(--plate-max);
+  margin: 0 auto var(--s-8);
+  padding: var(--s-5) var(--s-6);
+  background: var(--c-bg-darker);
+  border-top: var(--hair) solid var(--c-gold);
+  border-bottom: var(--hair) solid var(--c-gold);
+}
+
+.family-banner__text {
+  color: var(--c-text-bright);
+}
+
+.family-banner__label {
+  margin: var(--s-4) 0 var(--s-2);
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.family-banner__list {
+  margin: 0;
+  padding-left: var(--s-5);
+  color: var(--c-text);
+  font-size: var(--t-small);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.cert-group + .cert-group {
+  margin-top: var(--s-9);
+}
+
+.cert-group__title {
+  font-size: var(--t-h2);
+  text-align: center;
+  margin-bottom: var(--s-4);
+}
+
+.cert-group__summary {
+  max-width: var(--measure);
+  margin: 0 auto var(--s-6);
+  text-align: center;
+  color: var(--c-text);
+}
+
+.plate--pending {
+  max-width: var(--plate-max);
+  margin: 0 auto;
+  padding: var(--s-6);
+  text-align: center;
+}
+
+.plate--pending .family-banner__list {
+  display: inline-block;
+  text-align: left;
+}
+
+.certificates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-6);
+}
+
+@media (min-width: 768px) {
+  .certificates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .certificates {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* an engraved plate: raised, grain, a hatched band at the head, a double hairline frame */
+.certificate {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-6) var(--s-5) var(--s-5);
+  background-color: var(--c-raised);
+  background-image: var(--tex-grain);
+  background-size: var(--grain-size);
+  border: var(--hair) solid var(--c-gold-hair);
+}
+
+.certificate::before {
+  content: "";
+  position: absolute;
+  inset: var(--s-2);
+  border: var(--hair) solid var(--c-gold-hair-faint);
+  pointer-events: none;
+}
+
+.certificate::after {
+  content: "";
+  position: absolute;
+  left: var(--s-2);
+  right: var(--s-2);
+  top: var(--s-2);
+  height: var(--cert-band);
+  background: repeating-linear-gradient(135deg, var(--c-hatch) 0 var(--hair), transparent var(--hair) var(--s-1));
+  pointer-events: none;
+}
+
+.certificate--blood::after {
+  background: repeating-linear-gradient(135deg, var(--c-blood-hair) 0 var(--hair), transparent var(--hair) var(--s-1));
+}
+
+.certificate__head {
+  margin-bottom: var(--s-4);
+}
+
+.certificate__kind {
+  margin: 0 0 var(--s-2);
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.certificate__heading {
+  font-family: var(--f-display);
+  font-size: var(--t-h3);
+  font-weight: 600;
+  line-height: var(--lh-heading);
+  color: var(--c-text-bright);
+  overflow-wrap: anywhere;
+  margin: 0 0 var(--s-2);
+}
+
+.certificate__meta {
+  margin: 0;
+  color: var(--c-text);
+  font-size: var(--t-small);
+  overflow-wrap: anywhere;
+}
+
+.certificate__cause {
+  margin: 0 0 var(--s-4);
+  padding: var(--s-3) 0;
+  border-top: var(--hair) solid var(--c-gold-hair-faint);
+  border-bottom: var(--hair) solid var(--c-gold-hair-faint);
+}
+
+.certificate__cause-label {
+  margin: 0 0 var(--s-1);
+  color: var(--c-text);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+/* >= 24 px: blood red passes 3:1 on --c-raised as large text (design "Contrast") */
+.certificate__cause-text {
+  margin: 0;
+  font-family: var(--f-display);
+  font-size: var(--t-h3);
+  font-weight: 600;
+  line-height: var(--lh-heading);
+  color: var(--c-text-bright);
+}
+
+.certificate__cause-text--blood {
+  color: var(--c-blood);
+}
+
+.certificate__cause-text--gold {
+  color: var(--c-gold-bright);
+}
+
+.certificate__lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: var(--s-1) var(--s-4);
+  margin: 0 0 var(--s-4);
+  font-size: var(--t-small);
+}
+
+.certificate__lines dt {
+  color: var(--c-gold);
+}
+
+.certificate__lines dd {
+  margin: 0;
+  text-align: right;
+  color: var(--c-text-bright);
+}
+
+.certificate__lines dd.is-empty {
+  color: var(--c-text);
+}
+
+.certificate__aside {
+  display: block;
+  color: var(--c-text);
+  font-size: var(--t-label);
+}
+
+.certificate__text {
+  font-size: var(--t-small);
+  line-height: var(--lh-body);
+  color: var(--c-text);
+}
+
+.certificate__verdict {
+  color: var(--c-text-bright);
+}
+
+.certificate__test {
+  margin-top: auto;
+  padding-top: var(--s-3);
+}
+
+.certificate__notes {
+  margin-top: var(--s-4);
+  font-size: var(--t-small);
+}
+
+.certificate__notes > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  color: var(--c-gold-bright);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.certificate__notes-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: var(--s-1) var(--s-4);
+  margin: var(--s-2) 0;
+}
+
+.certificate__notes-list dt {
+  color: var(--c-gold);
+}
+
+.certificate__notes-list dd {
+  margin: 0;
+  color: var(--c-text);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.certificate__warnings {
+  margin: var(--s-2) 0 0;
+  padding-left: var(--s-5);
+  color: var(--c-text);
+}
+
+.certificate__no-warnings {
+  margin: var(--s-2) 0 0;
+  color: var(--c-text);
+  font-style: italic;
+}
+
+.certificate__evaluated {
+  padding: var(--s-3);
+  border: var(--hair) solid var(--c-gold-hair);
+}
+
+.certificate__test-title {
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+/* ---------- the sealed test period (Req 3.2) ---------- */
+
+.sealed {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  background: var(--c-bg-darker);
+  border: var(--hair) dashed var(--c-gold-hair);
+}
+
+.sealed__glyph {
+  flex: none;
+  width: var(--seal-size);
+  height: var(--seal-size);
+  color: var(--c-gold);
+  stroke-width: var(--glyph-stroke);
+}
+
+.sealed__words p {
+  margin: 0;
+}
+
+.sealed__period {
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.sealed__text {
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-lead);
+  color: var(--c-text-bright);
+}
+
+/* ---------- "Do you have a belief?" ---------- */
+
+.belief {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--s-10) var(--s-5) 0;
+}
+
+.disclaimer--belief {
+  margin-top: var(--s-6);
+}
+
+/* ---------- closing ---------- */
+
+.method-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-1);
+  margin: 0;
+}
+
+.method-list dt {
+  margin-top: var(--s-3);
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.method-list dd {
+  margin: 0;
+  color: var(--c-text);
+  overflow-wrap: anywhere;
+}
+
+.source-list {
+  margin: 0 0 var(--s-5);
+  padding-left: var(--s-5);
+  color: var(--c-text);
+}
+
+.source-list li + li {
+  margin-top: var(--s-2);
+}
+
+.closing__col p + h3,
+.closing__col ul + h3,
+.closing__col div + h3 {
+  margin-top: var(--s-6);
+}

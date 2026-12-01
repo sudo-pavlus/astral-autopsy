@@ -10,6 +10,7 @@ import { clampDay, dayIndex, isDay, todayUtc, yearOf } from "../data/dates";
 import type { DataError } from "../data/guards";
 import type { Loader } from "../data/loader";
 import { whenNear } from "../data/loader";
+import { marketExtent, phaseLabel } from "../data/lookup";
 import type { SkyIndex, SkyYear } from "../data/types";
 import { formatBodyLine } from "../format";
 import type { Store } from "../state";
@@ -228,7 +229,7 @@ async function renderDay(d: Dom, w: Wheel, loader: Loader, index: SkyIndex, day:
   }
   const sun = bodies.find((b) => b.wheel.id === "sun");
   const phaseDeg = sky.moon_phase_deg[i];
-  const phaseName = index.moon_phase_names[sky.moon_phase_name[i] ?? -1];
+  const phaseName = phaseLabel(index.moon_phase_names[sky.moon_phase_name[i] ?? -1]);
   w.setSnapshot(
     { day, bodies: bodies.map((b) => b.wheel), moonPhaseDeg: phaseDeg ?? null, sunLon: sun ? sun.wheel.lon : null },
     `Zodiac wheel, ${instant.toLowerCase()}, ${loader.manifest.sky.frame}`,
@@ -249,7 +250,7 @@ async function renderDay(d: Dom, w: Wheel, loader: Loader, index: SkyIndex, day:
 
   d.moonLine.textContent =
     phaseDeg !== undefined && phaseName !== undefined
-      ? `On ${day} the Moon is ${phaseName}: ${phaseDeg}° from the Sun along the zodiac.`
+      ? `On ${day}: ${phaseName}, ${phaseDeg}° from the Sun along the zodiac.`
       : `The Moon's phase for ${day} is not in the data.`;
 }
 
@@ -298,7 +299,7 @@ function loadPrice(d: Dom, loader: Loader): void {
       d.priceMount.dataset["state"] = "error";
       return;
     }
-    if (!market.value.assets[PRICE_ASSET] || !market.value.extent[PRICE_ASSET]) {
+    if (!market.value.assets[PRICE_ASSET] || !marketExtent(market.value, PRICE_ASSET)) {
       d.priceMount.replaceChildren(
         errorBlock({ kind: "shape", path: "market/dev.json", message: `market/dev.json: no ${PRICE_ASSET} prices.` }, null),
       );

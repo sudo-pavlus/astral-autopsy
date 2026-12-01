@@ -5,13 +5,21 @@
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/acts.css";
+import "./styles/charts.css";
+import "./styles/autopsy.css";
 
 import { byId } from "./el";
 import type { DataError } from "./data/guards";
 import { Loader, loadManifest } from "./data/loader";
 import { initMotion } from "./motion";
 import { createStore } from "./state";
+import { initAstrologer } from "./acts/astrologer";
+import { initAutopsy } from "./acts/autopsy";
+import { initChance } from "./acts/chance";
+import { initClosing } from "./acts/closing";
+import { initMachine } from "./acts/machine";
 import { initSummoning } from "./acts/summoning";
+import { errorBlock } from "./components/status";
 
 const store = createStore();
 
@@ -28,6 +36,7 @@ function initChrome(): void {
     });
     toc.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && toc.open) {
+        e.stopPropagation();
         toc.open = false;
         toc.querySelector("summary")?.focus();
       }
@@ -35,16 +44,13 @@ function initChrome(): void {
   }
 }
 
-function showBuildInfo(loader: Loader): void {
+function showFixtureBanner(loader: Loader): void {
   const m = loader.manifest;
-  byId("build-id").textContent = `${m.build_id.slice(0, 12)}…${m.fixture ? " (fixture)" : ""}`;
-  byId("contract-version").textContent = `version ${m.contract_version}`;
-  byId("test-status").textContent =
-    m.test_period.status === "sealed" ? "Sealed until the final evaluation" : "Evaluated";
-  const banner = byId("fixture-banner");
-  banner.hidden = !m.fixture;
+  byId("fixture-banner").hidden = !m.fixture;
   document.documentElement.dataset["fixture"] = m.fixture ? "true" : "false";
 }
+
+let started = false;
 
 async function boot(): Promise<void> {
   const res = await loadManifest();
@@ -52,11 +58,26 @@ async function boot(): Promise<void> {
   let manifestError: DataError | null = null;
   if (res.ok) {
     loader = new Loader(res.value);
-    showBuildInfo(loader);
+    showFixtureBanner(loader);
   } else {
     manifestError = res.error;
   }
   initSummoning({ loader, manifestError, store, retryBoot: () => void boot() });
+  if (!loader) {
+    // Without a manifest no act can show a number; each act shows the same in-place error.
+    const err = manifestError ?? { kind: "network" as const, path: "manifest.json", message: "manifest.json: the file could not be loaded." };
+    for (const id of ["astro-chart", "chance-cloud", "autopsy-certificates"]) {
+      document.getElementById(id)?.replaceChildren(errorBlock(err, () => void boot()));
+    }
+    return;
+  }
+  if (started) return;
+  started = true;
+  initAstrologer({ loader, store });
+  initMachine(loader);
+  initChance({ loader, store });
+  initAutopsy(loader);
+  initClosing(loader);
 }
 
 initChrome();

@@ -8,6 +8,7 @@
   <meta name="description" content="Astral Autopsy: a séance-powered paper-trading lab that tests astrology against chance. Entertainment only. Not financial advice.">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0f0d0b">
+  <link rel="icon" type="image/svg+xml" href="./src/assets/favicon.svg">
   <title>Astral Autopsy</title>
   <script type="module" src="./src/main.ts"></script>
 </head>
@@ -17,7 +18,7 @@
   <header class="masthead" id="top">
     <a class="masthead__brand" href="#opening">Astral Autopsy</a>
     <details class="toc">
-      <summary class="toc__summary"><span>Contents</span></summary>
+      <summary class="toc__summary"><span class="toc__icon" aria-hidden="true"></span><span class="toc__summary-text">Contents</span></summary>
       <nav class="toc__panel" aria-label="Table of contents">
         <ol class="toc__list">
           <li><a href="#summoning"><span class="toc__num">I</span> The Summoning</a></li>
@@ -31,7 +32,7 @@
       </nav>
     </details>
     <button class="motion-toggle" id="motion-toggle" type="button" aria-pressed="true">
-      Motion <span class="motion-toggle__state">on</span>
+      <span class="motion-toggle__word">Motion</span> <span class="motion-toggle__state">on</span>
     </button>
   </header>
 
@@ -71,7 +72,7 @@
       </header>
 
       <div class="act__body">
-        <div class="stage" data-view="wheel" id="summoning-stage">
+        <div class="stage stage--wheel" data-view="wheel" id="summoning-stage">
           <div class="stage__light" aria-hidden="true"></div>
 
           <figure class="stage__view stage__view--wheel" id="wheel-figure" aria-labelledby="wheel-caption">
@@ -150,65 +151,238 @@
     </section>
 
     <!-- ===================== Act II ===================== -->
-    <section class="act act--shell" id="astrologer" aria-labelledby="astrologer-title" data-act="astrologer">
+    <section class="act act--astrologer" id="astrologer" aria-labelledby="astrologer-title" data-act="astrologer">
       <header class="act__head">
         <p class="act__numeral">Act II</p>
         <h2 class="act__title" id="astrologer-title">The Astrologer speaks</h2>
+        <p class="act__period">Development period 2020–2023; the rules were fixed before any backtest.</p>
         <a class="skip-act" href="#machine">Skip this act</a>
       </header>
-      <div class="plate plate--shell">
-        <p class="plate__lead">The pre-registered rules will play out on the prices of 2020 to 2023 here.</p>
-        <p class="plate__note">This act is in preparation.</p>
+
+      <div class="act-controls" id="astro-controls-flow"></div>
+
+      <div class="act__body">
+        <div class="stage stage--chart" data-view="chart" id="astro-stage">
+          <div class="stage__light" aria-hidden="true"></div>
+          <figure class="stage__view stage__view--chart" aria-labelledby="astro-caption">
+            <div class="stage__controls" id="astro-controls-stage"></div>
+            <div class="run-chart" id="astro-chart" data-state="loading"></div>
+            <figcaption class="stage__caption stage__caption--chart" id="astro-caption">
+              <span class="stage__instant" id="astro-caption-title">The Astrologer's account</span>
+              <span class="stage__frame">Development period, rules fixed in advance</span>
+            </figcaption>
+            <p class="stage__liquidation" id="astro-liquidation" hidden></p>
+            <p class="stage__caveat" id="astro-caveat" tabindex="0" aria-label="Caveat for the buy-and-hold reference" hidden></p>
+            <div class="chart-foot">
+              <div class="sky-now">
+                <div class="sky-now__wheel" id="astro-sky-wheel"></div>
+                <p class="sky-now__text"><span class="sky-now__day num" id="astro-day">2020-01-01</span> <span class="sky-now__event" id="astro-event">No sky event yet.</span></p>
+              </div>
+              <div class="chart-foot__transport" id="astro-transport"></div>
+            </div>
+          </figure>
+        </div>
+
+        <div class="steps" id="astro-steps">
+          <article class="step" data-step="0">
+            <p class="step__eyebrow">The rules</p>
+            <p class="step__lead">The Astrologer brings rules from the tradition and from published studies, each written down with its source before any backtest ran.</p>
+            <ol class="rule-list" id="astro-rules">
+              <li class="rule-list__placeholder">The rules are being read from the register.</li>
+            </ol>
+            <p>Choose a rule, an asset and a mode with the controls. The first rule of the register is shown first; nothing is chosen by its result.</p>
+          </article>
+
+          <article class="step" data-step="1">
+            <p class="step__eyebrow">The windows</p>
+            <p class="step__lead">A rule is a state of the sky and the position held while that state lasts.</p>
+            <p class="step__quote" id="astro-claim" hidden></p>
+            <p class="step__quote step__quote--windows" id="astro-windows" hidden></p>
+            <p>The two lanes above the price show the rule's LONG and SHORT windows as it decides them at each day's close. The shaded bands on the price show what the account held: each decision is filled at the next day's open.</p>
+            <p class="step__note-strong" id="astro-spot-note" hidden></p>
+          </article>
+
+          <article class="step" data-step="2">
+            <p class="step__eyebrow">The trades</p>
+            <p class="step__lead">Each mark on the price is a trade, placed on the day it was filled.</p>
+            <p>A mark pointing up is a LONG trade, a mark pointing down a SHORT trade. Choose a mark, or a row of the trade list below, to ask why the bot traded.</p>
+            <p>The small wheel shows the latest sky event the playhead has passed, at its own instant.</p>
+          </article>
+
+          <article class="step" data-step="3">
+            <p class="step__eyebrow">The account</p>
+            <p class="step__lead">Below the price runs the account: what the paper stake became, day by day.</p>
+            <p>The dotted line is buy and hold, drawn as a reference only. It is not part of any verdict.</p>
+            <p class="step__caveat" id="astro-caveat-step" hidden></p>
+            <p class="step__liquidation" id="astro-liquidation-step" hidden></p>
+            <p>Leverage is a viewer option in futures mode. It changes the risk and can trigger a liquidation; every verdict is computed at 1x.</p>
+          </article>
+
+          <article class="step" data-step="4">
+            <p class="step__eyebrow">The end of the period</p>
+            <p class="step__lead">At the close of 2023, the Astrologer's account is read out.</p>
+            <p class="step__summary" id="astro-summary" hidden></p>
+            <dl class="figures" id="astro-figures"></dl>
+            <p class="step__note-strong" id="astro-untestable" hidden></p>
+            <p>Is that a reading of the sky, or would any calendar have done as well? Only Chance can say.</p>
+            <p class="step__next"><a href="#chance">Chance enters</a></p>
+          </article>
+        </div>
       </div>
+
+      <section class="act__after" aria-labelledby="astro-trades-title">
+        <h3 class="act__after-title" id="astro-trades-title">Every trade</h3>
+        <p class="act__after-note">Each row opens the same explanation as its mark on the chart: the trade, the rule, the sky event and the séance.</p>
+        <div class="trade-list-wrap" id="astro-trades"></div>
+        <details class="table-view" id="astro-equity-table">
+          <summary>Show the prices and the account as a table</summary>
+          <div class="table-view__body" id="astro-equity-table-body"></div>
+        </details>
+      </section>
+
       <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
     </section>
 
     <!-- ===================== Act III ===================== -->
-    <section class="act act--shell" id="machine" aria-labelledby="machine-title" data-act="machine">
+    <section class="act act--machine" id="machine" aria-labelledby="machine-title" data-act="machine">
       <header class="act__head">
         <p class="act__numeral">Act III</p>
         <h2 class="act__title" id="machine-title">The Machine awakens</h2>
         <a class="skip-act" href="#chance">Skip this act</a>
       </header>
-      <div class="plate plate--shell">
+      <div class="plate plate--machine">
+        <svg class="plate__emblem" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+          <circle cx="60" cy="60" r="52"></circle>
+          <circle cx="60" cy="60" r="34"></circle>
+          <path d="M60 8V26M60 94V112M8 60H26M94 60H112M23 23L36 36M84 84L97 97M97 23L84 36M36 84L23 97"></path>
+          <path d="M60 42V60L72 70"></path>
+        </svg>
         <p class="plate__lead">The Machine has not yet spoken.</p>
-        <p class="plate__note">This act is in preparation.</p>
+        <p class="plate__body" id="machine-status">Its wires are laid out on the table, but no current has passed through it yet.</p>
+        <p class="plate__note">When it wakes, it will learn its own horoscope from the sky, one day at a time, and its curves will be labelled with the days they were scored on.</p>
       </div>
       <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
     </section>
 
     <!-- ===================== Act IV ===================== -->
-    <section class="act act--shell" id="chance" aria-labelledby="chance-title" data-act="chance">
+    <section class="act act--chance" id="chance" aria-labelledby="chance-title" data-act="chance">
       <header class="act__head">
         <p class="act__numeral">Act IV</p>
         <h2 class="act__title" id="chance-title">Chance enters</h2>
+        <p class="act__period">Development period 2020–2023, always at 1x.</p>
         <a class="skip-act" href="#autopsy">Skip this act</a>
       </header>
-      <div class="plate plate--shell">
-        <p class="plate__lead">A thousand fake astrologers will gather here as a pale cloud.</p>
-        <p class="plate__note">This act is in preparation.</p>
+
+      <div class="act-controls" id="chance-controls-flow"></div>
+
+      <div class="act__body">
+        <div class="stage stage--chart" data-view="cloud" id="chance-stage">
+          <div class="stage__light" aria-hidden="true"></div>
+          <div class="stage__controls stage__controls--chance" id="chance-controls-stage"></div>
+          <p class="stage__flag" id="chance-lev-note" hidden>Chance comparison at 1x: verdicts are computed at 1x</p>
+
+          <div class="stage__views">
+          <figure class="stage__view stage__view--cloud" aria-labelledby="chance-caption">
+            <div class="cloud" id="chance-cloud" data-state="loading"></div>
+            <figcaption class="stage__caption stage__caption--chart" id="chance-caption">
+              <span class="stage__instant" id="chance-caption-title">Chance</span>
+              <span class="stage__frame">Development period, rules fixed in advance</span>
+            </figcaption>
+            <p class="stage__caveat" id="chance-caveat" tabindex="0" aria-label="Caveat for the buy-and-hold reference" hidden></p>
+            <div class="chart-foot chart-foot--end"><div class="chart-foot__transport" id="chance-transport"></div></div>
+          </figure>
+
+          <figure class="stage__view stage__view--histogram" aria-labelledby="chance-hist-caption">
+            <div class="histogram" id="chance-histogram"></div>
+            <figcaption class="stage__caption stage__caption--chart" id="chance-hist-caption">
+              <span class="stage__instant" id="chance-rank" hidden></span>
+              <span class="stage__frame num" id="chance-p" hidden></span>
+            </figcaption>
+          </figure>
+
+          <div class="stage__view stage__view--untestable">
+            <div class="plate plate--inset">
+              <p class="plate__lead">Chance cannot be summoned here.</p>
+              <p class="plate__body" id="chance-untestable-text"></p>
+            </div>
+          </div>
+          <div class="stage__view stage__view--missing" id="chance-missing"></div>
+          </div>
+        </div>
+
+        <div class="steps" id="chance-steps">
+          <article class="step" data-step="0">
+            <p class="step__eyebrow">The null</p>
+            <p class="step__lead">Chance is summoned the same way for every rule: the rule's own positions, slid along the calendar.</p>
+            <p class="step__quote" id="chance-method" hidden></p>
+            <p class="num" id="chance-count" hidden></p>
+            <p>Each pale line is one such Chance run, on the same prices and with the same costs. Together they show what a rule with no knowledge of the sky could have done.</p>
+          </article>
+
+          <article class="step" data-step="1">
+            <p class="step__eyebrow">The rule among them</p>
+            <p class="step__lead">The gold line is the rule's own account, sampled on the same days as the cloud.</p>
+            <p>Where it runs inside the pale crowd, its path is one that Chance also walks. Where it runs above every pale line, Chance rarely matched it.</p>
+            <p>The dotted line is buy and hold, a reference only.</p>
+          </article>
+
+          <article class="step" data-step="2">
+            <p class="step__eyebrow">The distribution</p>
+            <p class="step__lead">Now each Chance run is reduced to one number, its Sharpe ratio, and the rule takes its place among them.</p>
+            <p class="step__summary" id="chance-rank-step" hidden></p>
+            <p class="num" id="chance-p-step" hidden></p>
+            <p class="num" id="chance-median" hidden></p>
+            <p class="step__note-strong" id="chance-untestable-step" hidden></p>
+            <p>The p-value is one-sided: the share of Chance runs whose Sharpe ratio is at least the rule's, with the rule itself counted once among them.</p>
+            <details class="table-view" id="chance-table">
+              <summary>Show the histogram as a table</summary>
+              <div class="table-view__body" id="chance-table-body"></div>
+            </details>
+          </article>
+
+          <article class="step" data-step="3">
+            <p class="step__eyebrow">The Machine's Chance</p>
+            <p class="step__lead">The Machine will face its own Chance: the same training, on labels shuffled at random.</p>
+            <p id="chance-machine">The Machine has not been built.</p>
+            <p class="step__next"><a href="#autopsy">The Autopsy</a></p>
+          </article>
+        </div>
       </div>
+
       <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
     </section>
 
     <!-- ===================== Act V ===================== -->
-    <section class="act act--shell" id="autopsy" aria-labelledby="autopsy-title" data-act="autopsy">
+    <section class="act act--autopsy" id="autopsy" aria-labelledby="autopsy-title" data-act="autopsy">
       <header class="act__head">
         <p class="act__numeral">Act V</p>
         <h2 class="act__title" id="autopsy-title">The Autopsy</h2>
         <a class="skip-act" href="#closing">Skip this act</a>
       </header>
-      <div class="plate plate--shell">
-        <p class="plate__lead">Each oracle's certificate will be laid out here, with every number it rests on.</p>
-        <p class="plate__note">This act is in preparation.</p>
+
+      <div class="autopsy">
+        <p class="autopsy__intro">Each pre-registered test receives a certificate. Its numbers come from the development period; its words are generated by the lab from those same numbers, never written by hand. The test period, 2024 to 2026, stays sealed until the final evaluation.</p>
+        <aside class="family-banner" id="autopsy-family" aria-label="The pre-registered family" hidden></aside>
+        <div class="autopsy__certificates" id="autopsy-certificates" aria-busy="true">
+          <p class="placeholder-note">The certificates are being drawn up.</p>
+        </div>
       </div>
 
       <section class="belief" id="belief" aria-labelledby="belief-title">
         <h3 class="belief__title" id="belief-title">Do you have a belief?</h3>
-        <div class="plate plate--shell">
-          <p class="plate__lead">Pick a sky state, a position, an asset and a mode, and read its precomputed autopsy.</p>
-          <p class="plate__note">This part is in preparation.</p>
+        <div class="plate plate--belief">
+          <p class="plate__lead">Soon you will pick a sky state, a position, an asset and a mode, and read its precomputed autopsy.</p>
+          <p class="plate__body">The menu is still being prepared in the lab. When it opens, every belief on it will be tested the same way as the Astrologer's rules: on the same prices, with the same costs, against the same Chance.</p>
+          <p class="plate__note">The menu is in preparation</p>
         </div>
+        <aside class="disclaimer disclaimer--belief" aria-labelledby="disclaimer-belief-title">
+          <h4 class="disclaimer__title" id="disclaimer-belief-title">Before you test a belief</h4>
+          <ul class="disclaimer__list" data-disclaimer="full">
+            <li>Entertainment and educational project. <strong>Not financial advice.</strong></li>
+            <li>There is no scientific evidence that astrology predicts returns. The literature reports small, contested lunar-phase and Mercury-retrograde effects in equities (usually explained by investor beliefs, not causation). Crypto evidence is weak.</li>
+            <li><strong>Paper trading only.</strong> No exchange accounts, no API keys, no order endpoints. Shorts, leverage and funding are simulated from public historical data.</li>
+          </ul>
+        </aside>
       </section>
       <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
     </section>
@@ -220,16 +394,33 @@
         <div class="closing__col">
           <h3>How the autopsy works</h3>
           <p>Everything on this page was computed offline in Python and written to static files. The browser only looks numbers up and draws them.</p>
-          <p>Sky positions come from NASA JPL's DE421 ephemeris through the Skyfield library, geocentric, in tropical ecliptic coordinates of date. Prices are Binance daily candles for BTCUSDT and ETHUSDT from public historical files; funding is the historical USDⓈ-M perpetual funding rate.</p>
-          <p>A position decided at the close of a day is filled at the next day's open. Each fill pays commission and slippage. Rules were written down and committed before any backtest. The development period is 2020 to 2023; the test period, 2024 to October 2026, is opened once, at the end.</p>
-          <p>Chance is the same rule on shifted calendars, or the Machine retrained on shuffled labels, a thousand times each. The p-value is one-sided, and a Holm correction covers the whole pre-registered family.</p>
+          <p>The development period runs from 2020 to 2023. The test period, from 2024 to October 2026, is opened once, at the end, after every rule and every setting was fixed. A position decided at the close of a day is filled at the next day's open, and each fill pays commission and slippage.</p>
+          <p>Futures are simulated on the spot daily candles, with the historical funding of the perpetual contract. The funding events of each day are charged on that day, which is a documented approximation of their exact times.</p>
+          <p>Chance is the same rule on shifted calendars: its daily positions are slid along the period by a random number of days, wrapping around, and run again on the same prices with the same costs. The p-value is one-sided. One Holm correction covers the whole pre-registered family, so testing many rules does not make one of them look lucky.</p>
+          <p>Each certificate also states a detection limit: the smallest daily edge this autopsy could have seen with its number of active days and its Chance spread. A smaller edge, if one exists, would pass unnoticed.</p>
+          <h3>From this build</h3>
+          <div id="closing-build"><p class="placeholder-note">The lab's own words are loaded with the data.</p></div>
+          <p id="closing-family" hidden></p>
         </div>
         <div class="closing__col">
+          <h3>Sources</h3>
+          <ul class="source-list">
+            <li>Planetary positions: NASA JPL's DE421 ephemeris, read with the Skyfield library.</li>
+            <li>Prices: Binance spot daily candles for BTCUSDT and ETHUSDT. Funding: the historical funding rates of Binance's USDⓈ-M perpetuals. Both come from Binance's public data archive: read-only files, no account, no key.</li>
+            <li>Rules: each rule's source is quoted in act II; the full table is in docs/astrologer-sources.md in the repository.</li>
+          </ul>
           <h3>Licences</h3>
-          <p>Code: MIT. Fonts: Cormorant Garamond and Source Serif 4, SIL Open Font License 1.1, served from this site. Glyphs and textures were made for the project.</p>
+          <ul class="source-list">
+            <li>Code: MIT.</li>
+            <li>Fonts: Cormorant Garamond and Source Serif 4, SIL Open Font License 1.1, served from this site.</li>
+            <li>Libraries in the page: d3-scale and d3-shape with their d3 dependencies, ISC.</li>
+            <li>Glyphs, emblem, favicon and textures: made for the project, MIT.</li>
+            <li>axe-core (MPL-2.0) is approved for accessibility tests only and is not part of the site.</li>
+          </ul>
           <h3>This build</h3>
           <dl class="build-info">
             <dt>Build</dt><dd id="build-id">not loaded</dd>
+            <dt>Package</dt><dd id="package-version">not loaded</dd>
             <dt>Data contract</dt><dd id="contract-version">not loaded</dd>
             <dt>Test period</dt><dd id="test-status">not loaded</dd>
           </dl>

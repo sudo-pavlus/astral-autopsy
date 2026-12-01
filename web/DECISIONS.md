@@ -98,6 +98,50 @@ optimistic. The fixtures therefore carry 75 curves (81 KB raw, 29 KB gzip). The 
 fewer curves, a 10-day step, or a larger Chance budget; that is a decision for the owner and the `export`
 spec, and this site reads `n_curves`, `of` and `step_days` from the data whatever they are.
 
+## Second run: acts 2 to 5, the trace panel and the closing
+
+### Contract alignment with `.kiro/specs/export/design.md`
+
+- Schema `astral-autopsy/rules` renamed to `astral-autopsy/astrologer-rules` (export R2).
+- `manifest.availability` (R3) decides the act-3 and act-4 Machine placeholders; a missing
+  `availability` counts as "not built". `manifest.methods` (R24) fills the closing section.
+- `sky/index.json` `moon_phase_names` may be `{id, name}` objects (export) or strings (older fixtures).
+- `market/dev.json`: price extents are read from `assets[a].extent`, falling back to the top-level
+  `extent`; buy-and-hold series carry `extent`, `liquidation`, `funding_paid_display`, `caveat_text`.
+- Trades may have `exit_day: null` (open at the end); `by_leverage[L].liquidation_day` is shown.
+- Chance `cloud.offsets` and `cloud.buy_and_hold_caveat_text` are typed; the caveat is drawn next to
+  the futures reference in act 4 as in act 2.
+- Certificate `lines` values may be `null` (shown as a dash); `notes.n_liquidated` and
+  `notes.detection_fraction` appear in the Autopsy notes.
+
+### Choices
+
+- **Fixtures are regenerated before every test and build run** (`pretest`, `prebuild` run
+  `scripts/make-fixtures.mjs`, which empties `tests/fixtures/data/` first). The generator is
+  seeded, so the committed files only change when the script changes. This also means the
+  committed fixtures can never drift from their generator.
+- **Steps scroll over the Stage below 960 px.** The Steps are opaque cards with a higher z-index
+  than the sticky Stage; the Steps column itself is transparent and passes pointer events through.
+  Text is never hidden under the Stage (review finding 6) and never sits over a chart.
+- **Act-2 controls move** between the Stage (>= 960 px) and a row under the act heading (< 960 px);
+  the same DOM node is moved on a `matchMedia` change, so ids stay unique.
+- **Playhead modes.** Scrolling drives the playhead until the visitor presses Play, Pause or
+  Jump to end; "Follow the scroll" hands it back. In Reduced-motion mode each Step shows a fixed
+  share of the period (1/5, 9/20, 7/10, then the whole period). Act 4's transport replays the batched cloud reveal.
+- **Trade markers** are HTML buttons over the SVG with a roving tabindex (one tab stop; arrow keys,
+  Home and End move between visible markers). 24 px targets, 44 px on coarse pointers.
+- **Small wheels** (act 2 corner, trace panel) draw only the bodies of an event at its exported
+  `lon10`; signs, leader lines and fine ticks are hidden at that size, and they never rotate.
+- **No sign or degree text for event bodies.** Deriving a sign from `lon10` would be deriving a
+  result in the browser (app design point 4), so the trace panel names the bodies and draws them.
+- **Mobile chart Stage furniture.** The futures caveat is shown in the Stage in a two-line
+  scrollable box (and in full in Step 3); the liquidation sentence is in Step 3 and the trade list,
+  while the chart keeps its blood-red mark and label.
+- **The act-5 menu is a teaser only** (no `menu/index.json` yet); the full disclaimer stands next to
+  it, so `index.html` now carries the disclaimer three times.
+- **Wheel plate.** The sign band is one engraved hatch over a subtle tonal alternation and a fixed
+  candle-lit radial gradient (the gradient does not turn with the ring).
+
 ## Contrast
 
 `check-contrast.mjs` recomputed all 27 pairs of the design's table from the token colours: all match within

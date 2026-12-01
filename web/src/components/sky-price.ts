@@ -11,15 +11,15 @@ import { scaleLinear, scaleLog } from "d3-scale";
 import { area, line } from "d3-shape";
 import { el, svg } from "../el";
 import { addDays, dayIndex } from "../data/dates";
+import { marketExtent } from "../data/lookup";
 import type { EventsFile, MarketFile, SkyEventEntry } from "../data/types";
+import { logTicks, moonMarkPlan, tickLabel, yearTicks } from "./axes";
 import { tokenPx } from "./tokens";
 
 export interface SkyPriceOptions {
   asset: string;
   periodLabel: string;
 }
-
-const TICK_FORMAT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 export interface SkyPrice {
   render(): void;
@@ -33,7 +33,7 @@ export function createSkyPrice(
   opts: SkyPriceOptions,
 ): SkyPrice {
   const closes = market.assets[opts.asset]?.close ?? [];
-  const extent = market.extent[opts.asset];
+  const extent = marketExtent(market, opts.asset);
   const T = closes.length;
   const startDay = market.start_day;
   const evOffset = dayIndex(events.start_day, startDay);
@@ -121,18 +121,23 @@ export function createSkyPrice(
     const rowLabel = (i: number, text: string): SVGTextElement =>
       svg("text", { class: "sky-price__row-label", x: x0, y: rowsTop + i * rowBlock + labelH * 0.8 }, text);
 
-    // row 0: moon phases
+    // row 0: moon phases, thinned to the available width so the row never fuses into a bar
+    const plan = moonMarkPlan((x1 - x0) / Math.max(1, T - 1), marker);
     const r0 = svg("g", { class: "sky-price__row sky-price__row--moon" });
-    r0.append(svg("line", { class: "sky-price__row-rule", x1: x0, x2: x1, y1: rowY(0), y2: rowY(0) }), rowLabel(0, "Moon phases: new (filled), full (open)"));
+    r0.append(
+      svg("line", { class: "sky-price__row-rule", x1: x0, x2: x1, y1: rowY(0), y2: rowY(0) }),
+      rowLabel(0, plan.showFull ? "Moon phases: new (filled), full (open)" : "New moons"),
+    );
     let dNew = "";
     let dFull = "";
     let dQuarter = "";
     for (const e of moon) {
       const cx = x(e.day + evOffset);
       const cy = rowY(0);
-      if (e.subtype === "new") dNew += circlePath(cx, cy, marker);
-      else if (e.subtype === "full") dFull += circlePath(cx, cy, marker);
-      else dQuarter += `M${cx.toFixed(1)} ${(cy - marker * 0.6).toFixed(1)}v${(marker * 1.2).toFixed(1)}`;
+      if (e.subtype === "new") dNew += circlePath(cx, cy, plan.r);
+      else if (e.subtype === "full") {
+        if (plan.showFull) dFull += circlePath(cx, cy, plan.r);
+      } else if (plan.showQuarter) dQuarter += `M${cx.toFixed(1)} ${(cy - marker * 0.6).toFixed(1)}v${(marker * 1.2).toFixed(1)}`;
     }
     r0.append(
       svg("path", { class: "sky-price__quarter", d: dQuarter }),
@@ -176,13 +181,13 @@ export function createSkyPrice(
 
     // ---- price plot
     const plot = svg("g", { class: "sky-price__plot" });
-    // Axis ticks of the log scale, thinned to the 1-2-5 series so labels never crowd.
-    const ticks = y.ticks(4).filter((t) => /^[125]0*(\.0*)?$/.test(String(t)) || /^0\.0*[125]$/.test(String(t)));
+    // Log-axis ticks, thinned by the available height so that labels never collide.
+    const ticks = logTicks(extent[0], extent[1], plotBottom - (plotTop + labelH), labelH * 1.4);
     for (const t of ticks) {
       const yy = y(t);
       plot.append(
         svg("line", { class: "sky-price__grid", x1: x0, x2: x1, y1: yy, y2: yy }),
-        svg("text", { class: "sky-price__tick", x: x0, y: yy - 4 }, TICK_FORMAT.format(t)),
+        svg("text", { class: "sky-price__tick", x: x0, y: yy - 4 }, tickLabel(t)),
       );
     }
     plot.append(svg("text", { class: "sky-price__axis-label", x: x1, y: plotTop + labelH * 0.8, "text-anchor": "end" }, `${opts.asset} close, USDT, log scale`));
@@ -203,15 +208,11 @@ export function createSkyPrice(
     // ---- year axis: ticks at 1 January, labels centred in each year
     const axis = svg("g", { class: "sky-price__axis" });
     axis.append(svg("line", { class: "sky-price__baseline", x1: x0, x2: x1, y1: plotBottom, y2: plotBottom }));
-    const firstYear = Number(startDay.slice(0, 4));
-    for (let yr = firstYear; ; yr++) {
-      const i0 = dayIndex(`${yr}-01-01`, startDay);
-      if (i0 > T - 1) break;
-      const i1 = Math.min(T - 1, dayIndex(`${yr + 1}-01-01`, startDay));
-      const xa = x(Math.max(0, i0));
+    for (const yt of yearTicks(startDay, T)) {
+      const xa = x(yt.start);
       axis.append(svg("line", { class: "sky-price__year-tick", x1: xa, x2: xa, y1: plotBottom, y2: plotBottom + axisH * 0.35 }));
       axis.append(
-        svg("text", { class: "sky-price__year", x: (xa + x(i1)) / 2, y: plotBottom + axisH * 0.75, "text-anchor": "middle" }, String(yr)),
+        svg("text", { class: "sky-price__year", x: (xa + x(yt.end)) / 2, y: plotBottom + axisH * 0.75, "text-anchor": "middle" }, String(yt.year)),
       );
     }
 

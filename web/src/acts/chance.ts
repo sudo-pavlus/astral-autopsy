@@ -1,0 +1,203 @@
+/**
+ * Act 4, Chance enters (Req 9). For the selected rule, asset and mode at 1x: the exported Chance
+ * cloud (Canvas, revealed in batches, static afterwards), the rule's own curve and buy-and-hold on
+ * top, the histogram of null Sharpe values with the real marker, the rank sentence and p display
+ * string, and the method text, all from the Chance file. Untestable Tests show their exported
+ * reason instead (Req 9.7). The Leverage option never changes anything here (Req 9.8, 13.4).
+ */
+import { byId } from "../el";
+import type { Loader } from "../data/loader";
+import { whenNear } from "../data/loader";
+import { availability, chancePath } from "../data/lookup";
+import type { ChanceFile, RuleEntry } from "../data/types";
+import type { Store } from "../state";
+import { observeSteps } from "../story/scroller";
+import { createCloud, type CloudView } from "../components/cloud";
+import { createControls } from "../components/controls";
+import { createHistogram, histogramTable, type Histogram } from "../components/histogram";
+import { announce } from "../components/live";
+import { errorBlock, placeholderBlock } from "../components/status";
+import { createPlayback, type Playback } from "../components/transport";
+
+const WIDE = "(min-width: 960px)";
+
+const METHOD_NOUN: Record<string, string> = {
+  circular_shift: "shifted calendars",
+  label_shuffle: "label-shuffled retrainings",
+};
+
+export interface ChanceContext {
+  loader: Loader;
+  store: Store;
+}
+
+export function initChance(ctx: ChanceContext): void {
+  whenNear(byId("chance"), () => void start(ctx));
+}
+
+async function start(ctx: ChanceContext): Promise<void> {
+  const { loader } = ctx;
+  const cloudMount = byId("chance-cloud");
+  const res = await loader.load("astrologer/rules.json", "astral-autopsy/astrologer-rules");
+  if (!res.ok) {
+    cloudMount.replaceChildren(errorBlock(res.error, () => void start(ctx)));
+    return;
+  }
+  const rules = res.value.rules;
+  if (rules.length === 0) {
+    cloudMount.replaceChildren(placeholderBlock("No Astrologer rule is in the data yet."));
+    return;
+  }
+  const s = ctx.store.get();
+  if (s.ruleId === null || !rules.some((r) => r.id === s.ruleId)) ctx.store.set({ ruleId: rules[0]!.id });
+  mount(ctx, rules);
+}
+
+function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
+  const { loader, store } = ctx;
+  const stage = byId("chance-stage");
+  const cloudMount = byId("chance-cloud");
+  const histMount = byId("chance-histogram");
+  const steps = Array.from(byId("chance-steps").querySelectorAll<HTMLElement>(".step"));
+
+  const controls = createControls({ idPrefix: "chance", rules, store, showLeverage: false });
+  const wide = window.matchMedia(WIDE);
+  const place = (): void => byId(wide.matches ? "chance-controls-stage" : "chance-controls-flow").append(controls.root);
+  place();
+  wide.addEventListener("change", place);
+
+  // Machine panel (Req 9.6): only a neutral placeholder until its Chance data exists.
+  byId("chance-machine").textContent =
+    availability(loader.manifest, "chance_machine") === "built"
+      ? "The Machine's own Chance cloud is in the data, but this theatre does not draw it yet."
+      : "The Machine has not been built, so its own cloud of label-shuffled retrainings has not gathered yet.";
+
+  let cloud: CloudView | null = null;
+  let hist: Histogram | null = null;
+  let revealedOnce = false;
+  const playback: Playback = createPlayback({
+    label: "Reveal of the Chance cloud",
+    frames: 1,
+    durationMs: 1600,
+    onFrame: (f) => cloud?.setFrame(f),
+    followsScroll: false,
+  });
+  byId("chance-transport").append(playback.root);
+
+  const reduced = (): boolean => store.get().motion === "reduced";
+  const reveal = (): void => {
+    if (!cloud) return;
+    revealedOnce = true;
+    if (reduced()) playback.jumpTo(cloud.batches);
+    else {
+      playback.jumpTo(0);
+      playback.play();
+    }
+  };
+
+  let currentView = "cloud";
+  const applyStep = (i: number): void => {
+    stage.dataset["step"] = String(i);
+    if (stage.dataset["view"] !== "untestable" && stage.dataset["view"] !== "missing") {
+      currentView = i >= 2 ? "histogram" : "cloud";
+      stage.dataset["view"] = currentView;
+    }
+    if (!revealedOnce) reveal();
+  };
+  let handle = observeSteps(steps, applyStep, wide.matches ? undefined : "-80% 0px -20% 0px");
+  wide.addEventListener("change", () => {
+    handle.disconnect();
+    handle = observeSteps(steps, applyStep, wide.matches ? undefined : "-80% 0px -20% 0px");
+  });
+
+  const levNote = byId("chance-lev-note");
+  const syncLev = (): void => {
+    const s = store.get();
+    levNote.hidden = !(s.mode === "futures" && s.leverage !== "1");
+  };
+
+  const set = (id: string, text: string | null | undefined): void => {
+    const n = byId(id);
+    n.textContent = text ?? "";
+    n.hidden = !text;
+  };
+
+  let token = 0;
+  let first = true;
+  const tableDetails = byId<HTMLDetailsElement>("chance-table");
+  const tableBody = byId("chance-table-body");
+  let current: ChanceFile | null = null;
+  tableDetails.addEventListener("toggle", () => {
+    if (tableDetails.open && current && !tableBody.firstChild) {
+      const t = histogramTable(current.dev);
+      tableBody.append(t ?? placeholderBlock("No histogram for this Test."));
+    }
+  });
+
+  const load = async (): Promise<void> => {
+    const s = store.get();
+    if (s.ruleId === null) return;
+    const my = ++token;
+    syncLev();
+    const path = chancePath(s.ruleId, s.asset, s.mode);
+    cloud?.destroy();
+    hist?.destroy();
+    cloud = null;
+    hist = null;
+    current = null;
+    tableBody.replaceChildren();
+    byId("chance-caption-title").textContent = `${s.ruleId}, ${s.asset}, ${s.mode}, 1x`;
+    if (!loader.has(path)) {
+      stage.dataset["view"] = "missing";
+      byId("chance-missing").replaceChildren(placeholderBlock(`No Chance file was exported for ${s.ruleId} on ${s.asset} in ${s.mode} mode.`));
+      for (const id of ["chance-method", "chance-count", "chance-rank", "chance-p", "chance-median", "chance-caveat", "chance-rank-step", "chance-p-step"]) set(id, null);
+      return;
+    }
+    cloudMount.dataset["state"] = "loading";
+    const res = await loader.load(path, "astral-autopsy/chance");
+    if (my !== token) return;
+    if (!res.ok) {
+      stage.dataset["view"] = "missing";
+      byId("chance-missing").replaceChildren(errorBlock(res.error, () => void load()));
+      return;
+    }
+    const file = res.value;
+    current = file;
+    const dev = file.dev;
+    set("chance-method", dev.method_text);
+    if (dev.untestable || !dev.cloud || !dev.histogram) {
+      stage.dataset["view"] = "untestable";
+      byId("chance-untestable-text").textContent = dev.untestable_text ?? "This Test has no Chance comparison in the data.";
+      for (const id of ["chance-count", "chance-rank", "chance-p", "chance-median", "chance-caveat", "chance-rank-step", "chance-p-step"]) set(id, null);
+      set("chance-untestable-step", dev.untestable_text);
+      playback.setFrames(1);
+      return;
+    }
+    set("chance-untestable-step", null);
+    stage.dataset["view"] = currentView;
+    const c = dev.cloud;
+    const noun = METHOD_NOUN[dev.method] ?? "Chance runs";
+    set("chance-count", `${c.n_curves} of ${c.of} ${noun} shown, one point per ${c.step_days} days.`);
+    set("chance-caveat", c.buy_and_hold_caveat_text ?? dev.buy_and_hold_caveat_text ?? null);
+    set("chance-rank", dev.rank_text);
+    set("chance-p", dev.p_display ? `One-sided p = ${dev.p_display}` : null);
+    set("chance-rank-step", dev.rank_text);
+    set("chance-p-step", dev.p_display ? `One-sided p = ${dev.p_display}` : null);
+    set("chance-median", dev.median_display ? `Chance's median Sharpe ratio: ${dev.median_display}` : null);
+    cloudMount.dataset["state"] = "ready";
+    cloud = createCloud(cloudMount, c, { startDay: loader.manifest.periods.dev.start_day, oracleLabel: "The rule", altText: dev.alt_text });
+    hist = createHistogram(histMount, dev, dev.real_sharpe_display ? `The rule: ${dev.real_sharpe_display}` : "The rule");
+    playback.setFrames(cloud.batches + 1);
+    // A Test reached again after its reveal is drawn at once; the first one is revealed on its Step.
+    if (revealedOnce) playback.jumpTo(cloud.batches);
+    else if (handle.active >= 0) reveal();
+    else cloud.setFrame(0);
+    if (!first) announce(dev.alt_text);
+    first = false;
+  };
+  store.subscribe((n, p) => {
+    if (n.ruleId !== p.ruleId || n.asset !== p.asset || n.mode !== p.mode) void load();
+    else if (n.leverage !== p.leverage) syncLev();
+  });
+  void load();
+}
