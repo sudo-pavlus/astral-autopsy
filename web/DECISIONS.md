@@ -10,7 +10,8 @@ approved, what was installed, and the choices made while building the first part
 Vite + plain TypeScript (strict) + D3 modules + Canvas 2D for the Chance cloud; Vitest for unit tests;
 self-hosted OFL fonts Cormorant Garamond and Source Serif 4 from Fontsource npm packages (no request to
 Google or any other origin). axe-core is allowed as a test-only devDependency (MPL-2.0, owner decision);
-it is **not installed yet** because this run has no browser test that could use it.
+it is installed as a devDependency (4.14.0) and used only by `scripts/axe-scan.mjs`, which injects it into a
+test browser; it never reaches the built site.
 
 Node.js: 26 (`web/.nvmrc`, `engines: ">=26 <27"`); built and tested with v26.13.1, npm 11.20.0.
 
@@ -28,6 +29,7 @@ Direct dependencies, each checked with `npm --prefix web view <pkg> license`:
 | typescript | 7.0.2 | Apache-2.0 | build | `tsc --noEmit` strict type check |
 | vitest | 5.1.2 | MIT | test | unit tests |
 | playwright-core | 1.65.1 | Apache-2.0 | test | screenshot review script `scripts/shoot.mjs` with the system Chromium (no browser download); added by the orchestrator |
+| axe-core | 4.14.0 | MPL-2.0 (owner decision: tests only) | test | accessibility scan `scripts/axe-scan.mjs` (WCAG 2.1 A/AA) at 1440 and 375 px; added by the orchestrator |
 | @types/d3-scale | 4.0.9 | MIT | build (types only) | types for d3-scale; reason: strict TypeScript |
 | @types/d3-shape | 3.2.0 | MIT | build (types only) | types for d3-shape; reason: strict TypeScript |
 

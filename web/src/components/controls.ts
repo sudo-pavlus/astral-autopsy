@@ -35,9 +35,9 @@ export function createControls(opts: ControlsOptions): Controls {
   const rule = el("select", { class: "control__select", id: `${p}-rule`, name: `${p}-rule` });
   for (const r of opts.rules) rule.append(el("option", { value: r.id, "aria-label": `${r.rule_name ?? r.id} (${r.id})` }, r.rule_name ?? r.id));
   const asset = el("select", { class: "control__select", id: `${p}-asset`, name: `${p}-asset` });
-  for (const a of ASSETS) asset.append(el("option", { value: a, "aria-label": assetName(a) }, ASSET_SHORT[a]));
+  for (const a of ASSETS) asset.append(el("option", { value: a, "aria-label": `${ASSET_SHORT[a]}, ${assetName(a)}` }, ASSET_SHORT[a]));
   const mode = el("select", { class: "control__select", id: `${p}-mode`, name: `${p}-mode` });
-  for (const m of MODES) mode.append(el("option", { value: m, "aria-label": MODE_FULL[m] }, MODE_SHORT[m]));
+  for (const m of MODES) mode.append(el("option", { value: m, "aria-label": `${MODE_SHORT[m]}, ${MODE_FULL[m]}` }, MODE_SHORT[m]));
 
   const fields: HTMLElement[] = [
     el("div", { class: "control control--rule" }, el("label", { class: "control__label", for: rule.id }, "Rule"), rule),
