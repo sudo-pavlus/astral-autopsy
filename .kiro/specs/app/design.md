@@ -16,7 +16,7 @@ Written before the design, as `working-style.md` requires. Each item says what a
 6. **Keeping words consistent with numbers.** If the JavaScript writes "Cause of death: chance" when `p_holm >= 0.05`, the words and the Python verdict can disagree (for example on a tie, a pending Family or an untestable Test). The Site therefore inserts only Generated text and Display strings from the data, never branches on a numeric comparison (Req 4.6), and a static check forbids verdict phrases in the source (Req 4.2, 25.6). A browser test compares every shown number with its Display string (Req 25.5).
 7. **Sealed test period.** The Site must ship before the final evaluation and must not leak or imply anything about 2024–2026. A placeholder zero, an empty 2024–2026 axis, or a "coming soon: alive?" teaser would all imply something. Sealed blocks are the exact object `{"status": "sealed"}` and render as a seal (Req 3). The Build does not depend on the state, so the final evaluation is a data-only change.
 8. **A polished look without a designer.** The owner dislikes amateur output, and nobody on the project is a designer. Typical amateur signs: too many fonts and colours, default browser controls, glow effects, emoji glyphs, inconsistent spacing, text over busy textures, chart-library default styling, legends instead of direct labels. The design restricts every visual value to Tokens (Req 15.6), uses two typefaces, a 4 px spacing scale, one light source per Stage, SVG glyphs instead of emoji, hand-styled controls, and an explicit screenshot review by the owner before publication (Req 15.8). Zodiac and planet characters (U+2648–2653, U+2609 etc.) render as colour emoji on iOS and Android unless a text font covers them; the design draws them as SVG symbols.
-9. **Contrast on near-black.** Several palette colours are close to the AA limit on the background: muted `#8c7764` is 4.56:1 on `#0f0d0b` and 3.86:1 on raised `#211f1d`. Any texture, alpha or lighter panel under muted text pushes it below 4.5:1. The contrast table below is the rulebook, and a check recomputes it (Req 25.7).
+9. **Contrast on a dark night.** Every texture, alpha or light under small coloured text lowers its contrast. In the first (umber) palette muted was 4.56:1 on the background and failed on raised panels; the cosmic night palette of 2026-12-02 gives muted 6.16:1 on bg and 5.59:1 on raised, and the nebula and candle light still take it down to 4.69:1 in the worst stacked case. The contrast table below is the rulebook, and a check recomputes it and the composites (Req 25.7).
 10. **Caching on GitHub Pages.** Pages serves files with a short cache lifetime (10 minutes, as far as I know; not verified in this session). A visitor who loads `manifest.json` from one build and a run file from the previous build would combine mismatched numbers. Every request carries the file's content hash as a query string, and every file declares the `build_id` (Req 2.6, 2.7).
 11. **Reduced motion and scroll-driven storytelling.** A story that only advances by scrubbing excludes keyboard, screen-reader and reduced-motion users. Every Step state is reachable through Steps alone, and acts with a playhead have play, pause and jump controls (Req 5.6, 18.2).
 12. **Deterministic, byte-identical export.** tech.md requires identical JSON for identical inputs. Python's `json.dumps` writes `-0.0`, `NaN` and long float reprs unless told otherwise. The contract requires rounding before serialisation, `-0.0` normalised to `0.0`, `allow_nan=False`, sorted keys, no wall-clock time, and a `build_id` derived from inputs only.
@@ -400,61 +400,67 @@ The Site disables an option combination that is neither in `combos` nor valid (R
 
 ### Concept
 
-A candlelit anatomy theatre: the page is a dark, steep auditorium; each act's Stage is the dissecting table under one warm light. Figures (the wheel, curves, certificates) emerge from shadow. References: Rembrandt's *The Anatomy Lesson of Dr. Tulp* (1632), Caravaggio's lighting, engraved anatomical plates and 17th-century printed broadsides for type. The look comes from restraint: near-black, one warm light, gold hairlines, serif type, a lot of empty dark space.
+An anatomy theatre inside an old observatory, at night: the page is a dark, steep auditorium under a cold violet-blue sky; each act's Stage is the dissecting table under one warm candle. Figures (the wheel, curves, certificates) emerge from shadow like engraved star-atlas plates. References: Rembrandt's *The Anatomy Lesson of Dr. Tulp* (1632), engraved star atlases (Bayer's *Uranometria*, 1603; Hevelius's *Firmamentum*, 1690), engraved anatomical plates and 17th-century printed broadsides for type. The look comes from restraint: deep indigo night, one small warm light, gold hairlines, serif type, square plates, a lot of empty dark space.
+
+**Palette change (2026-12-02).** The first palette was the owner's "Caravaggio" desktop theme (umber on near-black). After viewing the built site, the owner asked for "a more cosmic purple-blue theme". The backgrounds, text, muted, verdigris, bruise and blood tokens moved to the cosmic night below; gold stays the Astrologer and the candle, blood red stays for verdicts, causes and liquidations, sage stays LONG. This palette supersedes the hex values listed in requirements.md Req 15.1 and the "pale umber" of Req 15.2 (Chance is now a pale cool lavender); the requirements text is to be updated in a later step. What the night must not become: no neon glow, no gradient text, no glassmorphism, no rounded pill buttons.
 
 ### Colour tokens
 
 ```css
---c-bg: #0f0d0b;        --c-bg-darker: #090807;   --c-raised: #211f1d;
---c-text: #e8d8bb;      --c-text-bright: #fff0d1; --c-muted: #8c7764;
+--c-bg: #0b0a1a;        --c-bg-darker: #06050f;   --c-raised: #17152e;
+--c-text: #dcdcf0;      --c-text-bright: #f4f2ff; --c-muted: #8f8cb8;
 --c-gold: #bb9b81;      --c-gold-bright: #e0c278;
---c-blood: #c76552;     --c-verdigris: #86a79e;   --c-bruise: #b18a9b;   --c-sage: #9caa77;
+--c-blood: #d6725e;     --c-verdigris: #7fb2b4;   --c-bruise: #a98ae6;   --c-sage: #9caa77;
 ```
+
+Changes from the umber palette: bg `#0f0d0b` → `#0b0a1a`, darker `#090807` → `#06050f`, raised `#211f1d` → `#17152e`, text `#e8d8bb` → `#dcdcf0`, bright `#fff0d1` → `#f4f2ff`, muted `#8c7764` → `#8f8cb8`, blood `#c76552` → `#d6725e` (a little lighter, so that it keeps 4.5:1 over the nebula and the candle light), verdigris `#86a79e` → `#7fb2b4` (cooler), bruise `#b18a9b` → `#a98ae6` (a clear violet). Gold, gold bright and sage are unchanged.
 
 Roles:
 
 | Role | Token |
 |---|---|
-| Page background | `--c-bg`; Stage surround and vignette edge `--c-bg-darker` |
+| Page background | `--c-bg` with the faint nebula; Stage surround and vignette edge `--c-bg-darker` |
 | Panels, certificates, trace panel, menus | `--c-raised` |
 | Body text | `--c-text`; headings and key numbers `--c-text-bright` |
-| Secondary text, axis labels, captions | `--c-muted` (on `--c-bg` or `--c-bg-darker` only) |
+| Secondary text, axis labels, captions | `--c-muted` (normal text on `--c-bg` or `--c-bg-darker`; on `--c-raised` only large text) |
 | Astrologer | `--c-gold-bright` line, `--c-gold` labels and hairlines |
 | Machine | `--c-verdigris`; in-sample dashed, walk-forward solid |
-| Chance | `--c-muted` at alpha 0.14 per cloud curve (`--c-chance-curve`); histogram bars `--c-muted` at alpha 1 |
+| Chance | `--c-muted` at alpha 0.16 per cloud curve (`--c-chance-curve`), a pale cool lavender; histogram bars `--c-muted` at alpha 1 |
 | Verdict cause, liquidation markers | `--c-blood` |
 | Buy-and-hold reference | `--c-text` at alpha 0.5, dotted (`--c-reference`), labelled "reference only" |
-| LONG / SHORT windows (bands) | `--c-sage` / `--c-bruise` at alpha 0.12 fills, with full-alpha edge ticks and text labels |
+| LONG / SHORT windows (bands) | `--c-sage` at alpha 0.12 / `--c-bruise` at alpha 0.13 fills, with full-alpha edge ticks and text labels |
 | Sealed state | `--c-gold` wax-seal glyph on `--c-raised` |
 | Focus ring | `--c-gold-bright`, 2 px, 2 px offset |
+| Night sky | nebula `--c-bruise` at alpha 0.06 and `--c-muted` at alpha 0.05; stars `--c-text-bright` at 0.35, `--c-text` at 0.2, `--c-muted` at 0.3 |
 
-Derived alpha Tokens are defined in `tokens.css` only (`--c-chance-curve: rgb(140 119 100 / 0.14)` etc., Req 15.1).
+Derived alpha Tokens are defined in `tokens.css` only (`--c-chance-curve: rgb(143 140 184 / 0.16)` etc.).
 
 ### Contrast
 
-WCAG 2.x contrast ratios, `(L1 + 0.05) / (L2 + 0.05)` with sRGB relative luminance. **Computed by hand in this session** (no shell was available) and rounded to two decimals; `check-contrast.mjs` recomputes every value and fails on a difference above 0.01 (Req 25.7). Treat them as unverified until that script runs.
+WCAG 2.x contrast ratios, `(L1 + 0.05) / (L2 + 0.05)` with sRGB relative luminance, rounded to two decimals. `check-contrast.mjs` recomputes every value from `tokens.css` and fails on a difference above 0.01 (Req 25.7); the values below are its output for the 2026-12-02 palette.
 
-Relative luminance used: bg 0.00414, darker 0.00247, raised 0.01392, text 0.69857, bright 0.88184, muted 0.19689, gold 0.35593, gold-bright 0.55787, blood 0.22059, verdigris 0.35174, bruise 0.29891, sage 0.37149.
+Relative luminance used: bg 0.00363, darker 0.00182, raised 0.00916, text 0.72693, bright 0.89957, muted 0.28056, gold 0.35593, gold-bright 0.55787, blood 0.27139, verdigris 0.39648, bruise 0.32325, sage 0.37149.
 
-| Foreground | on bg `#0f0d0b` | on darker `#090807` | on raised `#211f1d` | Allowed use |
+| Foreground | on bg `#0b0a1a` | on darker `#06050f` | on raised `#17152e` | Allowed use |
 |---|---|---|---|---|
-| text `#e8d8bb` | 13.83 | 14.27 | 11.71 | all text, all backgrounds |
-| bright text `#fff0d1` | 17.21 | 17.76 | 14.58 | all text, all backgrounds |
-| muted `#8c7764` | **4.56** | 4.71 | **3.86** | normal text on bg/darker only; on raised only large text (≥ 24 px) or non-text |
-| gold `#bb9b81` | 7.50 | 7.74 | 6.35 | all text |
-| gold bright `#e0c278` | 11.23 | 11.58 | 9.51 | all text |
-| blood red `#c76552` | **5.00** | 5.16 | **4.23** | normal text on bg/darker; on raised only large text (≥ 24 px) or non-text |
-| verdigris `#86a79e` | 7.42 | 7.66 | 6.29 | all text |
-| bruise `#b18a9b` | 6.45 | 6.65 | 5.46 | all text |
-| sage `#9caa77` | 7.79 | 8.03 | 6.59 | all text |
+| text `#dcdcf0` | 14.49 | 14.99 | 13.13 | all text, all backgrounds |
+| bright text `#f4f2ff` | 17.71 | 18.33 | 16.05 | all text, all backgrounds |
+| muted `#8f8cb8` | 6.16 | 6.38 | 5.59 | normal text on bg/darker only; on raised only large text (≥ 24 px) or non-text |
+| gold `#bb9b81` | 7.57 | 7.83 | 6.86 | all text |
+| gold bright `#e0c278` | 11.33 | 11.73 | 10.28 | all text |
+| blood red `#d6725e` | 5.99 | 6.20 | 5.43 | normal text on bg/darker; on raised only large text (≥ 24 px) or non-text |
+| verdigris `#7fb2b4` | 8.33 | 8.62 | 7.55 | all text |
+| bruise `#a98ae6` | 6.96 | 7.20 | 6.31 | all text |
+| sage `#9caa77` | 7.86 | 8.13 | 7.12 | all text |
 
 Consequences:
 
-- Muted is 0.06 above the 4.5:1 limit on bg. It must never sit on a texture, a gradient light or `--c-raised`. Axis labels and captions in muted are placed on plain `--c-bg`.
-- The verdict cause (blood red) on a certificate (`--c-raised`) is set at ≥ 24 px display size, which needs 3:1; 4.23 passes. Smaller blood-red text on certificates is not allowed; use `--c-text` with a blood-red rule or mark instead.
-- Dark text on light fills (buttons in gold bright with `--c-bg-darker` text) has the same ratio as the reverse pair: 11.58.
-- Chart lines need 3:1 against their background (Req 19.2): every oracle colour passes on all three backgrounds. Individual Chance cloud curves at alpha 0.14 are deliberately below 3:1; they are a texture whose information (the distribution) is also given by the histogram, the rank text and the table view, so no information depends on seeing one curve.
-- Textures and the candle light may raise the background luminance under text by at most the amount that keeps `--c-text` above 7:1 (a composite background no lighter than `#3a332c`, contrast about 7.6:1 against text; to be computed by the check script). No texture or light sits under muted, blood red or bruise text (Req 15.5).
+- Every text colour now passes 4.5:1 on all three plain backgrounds. Muted and blood red keep the old restriction on `--c-raised` anyway (large text or non-text only), because raised panels carry the grain and can catch the candle light, and the restriction costs nothing: no muted or blood-red small text sits on a raised panel today.
+- The verdict cause (blood red) on a certificate (`--c-raised`) is set at ≥ 24 px display size. Smaller blood-red text on certificates is not allowed; use `--c-text` with a blood-red rule or mark instead.
+- Dark text on light fills (buttons in gold bright with `--c-bg-darker` text) has the same ratio as the reverse pair: 11.73.
+- Chart lines need 3:1 against their background (Req 19.2): every oracle colour passes on all three backgrounds. Individual Chance cloud curves at alpha 0.16 are deliberately below 3:1; they are a texture whose information (the distribution) is also given by the histogram, the rank text and the table view, so no information depends on seeing one curve. The cloud is drawn in muted, which is darker than gold bright, so even where many curves overlap the cloud stays dimmer than the rule's curve.
+- **Composite limit under text.** The nebula, the candle light and the grain may sit under text only while every composite keeps `--c-text` and `--c-text-bright` at ≥ 7:1 and every other text colour allowed on that surface at ≥ 4.5:1 (≥ 3:1 for the large-text-only colours on raised). `check-contrast.mjs` tests the worst cases: candle light over bg; both nebula peaks stacked over bg (pessimistic: the peaks are placed apart); candle light on top of both nebula peaks (lightest composite on bg, about `#2a2533`; blood red 4.56, muted 4.69); grain at its maximum alpha over raised; candle light on grain over raised (about `#322c38`; bruise 4.81, blood red as large text 4.14).
+- **Stars never sit under text.** The starfield is not part of any composite because it is only used where there is no text: the empty top padding of each act, of the opening and of the closing, and behind the act-1 wheel, faded out above the wheel caption. No texture or light sits under muted, blood-red or bruise text beyond the composites tested above (Req 15.5).
 
 ### Typography scale
 
@@ -481,9 +487,11 @@ Line heights: body 1.55, lead 1.45, headings 1.1. Measure: 60–68 characters fo
 
 ### Light and textures
 
-- **Candle light:** a radial gradient (`--c-gold-bright` at alpha ≤ 0.08 → transparent) behind the active Stage element, plus a page vignette to `--c-bg-darker`. When a Step activates, the light moves to its subject (transform and opacity only).
+- **Candle light:** a radial gradient (`--c-gold-bright` at alpha ≤ 0.08 → transparent) behind the active Stage element: a small warm pool on a cold night. When a Step activates, the light moves to its subject (transform and opacity only).
+- **Night sky:** a fixed layer behind all content with two very soft radial gradients (the nebula: `--c-bruise` at alpha 0.06 toward the upper right, `--c-muted` at alpha 0.05 toward the lower left; the token rule caps them at 0.10) and the page vignette to `--c-bg-darker`. The nebula is near-plain and may sit under text within the composite limit in "Contrast".
+- **Starfield:** CSS only (`--tex-stars`): six layered radial-gradient dots of 0.5–1 px with co-prime tile sizes, at alpha ≤ 0.35, no image download, no animation. Used only where there is no text: a band in the empty top padding of each act, the opening and the closing (faded at both edges by a mask), and behind the act-1 wheel (faded out above the caption, hidden when the Stage shows the price view).
 - **Flicker:** decorative only, luminance change ≤ 5%, below 1 Hz, driven by a seeded PRNG in `motion.ts` (the only allowed randomness; it never touches data). Off in Reduced-motion mode.
-- **Parchment grain:** a small tiled noise texture (generated for the project, WebP or PNG, ≤ 30 KB) at low alpha on `--c-raised` panels, kept within the contrast limit above.
+- **Parchment grain:** a small tiled noise texture (generated for the project, PNG, ≤ 30 KB) in warm gold at low alpha on `--c-raised` panels, kept within the contrast limit above. It stays warm on the violet plates: the plates are lit by the candle.
 - **Engraving:** hatching patterns (SVG patterns made for the project) on the wheel's outer ring, certificate borders and section dividers.
 - **Images:** optional public-domain paintings or engravings, desaturated and darkened, only as background figures outside text areas, each listed in `web/ASSETS.md` (open question 8).
 - **Glyphs:** zodiac signs, planets and ℞ drawn as one SVG sprite (`glyphs.svg`, made for the project in an engraved line style), each `<use>` with an accessible text equivalent (Req 19.9).
@@ -491,7 +499,7 @@ Line heights: body 1.55, lead 1.45, headings 1.1. Measure: 60–68 characters fo
 ### Charts
 
 - No legend boxes: every series has a direct label at its right end (Req 19.6), plus a distinct line style (Astrologer solid 2 px, Machine walk-forward solid 2 px verdigris, Machine in-sample dashed, buy-and-hold dotted, Chance hairline cloud).
-- Gridlines: horizontal only, `--c-muted` at alpha 0.15, non-text. Axes in `--t-small` muted on plain `--c-bg`.
+- Gridlines: horizontal only, `--c-muted` at alpha 0.14, non-text. Axes in `--t-small` on a dark halo.
 - Equity and price y axes are logarithmic (crypto prices span about 10× over 2020–2023), labelled "log scale". Ticks come from the exported extents.
 - The equity start line (1.0×) is a gold hairline.
 - Liquidation: a blood-red vertical rule and a small engraved cross mark at the liquidation day, with the exported liquidation text as its label.
@@ -628,7 +636,7 @@ Fixture data is synthetic: random-looking but seeded numbers generated by a smal
 
 ## Known limitations and unverified points
 
-- Contrast values were computed by hand; the check script must confirm them before they are relied on.
+- Contrast values are the output of `check-contrast.mjs`; the starfield is kept out of text areas by placement, which the script cannot verify (it is checked in the screenshot review).
 - Library versions, bundle sizes and GitHub Pages cache and size limits are from memory and were not verified in this session (no shell or network).
 - The act-1 sky is at 00:00 UTC of the visitor's current UTC date, which lies 0 to 24 hours before the visitor's moment; the Moon can be up to about 13° (one day of its motion) from its position "tonight".
 - Retrograde flags for planets other than Mercury need an addition to the sky-events API.

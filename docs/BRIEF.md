@@ -53,14 +53,18 @@ permutations). Results are exported as static JSON. The browser **computes nothi
 story, the wheel, the charts and looks up precomputed results. Hosted as a static site on GitHub Pages (free, no
 server, must stay up until 2027-01-29). Streamlit is dropped. The user-rule form is a menu, not free text.
 
-**Visual direction (from the owner's own taste).** The owner's desktop theme is "Caravaggio": Baroque chiaroscuro,
-warm candlelight on near-black. The site should feel like a **candlelit anatomy theatre** (Rembrandt's *The Anatomy
-Lesson of Dr. Tulp* lit like a Caravaggio): deep dark background, warm gold and umber light, figures emerging from
-shadow, serif display type, subtle parchment/engraving textures. Starting palette (the owner's theme tokens):
-background #0f0d0b, darker #090807, raised #211f1d, text #e8d8bb, bright text #fff0d1, muted #8c7764,
-accent gold #bb9b81 / #e0c278, blood red #c76552, verdigris #86a79e, bruise #b18a9b, sage #9caa77. Chance's cloud of
-curves in pale umber; the Astrologer in gold; the Machine in cold verdigris; verdicts in blood red. The bar is
-"polished, not amateur" — the owner explicitly dislikes amateur-looking output.
+**Visual direction.** First version (from the owner's own taste): the owner's desktop theme is "Caravaggio",
+Baroque chiaroscuro, warm candlelight on near-black, and the site was built as a **candlelit anatomy theatre**
+(Rembrandt's *The Anatomy Lesson of Dr. Tulp*) in that umber palette (background #0f0d0b, text #e8d8bb, gold
+#bb9b81 / #e0c278, blood red #c76552, verdigris #86a79e, bruise #b18a9b, sage #9caa77).
+**Changed 2026-12-02, at the owner's request after viewing the site ("a more cosmic purple-blue theme"):** the
+anatomy theatre now stands in an old observatory at night. Deep indigo-violet night backgrounds (#0b0a1a, raised
+#17152e), cool pale text, a faint nebula and a static CSS starfield kept away from text. One warm candle stays: gold
+is still the Astrologer, blood red still marks verdicts, causes and liquidations, the Machine is a cooler verdigris,
+SHORT windows a clear violet, LONG sage, Chance a pale cool lavender cloud. Engraved hairlines, hatching, square
+plates, serif type, wax seal and certificates stay; no neon glow, gradient text, glassmorphism or pill buttons. The
+token values are in `.kiro/specs/app/design.md`, "Colour tokens". The bar is "polished, not amateur" — the owner
+explicitly dislikes amateur-looking output.
 
 **Short cost:** historical Binance USDⓈ-M perpetual funding rates (data.binance.vision, futures/um/monthly/fundingRate,
 no key), applied daily to open positions (shorts pay or receive as recorded; longs in futures mode too).

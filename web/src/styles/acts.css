@@ -138,6 +138,24 @@
   to { opacity: calc(1 - var(--flicker-depth)); }
 }
 
+/* the night behind the wheel: static stars, faded out above the caption; gone for the price view */
+.stage--wheel::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background-image: var(--tex-stars);
+  background-size: var(--tex-stars-size);
+  -webkit-mask-image: var(--mask-wheel-sky);
+  mask-image: var(--mask-wheel-sky);
+  transition: opacity var(--d-long) var(--ease-out);
+  pointer-events: none;
+}
+
+.stage--wheel:not([data-view="wheel"])::before {
+  opacity: 0;
+}
+
 .stage__view {
   position: absolute;
   inset: 0;

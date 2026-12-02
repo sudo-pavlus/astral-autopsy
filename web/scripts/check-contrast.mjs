@@ -1,12 +1,17 @@
 // Contrast check (Req 19.2, 25.7). No dependencies. Usage: node web/scripts/check-contrast.mjs
 //
-// 1. Reads the palette from web/src/styles/tokens.css and checks it equals Req 15.1.
-// 2. Checks every derived rgb(... / a) token uses a palette colour (Req 15.1).
+// 1. Reads the palette from web/src/styles/tokens.css and checks it equals the palette of
+//    design.md "Colour tokens" (the cosmic night palette of 2026-12-02, which replaced the
+//    umber palette of Req 15.1 at the owner's request).
+// 2. Checks every derived rgb(... / a) token uses a palette colour.
 // 3. Reads the contrast table from .kiro/specs/app/design.md ("### Contrast"), recomputes every
 //    WCAG 2.x ratio from the token colours, and fails if a value differs by more than 0.01 or an
 //    allowed pair falls below its threshold (4.5 normal text; 3.0 large text and non-text).
-// 4. Checks the composites the design allows under text: candle light over --c-bg and the
-//    parchment grain over --c-raised must keep --c-text above 7:1 (design "Contrast").
+// 4. Checks the composites the design allows under text (design "Contrast"): the nebula and the
+//    candle light over --c-bg, and the parchment grain (and the light on it) over --c-raised.
+//    --c-text and --c-text-bright must stay at or above 7:1 on each, and every other text colour
+//    allowed on that background at or above 4.5:1. The stars are not checked here because they
+//    never sit under text.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -17,10 +22,10 @@ const errors = [];
 const out = [];
 
 const PALETTE = {
-  "--c-bg": "#0f0d0b", "--c-bg-darker": "#090807", "--c-raised": "#211f1d",
-  "--c-text": "#e8d8bb", "--c-text-bright": "#fff0d1", "--c-muted": "#8c7764",
-  "--c-gold": "#bb9b81", "--c-gold-bright": "#e0c278", "--c-blood": "#c76552",
-  "--c-verdigris": "#86a79e", "--c-bruise": "#b18a9b", "--c-sage": "#9caa77",
+  "--c-bg": "#0b0a1a", "--c-bg-darker": "#06050f", "--c-raised": "#17152e",
+  "--c-text": "#dcdcf0", "--c-text-bright": "#f4f2ff", "--c-muted": "#8f8cb8",
+  "--c-gold": "#bb9b81", "--c-gold-bright": "#e0c278", "--c-blood": "#d6725e",
+  "--c-verdigris": "#7fb2b4", "--c-bruise": "#a98ae6", "--c-sage": "#9caa77",
 };
 
 const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -33,7 +38,7 @@ const r2 = (x) => Math.round(x * 100) / 100;
 // 1. palette
 const tok = {};
 for (const m of tokens.matchAll(/(--c-[a-z-]+):\s*(#[0-9a-f]{6})\s*;/gi)) tok[m[1]] = m[2].toLowerCase();
-for (const [k, v] of Object.entries(PALETTE)) if (tok[k] !== v) errors.push(`tokens.css ${k} is ${tok[k]}, Req 15.1 says ${v}`);
+for (const [k, v] of Object.entries(PALETTE)) if (tok[k] !== v) errors.push(`tokens.css ${k} is ${tok[k]}, design "Colour tokens" says ${v}`);
 const extraHex = Object.keys(tok).filter((k) => !(k in PALETTE));
 if (extraHex.length) errors.push(`tokens.css defines hex colours outside the palette: ${extraHex.join(", ")}`);
 
@@ -91,26 +96,41 @@ const alphaTok = (name) => {
   return { rgb: [Number(m[1]), Number(m[2]), Number(m[3])], a: Number(m[4]) };
 };
 const light = alphaTok("--c-light");
+const nebV = alphaTok("--c-nebula-violet");
+const nebB = alphaTok("--c-nebula-blue");
 const grainMax = Number(tokens.match(/--grain-alpha-max:\s*([0-9.]+)/)?.[1] ?? NaN);
 const bg = hexToRgb(PALETTE["--c-bg"]), raised = hexToRgb(PALETTE["--c-raised"]);
-const text = hexToRgb(PALETTE["--c-text"]);
+const goldBright = hexToRgb(PALETTE["--c-gold-bright"]);
+const over = (t, base) => (t ? blend(t.rgb, t.a, base) : base);
+// [name, composite, surface] — surface decides which text colours may sit there (design "Contrast").
 const composites = [];
-if (light) composites.push(["candle light over --c-bg", blend(light.rgb, light.a, bg)]);
-if (Number.isFinite(grainMax)) composites.push(["grain (max alpha) over --c-raised", blend(hexToRgb(PALETTE["--c-gold-bright"]), grainMax, raised)]);
+if (light) composites.push(["candle light over --c-bg", over(light, bg), "bg"]);
+if (nebV && nebB) {
+  // Worst case: both nebula peaks on the same point (they are placed apart, so this is pessimistic).
+  const neb = over(nebB, over(nebV, bg));
+  composites.push(["nebula peaks over --c-bg", neb, "bg"]);
+  if (light) composites.push(["candle light + nebula peaks over --c-bg", over(light, neb), "bg"]);
+}
+if (Number.isFinite(grainMax)) composites.push(["grain (max alpha) over --c-raised", blend(goldBright, grainMax, raised), "raised"]);
 else errors.push("tokens.css: --grain-alpha-max not found");
 // Stacked worst case: the light can fall on a raised panel with grain.
-if (light && Number.isFinite(grainMax)) composites.push(["light + grain over --c-raised", blend(light.rgb, light.a, blend(hexToRgb(PALETTE["--c-gold-bright"]), grainMax, raised))]);
-for (const [name, c] of composites) {
+if (light && Number.isFinite(grainMax)) composites.push(["light + grain over --c-raised", over(light, blend(goldBright, grainMax, raised)), "raised"]);
+const TEXT_ON = {
+  bg: [["--c-text", 7], ["--c-text-bright", 7], ["--c-muted", 4.5], ["--c-gold", 4.5], ["--c-gold-bright", 4.5],
+    ["--c-blood", 4.5], ["--c-verdigris", 4.5], ["--c-bruise", 4.5], ["--c-sage", 4.5]],
+  // muted and blood are large text only on raised surfaces
+  raised: [["--c-text", 7], ["--c-text-bright", 7], ["--c-gold", 4.5], ["--c-gold-bright", 4.5],
+    ["--c-verdigris", 4.5], ["--c-bruise", 4.5], ["--c-sage", 4.5], ["--c-muted", 3], ["--c-blood", 3]],
+};
+for (const [name, c, surface] of composites) {
   const hex = "#" + c.map((x) => Math.round(x).toString(16).padStart(2, "0")).join("");
-  for (const [fgName, min] of [["--c-text", 7], ["--c-gold", 4.5], ["--c-text-bright", 7]]) {
+  for (const [fgName, min] of TEXT_ON[surface]) {
     const v = ratio(hexToRgb(PALETTE[fgName]), c.map(Math.round));
     const ok = v >= min;
     out.push(`${ok ? "  " : "✗ "}${fgName} on ${name} (${hex}): ${v.toFixed(2)}, needs ≥ ${min}`);
     if (!ok) errors.push(`${fgName} on ${name}: ${v.toFixed(2)} < ${min}`);
   }
 }
-const limit = ratio(text, hexToRgb("#3a332c"));
-out.push(`  design limit composite #3a332c: --c-text ${limit.toFixed(2)} (design estimate "about 7.6")`);
 
 for (const l of out) console.log(l);
 if (errors.length) {

@@ -67,18 +67,18 @@
 }
 
 :root {
-  /* ---------- Palette (Req 15.1): exactly these twelve base colours ---------- */
-  --c-bg: #0f0d0b;
-  --c-bg-darker: #090807;
-  --c-raised: #211f1d;
-  --c-text: #e8d8bb;
-  --c-text-bright: #fff0d1;
-  --c-muted: #8c7764;
+  /* ---------- Palette (design "Colour tokens", cosmic night of 2026-12-02): twelve base colours ---------- */
+  --c-bg: #0b0a1a;
+  --c-bg-darker: #06050f;
+  --c-raised: #17152e;
+  --c-text: #dcdcf0;
+  --c-text-bright: #f4f2ff;
+  --c-muted: #8f8cb8;
   --c-gold: #bb9b81;
   --c-gold-bright: #e0c278;
-  --c-blood: #c76552;
-  --c-verdigris: #86a79e;
-  --c-bruise: #b18a9b;
+  --c-blood: #d6725e;
+  --c-verdigris: #7fb2b4;
+  --c-bruise: #a98ae6;
   --c-sage: #9caa77;
 
   /* ---------- Derived alpha tokens (palette colours with alpha only) ---------- */
@@ -87,21 +87,48 @@
   --c-gold-wash: rgb(187 155 129 / 0.035);
   --c-hatch: rgb(187 155 129 / 0.22);
   --c-hatch-dark: rgb(187 155 129 / 0.12);
-  /* Candle light. Sits only under text set in --c-text or brighter (design "Contrast"). */
+  /* Candle light: a small warm pool on a cold night. Composite limits in design "Contrast". */
   --c-light: rgb(224 194 120 / 0.08);
   --c-light-edge: rgb(224 194 120 / 0);
-  /* Chance cloud curve: a pale texture under the rule's gold curve (second screenshot review) */
-  --c-chance-curve: rgb(140 119 100 / 0.14);
-  --c-grid: rgb(140 119 100 / 0.15);
-  --c-hatch-muted: rgb(140 119 100 / 0.45);
-  --c-reference: rgb(232 216 187 / 0.5);
+  /* Chance cloud curve: a pale cool texture under the rule's gold curve */
+  --c-chance-curve: rgb(143 140 184 / 0.16);
+  --c-grid: rgb(143 140 184 / 0.14);
+  --c-hatch-muted: rgb(143 140 184 / 0.45);
+  --c-reference: rgb(220 220 240 / 0.5);
   --c-long-band: rgb(156 170 119 / 0.12);
-  --c-short-band: rgb(177 138 155 / 0.12);
+  --c-short-band: rgb(169 138 230 / 0.13);
   --c-price-wash: rgb(224 194 120 / 0.06);
   --c-price-wash-edge: rgb(224 194 120 / 0);
-  --c-vignette-clear: rgb(9 8 7 / 0);
-  --c-vignette: rgb(9 8 7 / 0.85);
-  --c-moon-lit: rgb(232 216 187 / 0.92);
+  --c-vignette-clear: rgb(6 5 15 / 0);
+  --c-vignette: rgb(6 5 15 / 0.85);
+  --c-moon-lit: rgb(220 220 240 / 0.92);
+
+  /* The night sky (design "Light and textures"). The nebula is near-plain and may sit under text
+     within the composite limits that check-contrast.mjs tests. The stars never sit under text:
+     they are used only in the empty bands between acts and behind the act-1 wheel. */
+  --c-nebula-violet: rgb(169 138 230 / 0.06);
+  --c-nebula-violet-edge: rgb(169 138 230 / 0);
+  --c-nebula-blue: rgb(143 140 184 / 0.05);
+  --c-nebula-blue-edge: rgb(143 140 184 / 0);
+  --c-star: rgb(244 242 255 / 0.35);
+  --c-star-dim: rgb(220 220 240 / 0.2);
+  --c-star-faint: rgb(143 140 184 / 0.3);
+  --tex-nebula:
+    radial-gradient(ellipse 55% 45% at 78% 18%, var(--c-nebula-violet), var(--c-nebula-violet-edge)),
+    radial-gradient(ellipse 50% 40% at 16% 72%, var(--c-nebula-blue), var(--c-nebula-blue-edge));
+  /* one dot per tile and layer; co-prime tile sizes keep the pattern from visibly repeating */
+  --tex-stars:
+    radial-gradient(circle at 23% 31%, var(--c-star) 0 0.7px, transparent 1.3px),
+    radial-gradient(circle at 71% 64%, var(--c-star-dim) 0 0.6px, transparent 1.2px),
+    radial-gradient(circle at 42% 87%, var(--c-star-faint) 0 0.6px, transparent 1.2px),
+    radial-gradient(circle at 88% 12%, var(--c-star-dim) 0 0.5px, transparent 1.1px),
+    radial-gradient(circle at 9% 58%, var(--c-star-faint) 0 0.5px, transparent 1.1px),
+    radial-gradient(circle at 57% 44%, var(--c-star) 0 1px, transparent 1.7px);
+  --tex-stars-size: 97px 89px, 131px 113px, 173px 151px, 59px 67px, 211px 193px, 331px 293px;
+  /* the star bands fade in and out so they have no hard edge */
+  --mask-star-band: linear-gradient(to bottom, transparent, black 30%, black 70%, transparent);
+  /* behind the wheel: stars stop well above the caption at the bottom of the Stage */
+  --mask-wheel-sky: linear-gradient(to bottom, black, black calc(100% - 9rem), transparent calc(100% - 6rem));
 
   /* the wheel as an engraved brass plate under candlelight (tonal alternation, not a checkerboard) */
   --c-plate-a: rgb(187 155 129 / 0.07);
@@ -111,12 +138,12 @@
   --c-brass-lo: rgb(187 155 129 / 0.015);
 
   /* charts and verdicts */
-  --c-blood-hair: rgb(199 101 82 / 0.7);
-  --c-blood-wash: rgb(199 101 82 / 0.08);
+  --c-blood-hair: rgb(214 114 94 / 0.7);
+  --c-blood-wash: rgb(214 114 94 / 0.08);
   --c-head: rgb(224 194 120 / 0.55);
   --c-lane: rgb(187 155 129 / 0.05);
-  --c-absent: rgb(232 216 187 / 0.35);
-  --c-scrim: rgb(9 8 7 / 0.94);
+  --c-absent: rgb(220 220 240 / 0.35);
+  --c-scrim: rgb(6 5 15 / 0.94);
 
   /* Parchment grain: max alpha of the generated texture (scripts/make-textures.mjs reads this). */
   --grain-alpha-max: 0.06;
@@ -200,7 +227,7 @@
   --focus-offset: 2px;
   --r-0: 0;
   --r-1: 2px;
-  --shadow-stage: 0 0 8rem 3rem rgb(9 8 7 / 0.9);
+  --shadow-stage: 0 0 8rem 3rem rgb(6 5 15 / 0.9);
   --line-price: 1.25px;
   --line-oracle: 2px;
   --glyph-stroke: 1.75;
@@ -230,7 +257,7 @@
   --chart-eq-min: 0rem;             /* minimum equity pane height (set on phones) */
   --chart-rail-h: 0.875rem;
   --line-chance: 1.25px;
-  --marker-shadow: drop-shadow(0 0 0.125rem rgb(9 8 7 / 0.95));
+  --marker-shadow: drop-shadow(0 0 0.125rem rgb(6 5 15 / 0.95));
   --label-halo: 0.25rem;
 
   /* ---------- Motion (design "Motion tokens") ---------- */

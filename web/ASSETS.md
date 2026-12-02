@@ -22,5 +22,6 @@ The fonts are bundled by Vite from the npm packages; no font is requested from a
 | Brass plate of the wheel | inline SVG `<radialGradient>` and tonal sector fills in `src/components/wheel.ts` | Palette golds with low alpha (`--c-plate-a`, `--c-plate-b`, `--c-brass-*`), one continuous hatch over the sign band. |
 | Machine emblem (act III) | inline SVG in `index.html` | Hand-written circles and spokes in verdigris hairlines. |
 | Certificate band | CSS `repeating-linear-gradient` in `src/styles/autopsy.css` | Diagonal hairlines in `--c-hatch` (blood-red hairlines on certificates whose exported status is `dev_fail`). |
+| Night sky (nebula and starfield) | CSS tokens `--tex-nebula` and `--tex-stars` in `src/styles/tokens.css` | Two soft radial gradients and six layered radial-gradient dots in palette colours with alpha; no image file. |
 
 No photographs, paintings or third-party images are used yet.
