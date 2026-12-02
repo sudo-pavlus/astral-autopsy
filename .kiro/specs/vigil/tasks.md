@@ -20,52 +20,76 @@ Rules for every task:
 
 ## Tasks
 
-- [ ] 0. Owner decisions (blocking)
+Status (run 2, 2026-12-02): tasks 0–8 done as below; tasks 9–19 not started. Changes decided by the owner's
+orchestrator for this run override the task text: no `vigil_fetch.py` and no steering change; no unseal anywhere
+(the Pre-live loader raises `NotImplementedError("written after the final evaluation")`); `rules/vigil.yaml` is not
+created. design.md, "Changes in run 2", records what differs from the design and why.
+
+- [x] 0. Owner decisions (blocking) — defaults recorded in docs/decisions-2026-12-02-vigil.md; owner items open
+  (runner, final-evaluation record, branch protection, steering edit of question 11, the real network transport).
   - Present open questions 1–11 of requirements.md to the owner with the recommendations. Record the answers in requirements.md ("Resolved decisions") and adjust design.md where an answer differs.
   - No code in this task.
   - _Requirements: 5.7, 7.2, 9.7, open questions_
 
-- [ ] 1. Steering, skeleton and ignore rules
+- [x] 1. Steering, skeleton and ignore rules (steering part open: owner item)
+  - Done: `data/live-cache/` in `.gitignore`; `vigil.py` and `vigil_store.py` with the pinned constants; tests
+    `test_constants_pinned`, `test_gitignore_keeps_kiro_and_live`. Not done (owner): the steering lines for
+    `vigil.py`, `vigil_store.py` and `data/live-cache/` in `.kiro/steering/structure.md`. No `vigil_fetch.py`.
+  - Original text:
   - After the owner approves open question 11: add `vigil.py`, `vigil_fetch.py`, `vigil_store.py` and `data/live-cache/` to `.kiro/steering/structure.md`, and one line to `.kiro/steering/tech.md` naming `vigil_fetch` as the Vigil's only network module and its URL allowlist.
   - Add `data/live-cache/` to `.gitignore`. Check that `.kiro/` and `web/data/live/` are not ignored.
   - Create the three modules with their constants (`DECISION_HORIZON_DAYS = 7`, `MIN_GO_LIVE = 2026-11-01`, exit codes, URL prefixes, forbidden words) and empty typed functions.
   - Tests: `test_constants_pinned`, `test_gitignore_keeps_kiro_and_live`.
   - _Requirements: 12.3, 15.2, 17.2_
 
-- [ ] 2. Pre-registration parser and live dates
+- [x] 2. Pre-registration parser and live dates
   - Strict YAML parse of `rules/vigil.yaml` into a frozen `VigilConfig` (reuse the rules module's strict loader approach; no merge keys, no duplicates). Checks: Requirement 1.3, 2.1–2.3, `astrologer_rules.sha256` against the file bytes.
   - Write a test fixture `tests/fixtures/vigil/vigil.yaml` with synthetic dates (`goes_live_on: 2026-12-05`). Do not create `rules/vigil.yaml` yet (task 18).
   - Tests: `test_prereg_strict_parse` (unknown, missing, duplicate keys), `test_live_dates`, `test_example_e1_dates`, `test_astrologer_sha_mismatch_exit_4`.
   - _Requirements: 1.1–1.6, 2.1–2.6, 19.7_
 
-- [ ] 3. Coin and Twin
+- [x] 3. Coin and Twin
   - `coin_message`, `coin_bit`, `twin_positions(source_codes, days, asset, source_rule_id, salt)` as pure functions; record message and digest for opening Days.
   - Tests: `test_example_e3_coin_vectors` (the two FIPS 180-2 vectors and the exact message string), `test_example_e4_twin` (with injected Coins), `test_prop_twin_structure`, `test_coin_uses_no_random_or_hash` (AST: no `random`, `numpy.random`, `hash(` in the coin code).
   - _Requirements: 5.1–5.6, 19.11_
 
-- [ ] 4. Engine prefix stability (gate for settlement)
+- [x] 4. Engine prefix stability (gate for settlement) — passed: equity, returns, held, every ledger column, fills
+  and the liquidation record are bit-identical for Days `≤ s` (100 Hypothesis cases at 1x/2x/3x with forced crashes,
+  plus a hand case with a 3x liquidation on Day 4). Trades are not compared: an open trade's `pnl` and
+  `exit_ref_price` at the end of a run depend on the run's last Day by design.
   - Property test only, no engine change: `test_prop_engine_prefix_stable` on random synthetic candles, funding and positions, leverage 1, 2, 3, including forced liquidations. Compare equity, returns, held, ledger rows and fills for Days `≤ s` bit for bit.
   - If it fails: stop, report the first differing field and Day in the task summary, and ask the owner; settlement (task 10) would then need per-Day settlement from stored state instead of re-runs, which is a design change.
   - _Requirements: 19.9, design P6_
 
-- [ ] 5. Fetch module and the no-network fixture
+- [x] 5. Fetch wrapper and the no-network fixture (changed in run 2)
+  - Done: `vigil.fetch(url, transport) -> Fetched | Missing` with the allowlist checked before the transport is called,
+    GET semantics left to the transport, timeout 30 s, 5 MB cap, redirects refused, fixed User-Agent, 404 → `Missing`.
+    `vigil_store.UpstreamCache` writes fetched files into the cache and verifies them through `market.verify_checksum`.
+    Autouse no-network fixture. Tests: `test_fetch_allowlist`, `test_fetch_404_is_missing`,
+    `test_fetch_size_cap_and_redirect_refused`, `test_only_existing_network_module_uses_network`.
+  - Not done (owner item): the real transport. market.py has no download function and no host list, and its own
+    tests forbid any URL and any network import in market.py, so the Vigil cannot reuse one. The package ships no
+    default transport; where the one `urllib` transport lives needs an owner decision (steering, question 11).
+  - Original text:
   - `vigil_fetch.fetch(url, dest, transport=...) -> Fetched | Missing`: allowlist check before any connection, HTTPS only, GET, timeout, 5 MB cap, no redirects, fixed User-Agent, no credentials. The default transport uses `urllib.request`; tests inject a fake.
   - Autouse fixture in `tests/test_vigil.py` that makes `socket.socket.connect` and `socket.create_connection` raise.
   - Tests: `test_fetch_allowlist` (every allowed pattern accepted, lookalike hosts, `http://`, other paths and `fapi.binance.com` refused before the transport is called), `test_fetch_404_is_missing`, `test_fetch_size_cap_and_redirect_refused`, `test_only_fetch_module_uses_network` (AST over `src/astral_autopsy/`, with `sky_ephemeris` as the one existing exception).
   - _Requirements: 8.1, 8.2, 17.2, 19.4_
 
-- [ ] 6. Ledger format, hash chain and atomic writes
+- [x] 6. Ledger format, hash chain and atomic writes (plus `verify_tip`: see design.md, "Changes in run 2")
   - Canonical JSON, `entry_hash`, `append`, `verify_chain` (seq, prev, hash, genesis `prev = sha256(vigil.yaml bytes)`), atomic replace of the Ledger and export files.
   - Tests: `test_canonical_json_round_trip_floats` (repr round trip is bit-identical), `test_genesis_binds_prereg`, `test_prop_tamper_detected` (change one field, change the last digit of a float, delete, insert, reorder, truncate a line), `test_atomic_write_leaves_no_partial_file`.
   - _Requirements: 10.1–10.3, 10.5, 10.6, 19.3_
 
-- [ ] 7. Synthetic Upstream fixtures, parsing and funding bucketing
+- [x] 7. Synthetic Upstream fixtures, parsing and funding bucketing (the "exit 2 writes nothing" test is at the level
+  of `run_asset` plus a test-side writer; the CLI version is task 13)
   - Test helper that writes seeded synthetic daily kline zips, monthly funding zips and valid `.CHECKSUM` sidecars, in the data.binance.vision path layout, for Days after 2026-11-01 (including microsecond timestamps, as the real files after 2025 have). Parse through `market.verify_checksum`, `market.read_month_bytes`, `market.parse_klines`, `market.parse_funding`.
   - Daily funding bucketing for any month (the market module's `daily_funding` is limited to the lab range): same rule, implemented in `vigil`.
   - Tests: `test_funding_bucketing_matches_market` (on `data/sample/` funding files, against `market.daily_funding`), `test_bad_checksum_exit_2_writes_nothing`, `test_microsecond_timestamps_parsed`.
   - _Requirements: 8.3, 8.5, 8.8, 9.2, 19.12_
 
-- [ ] 8. The run loop for the Astrologer and its Twins
+- [x] 8. The run loop for the Astrologer and its Twins (candles and rule/Twin Decisions only; `funding_month` and
+  `settled` Entries are tasks 10, the Machine group task 9)
   - `vigil.step` and the loop of design.md, "One run, per asset", for the rule Players and their Twins, with a stub sky that returns Positions frames. Decisions up to `last candle Day + 7`.
   - Tests: `test_append_only_prefix`, `test_rerun_same_bytes_and_tip`, `test_prop_batching_independent`, `test_missing_file_is_noop`, `test_prop_decision_before_candle` (random arrival orders), `test_never_skips_a_day` (Day d missing, Day d+1 present: nothing after d is appended).
   - _Requirements: 6.1–6.6, 8.4, 8.6, 8.7, 10.5, 11.1–11.3, 19.1, 19.2, 19.8_

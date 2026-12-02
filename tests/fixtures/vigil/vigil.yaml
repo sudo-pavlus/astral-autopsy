@@ -1,0 +1,41 @@
+# TEST FIXTURE ONLY: synthetic Vigil pre-registration with made-up dates after 2026-11-01.
+# Not rules/vigil.yaml (that file is written by the owner at go-live). The sigma values and the
+# record path are placeholders, not results. Not financial advice. Paper trading only.
+version: 1
+preregistered_on: "2026-12-04"
+goes_live_on: "2026-12-05"
+live_start: "2026-12-06"
+ends_on: null
+assets: [BTCUSDT, ETHUSDT]
+astrologer_rules:
+  path: rules/astrologer.yaml
+  sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+machine:
+  procedure: docs/preregistration-2026-12-02-machine.md
+  sklearn_version: "1.9.1"
+  publication_lag_days: 0
+chance:
+  scheme: window_twin
+  coin: "sha256(salt|asset|source_rule_id|YYYY-MM-DD)[0] >> 7; 1 = LONG, 0 = SHORT"
+  salt: "astral-autopsy-vigil-2026"
+engine:
+  mode: futures
+  leverages: [1, 2, 3]
+  reference_leverage: 1
+  commission: 0.001
+  slippage: 0.0005
+  initial_equity: 10000
+settlement: monthly_funding_file
+decision_horizon_days: 7
+detection:
+  power_z: 2.8
+  trading_days_per_year: 252
+  sigma:
+    BTCUSDT: {value: 0.0363, source: "fixture placeholder (design.md E6)"}
+    ETHUSDT: {value: 0.0474, source: "fixture placeholder (design.md E7)"}
+  claims:
+    lunar-new-long-full-short: {annual: 0.05, source: "fixture copy of design.md"}
+    mercury-retrograde-short: {annual: 0.0333, source: "fixture copy of design.md"}
+final_evaluation_record:
+  path: "tests/fixtures/vigil/final-evaluation-placeholder.json"
+  sha256: "1111111111111111111111111111111111111111111111111111111111111111"

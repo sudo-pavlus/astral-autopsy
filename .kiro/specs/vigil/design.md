@@ -397,6 +397,17 @@ The test scans text files of the repository and fails on any of: `-----BEGIN [A-
 - K = 0: `wf-2027-01` decides 2027-01-01 to 2027-01-31. The Decision of 2027-01-01 (fill at the open of 2027-01-02, 00:00 UTC) is appended right after `candle(2027-01-01)`, so `after_day_close = true`; the Decisions of 2027-01-02 onward are appended in the same run, before `candle(2027-01-02)`, so `false`.
 - K = 1: 2027-01-01 is decided by `wf-2026-12`; `wf-2027-01` decides 2027-01-02 to 2027-02-01; every flag is `false`, and the first Decision of the new model is public about 22 h before its fill.
 
+## Changes in run 2 (2026-12-02, orchestrator's decisions)
+
+These override the sections above where they differ. Defaults for the open questions: `docs/decisions-2026-12-02-vigil.md`.
+
+- **No `vigil_fetch` module, no steering change.** `vigil.fetch(url, transport)` checks the allowlist (`vigil_store.is_allowed_url`, the exact file patterns of "URL allowlist") before it calls the injected transport. `vigil` imports no network library. The orchestrator asked to reuse market.py's download and host list; market.py has neither, and its tests (`test_market_imports_only_stdlib_numpy_pandas`, `test_market_has_no_print_clock_or_secrets`) forbid network imports and any `https://` string in market.py. So no helper was added to market.py, and **no default transport exists yet**. Where the one `urllib` transport lives is an owner decision (open question 11).
+- **URL names and the cache reader are in `vigil_store`** (`VISION_KINDS`, `vision_relpath`, `vision_url`, `is_allowed_url`, `UpstreamCache`). Dependency direction: `vigil` imports `vigil_store` (chain functions, file types); `vigil_store` imports only `market`. This reverses the design's "`vigil_store` depends on `vigil` types" to avoid an import cycle.
+- **Pre-live loader.** `vigil_store.load_prelive_sources` raises `NotImplementedError("written after the final evaluation")`. No code path names the seal opt-in and no sealed-period file is loaded anywhere. Machine training (task 9) cannot run on real data until this function is written, after the final evaluation.
+- **Tail deletion.** The hash chain cannot detect the deletion of the last complete Entries: the shorter chain is valid. `vigil_store.verify_tip(entries, tip=, count=)` checks the Ledger against the Chain tip and Entry count of the last published `index.json` (Req 10.7). The CLI must call it (task 13); P4 holds only with that check.
+- **`decisions` Entry shape (task 8):** `{"group": "astrologer", "decisions": [{"day_utc", "after_day_close", "players": {"astrologer|<id>": {"position", "reason_event_id", "text_key"}, "chance|<id>": {"position", "source", "coin": {"message", "digest"} | null}}}]}`. `text_key` is `<rule_id>:<position>` until the séance templates exist (task 11).
+- **Funding bucketing** is `vigil.daily_funding_any`, the market module's grouping code without its Lab-range limit; it equals `market.daily_funding` bit for bit on `data/sample/`.
+
 ## Test plan
 
 | Property / example | Test (tests/test_vigil.py) |
@@ -428,7 +439,7 @@ Fixtures: a synthetic Upstream directory (`tests/fixtures/vigil/`) with zipped d
 
 - **Reachability from a GitHub runner is unmeasured.** Step 0 measured from a non-US machine only; the JPL ephemeris URL and monthly spot klines are not yet in the probe.
 - **Monthly funding publication time is unmeasured**; only that the 2026-11 file existed on 2026-12-02 at 01:40 UTC.
-- **Prefix stability is expected, not proven** until P6 passes on the real engine.
+- **Prefix stability passed** (P6, task 4) on synthetic data at 1x/2x/3x including liquidations; it is a property test, not a proof for every input.
 - **Spot candles with perpetual funding**, as in acts 2–5: the basis between spot and perpetual prices is ignored.
 - **No daily/monthly cross-check.** Daily Candle files are not compared with the later monthly kline files.
 - **Upstream republication.** If Binance later changes a published file, the Ledger keeps the first version; an audit command is not specified.
