@@ -16,6 +16,7 @@ import "./styles/houses.css";
 
 import { byId } from "./el";
 import { initHouses } from "./houses/index";
+import { initMachineRoom } from "./houses/machine-room";
 import type { DataError } from "./data/guards";
 import { Loader, loadManifest } from "./data/loader";
 import { initMotion } from "./motion";
@@ -94,6 +95,7 @@ async function boot(): Promise<void> {
   started = true;
   initAstrologer({ loader, store });
   initMachine(loader, store);
+  initMachineRoom(loader);
   initChance({ loader, store });
   initAutopsy(loader, store);
   initVigil();

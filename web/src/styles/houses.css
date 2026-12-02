@@ -428,3 +428,311 @@
 ::view-transition-new(root) {
   animation-duration: var(--d-medium);
 }
+
+/* ---------- run 2: the dialogue layer (the beats, before the evidence) ---------- */
+
+/* parts of the page that exist only in the houses (the Machine's timeline, a chart's label) */
+html:not([data-houses="room"]) .room-only {
+  display: none;
+}
+
+/* While the beats are shown, the room is its interior and the dialogue; the evidence (the act's
+   own content after the room's chrome, and any extra section) waits below the beats. */
+[data-houses="room"][data-room-stage="dialogue"] .room ~ :not(.act__foot) {
+  display: none;
+}
+
+[data-houses="room"][data-room-stage="dialogue"] main > section:not(:has(.room)) {
+  display: none;
+}
+
+[data-houses="room"][data-room-stage="dialogue"] .room {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--header-h));
+}
+
+[data-houses="room"][data-room-stage="dialogue"] .room__dialogue {
+  margin-top: auto;
+}
+
+[data-room-stage="dialogue"] .room__evidence {
+  display: none;
+}
+
+.room__dialogue {
+  width: 100%;
+  max-width: var(--closing-max);
+  margin: 0 auto;
+  padding: 0 var(--s-5) var(--s-6);
+}
+
+.dialogue__scene {
+  display: grid;
+  grid-template-columns: var(--portrait) 1fr;
+  align-items: end;
+  gap: var(--s-4);
+}
+
+.dialogue__portrait {
+  margin: 0;
+  grid-column: 1;
+}
+
+.dialogue__portrait[hidden] + .dialogue__box {
+  grid-column: 1 / -1;
+}
+
+.dialogue__portrait-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: var(--hair) solid var(--c-gold-hair);
+  box-shadow: var(--frame-mat);
+}
+
+.dialogue__box {
+  grid-column: 2;
+  padding: var(--s-4) var(--s-5);
+  background: var(--c-scrim);
+  border: var(--hair) solid var(--c-gold-hair);
+  box-shadow: var(--frame-mat);
+  cursor: pointer;
+}
+
+.dialogue__box:focus {
+  outline: none;
+}
+
+.dialogue__box:focus-visible {
+  outline: var(--focus-w) solid var(--c-gold-bright);
+  outline-offset: var(--focus-offset);
+}
+
+.dialogue__who {
+  margin: 0 0 var(--s-2);
+  color: var(--c-gold-bright);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.dialogue__box[data-who="narrator"] .dialogue__who {
+  color: var(--c-muted);
+}
+
+.dialogue__text {
+  margin: 0 0 var(--s-4);
+  max-width: var(--measure);
+  color: var(--c-text-bright);
+  font-family: var(--f-display);
+  font-size: var(--t-lead);
+  line-height: var(--lh-lead);
+}
+
+.dialogue__box[data-animate="a"] .dialogue__text {
+  animation: houses-fade-a var(--d-medium) var(--ease-out);
+}
+
+.dialogue__box[data-animate="b"] .dialogue__text {
+  animation: houses-fade-b var(--d-medium) var(--ease-out);
+}
+
+.dialogue__controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-3);
+}
+
+.dialogue__back[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dialogue__skip {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  margin-top: var(--s-3);
+  padding: 0 var(--s-3);
+  background: var(--c-scrim);
+}
+
+.dialogue__after {
+  text-align: center;
+  padding-bottom: var(--s-4);
+}
+
+.room__evidence {
+  max-width: var(--plate-max);
+  margin: 0 auto;
+  padding: var(--s-4) var(--s-5) var(--s-6);
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+  text-align: center;
+}
+
+.room__evidence:focus {
+  outline: none;
+}
+
+/* focus lands here when the beats end (a heading, not a control): marked by an underline */
+.room__evidence:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-underline-offset: var(--s-1);
+}
+
+@media (max-width: 599px) {
+  .dialogue__scene {
+    grid-template-columns: var(--portrait-small) 1fr;
+    gap: var(--s-3);
+  }
+
+  .room__dialogue {
+    padding: 0 var(--s-3) var(--s-5);
+  }
+
+  .dialogue__box {
+    padding: var(--s-3) var(--s-4);
+  }
+
+  .dialogue__portrait {
+    align-self: start;
+  }
+}
+
+/* the belief room's chrome sits inside #belief: let it open at the top, at full width */
+html[data-houses="room"][data-house="belief"] .belief {
+  margin-top: 0;
+  padding-top: 0;
+  padding-inline: 0;
+  max-width: none;
+}
+
+html[data-houses="room"][data-house="belief"] .belief > :not(.room) {
+  margin-inline: var(--s-5);
+}
+
+@media (min-width: 960px) {
+  html[data-houses="room"][data-house="belief"] .belief > :not(.room) {
+    max-width: var(--plate-max);
+    margin-inline: auto;
+  }
+}
+
+/* ---------- run 2: the evidence, as framed objects on the room's wall ---------- */
+
+[data-houses="room"] :is(
+  .stage,
+  .test-years-slot:not(:empty),
+  .act__after,
+  .book-reveal,
+  .table-view,
+  .autopsy__certificates,
+  .family-banner,
+  .vigil-card,
+  .vigil-live,
+  .plate--belief,
+  .disclaimer--belief,
+  .closing__col,
+  .machine-room__exam,
+  .machine-room__timeline
+) {
+  border: var(--hair) solid var(--c-gold-hair);
+  box-shadow: var(--frame-mat);
+}
+
+[data-houses="room"] :is(.act__after, .autopsy__certificates, .machine-room__exam, .machine-room__timeline, .test-years-slot:not(:empty)) {
+  padding: var(--s-4);
+  background: var(--c-bg);
+}
+
+[data-houses="room"] .table-view {
+  padding: var(--s-2) var(--s-3);
+}
+
+[data-houses="room"] :is(.cert-panel, .trace) {
+  box-shadow: var(--frame-mat);
+}
+
+/* ---------- run 2: the Machine's room ---------- */
+
+.machine-room {
+  display: grid;
+  gap: var(--s-5);
+  max-width: var(--closing-max);
+  margin: 0 auto var(--s-7);
+  padding: 0 var(--s-5);
+}
+
+.machine-room__title {
+  margin-bottom: var(--s-3);
+  font-size: var(--t-h3);
+}
+
+.mtimeline {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  gap: var(--hair);
+}
+
+.mtimeline__stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: var(--s-2) var(--s-3);
+  background: var(--c-raised);
+  border-top: var(--rule) solid var(--c-verdigris-hair);
+}
+
+.mtimeline__stage--warm {
+  flex: 1;
+  border-top-color: var(--c-muted);
+}
+
+.mtimeline__stage--monthly {
+  flex: 3;
+}
+
+.mtimeline__stage--final {
+  flex: 3;
+  border-top-color: var(--c-gold);
+}
+
+.mtimeline__years {
+  color: var(--c-text-bright);
+  font-family: var(--f-display);
+  font-size: var(--t-lead);
+}
+
+.mtimeline__name {
+  font-size: var(--t-small);
+}
+
+.mexam__list {
+  display: grid;
+  gap: var(--s-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cert-min)), 1fr));
+}
+
+.mexam__who {
+  margin-bottom: var(--s-2);
+  color: var(--c-verdigris);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+@media (max-width: 599px) {
+  .mtimeline {
+    flex-direction: column;
+  }
+
+  .machine-room {
+    padding: 0 var(--s-3);
+  }
+}

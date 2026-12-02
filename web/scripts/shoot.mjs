@@ -73,9 +73,58 @@ async function shootHouses(vp, dir, reduced) {
     if (st.focus !== "room-title") problems.push(`${tag} ${id}: focus on "${st.focus}", not the room heading`);
     if (st.y > 1) problems.push(`${tag} ${id}: the room did not open at its top (scrollY ${st.y})`);
     if (!reduced) {
-      await page.screenshot({ path: path.join(dir, `room-${id}.png`) });
+      await page.screenshot({ path: path.join(dir, `room-${id}-dialogue.png`) });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (overflow > 0) problems.push(`${tag} ${id}: horizontal overflow ${overflow}px`);
+    }
+    // The dialogue: the first beat is shown, the skip link is visible, the evidence waits.
+    const dlg = await page.evaluate(() => {
+      const vis = (e) => !!e && e.getClientRects().length > 0;
+      const box = document.querySelector("#room-dialogue .dialogue__box");
+      const skip = document.querySelector("#room-dialogue .dialogue__skip");
+      const head = document.querySelector("main > section:not([hidden]) .act__head, main > section:not([hidden]) .belief__title, #summoning .act__body");
+      return {
+        stage: document.documentElement.dataset.roomStage,
+        text: box?.querySelector(".dialogue__text")?.textContent ?? "",
+        who: box?.querySelector(".dialogue__who")?.textContent ?? "",
+        portrait: vis(document.querySelector("#room-dialogue .dialogue__portrait")),
+        skip: vis(skip),
+        evidenceShown: vis(head),
+        animate: box?.getAttribute("data-animate") ?? null,
+      };
+    });
+    if (dlg.stage !== "dialogue" || !dlg.text || !dlg.skip) problems.push(`${tag} ${id}: dialogue stage ${dlg.stage}, text "${dlg.text}", skip ${dlg.skip ? "shown" : "missing"}`);
+    if (/\d/.test(dlg.text)) problems.push(`${tag} ${id}: a beat shows a digit: ${dlg.text}`);
+    if (dlg.evidenceShown) problems.push(`${tag} ${id}: the evidence is shown during the beats`);
+    if (reduced && dlg.animate !== null) problems.push(`${tag} ${id}: the beat is animated in reduced motion`);
+    const masters = { astrologer: "The Astrologer", machine: "The Machine", chance: "Chance" };
+    if ((masters[id] ?? "Narrator") !== dlg.who || dlg.portrait !== !!masters[id]) problems.push(`${tag} ${id}: first beat by "${dlg.who}", portrait ${dlg.portrait}`);
+    // Focus order: heading, then the dialogue, then the skip link.
+    const order = [];
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press("Tab");
+      order.push(await page.evaluate(() => { const a = document.activeElement; return a?.id || [...(a?.classList ?? [])].find((c) => c.startsWith("dialogue__") || c.startsWith("room__")) || a?.tagName; }));
+      if (order.at(-1) === "dialogue__skip") break;
+    }
+    const iBox = order.indexOf("dialogue__box");
+    const iSkip = order.indexOf("dialogue__skip");
+    if (iBox < 0 || iSkip < iBox) problems.push(`${tag} ${id}: focus order after the heading was ${order.join(" > ")}`);
+    // Enter on the box goes on; the skip link leads to the evidence.
+    await page.focus("#room-dialogue .dialogue__box");
+    await page.keyboard.press("Enter");
+    const second = await page.evaluate(() => document.querySelector("#room-dialogue .dialogue__text")?.textContent);
+    if (second === dlg.text) problems.push(`${tag} ${id}: Enter on the dialogue box did not go on`);
+    await page.focus("#room-dialogue .dialogue__skip");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(reduced ? 400 : 2200);
+    const ev = await page.evaluate(() => ({ stage: document.documentElement.dataset.roomStage, focus: document.activeElement?.id, hash: location.hash }));
+    if (ev.stage !== "evidence" || ev.focus !== "room-evidence" || ev.hash !== `#/${id}`) problems.push(`${tag} ${id}: skip gave stage ${ev.stage}, focus ${ev.focus}, hash ${ev.hash}`);
+    if (!reduced) {
+      await page.evaluate(() => document.getElementById("room-evidence")?.scrollIntoView({ block: "start", behavior: "instant" }));
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(dir, `room-${id}-evidence.png`) });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (overflow > 0) problems.push(`${tag} ${id} evidence: horizontal overflow ${overflow}px`);
     }
     plateSizes.push(`${tag} ${id}: sections shown ${st.shown.join(", ")}`);
     await page.keyboard.press("Escape");

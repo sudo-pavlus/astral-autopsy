@@ -65,6 +65,8 @@ export interface HousesDeps {
     scrollTo(el: El): void;
   };
   visited: { read(): string | null; write(v: string): void };
+  /** The room's dialogue layer (houses run 2); optional, so the chrome works without it. */
+  dialogue?: { open(house: HouseId, opts?: { evidence?: boolean }): void; close(): void } | undefined;
 }
 
 export interface Houses {
@@ -276,6 +278,9 @@ export function createHouses(deps: HousesDeps): Houses {
       }
       const target = anchor ? byId(anchor) : null;
       const isTop = anchor === null || ALL_SECTIONS.includes(anchor as never) || anchor === "belief";
+      // an in-page link into a room leads to its evidence, past the beats
+      if (view.kind === "room") deps.dialogue?.open(view.house, { evidence: !!target && !isTop });
+      else deps.dialogue?.close();
       if (target && !isTop) env.scrollTo(target);
       else env.scrollTop();
       if (view.kind === "room") roomTitle?.focus({ preventScroll: true });

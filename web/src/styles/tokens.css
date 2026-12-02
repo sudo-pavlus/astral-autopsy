@@ -338,6 +338,11 @@
   --d-reveal: 1600ms;
   --d-flicker: 2200ms;              /* flicker period >= 2.2 s, i.e. < 0.5 Hz (Req 18.4) */
   --d-zoom: 900ms;                  /* houses: the camera's zoom from the night map into a house */
+  /* houses run 2: the dialogue's portrait, the room's dialogue height, the evidence frames */
+  --portrait: 11rem;
+  --portrait-small: 5.5rem;
+  --dialogue-min-h: 62vh;
+  --frame-mat: 0 0 0 var(--s-1) var(--c-bg-darker), 0 0 0 calc(var(--s-1) + var(--hair)) var(--c-gold-hair-faint), 0 1rem 2.5rem rgb(6 5 15 / 0.6);
   /* method plates: one timeline per plate; every animation is a share of it (method-plate.ts) */
   --d-plate: 5200ms;
   --flicker-depth: 0.05;            /* opacity of the light varies by at most 5 % */

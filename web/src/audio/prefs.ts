@@ -22,6 +22,9 @@ export interface Prefs {
 /** The houses the viewer has entered (the hub's candles), remembered the same way. */
 export const VISITED_KEY = "astral-autopsy:visited";
 
+/** The rooms whose dialogue the viewer has heard to the end (houses run 2), remembered the same way. */
+export const HEARD_KEY = "astral-autopsy:heard";
+
 /** The browser's store, or null when it cannot be reached. */
 export function browserStore(): StoreLike | null {
   try {

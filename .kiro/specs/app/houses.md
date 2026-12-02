@@ -23,3 +23,30 @@ Owner decision (not up for debate): the scroll page becomes a night map of house
 ## Files
 
 `src/houses/model.ts` (pure logic: houses, guard, routing, zoom), `src/houses/controller.ts` (DOM, injected dependencies), `src/houses/index.ts` (browser wiring), `src/styles/houses.css`, and the tests `tests/unit/houses.test.ts` and `tests/unit/houses-controller.test.ts`.
+
+# Run 2: the rooms (dialogue, evidence, the Machine's timeline)
+
+## What makes this hard
+
+1. **Words that must not drift.** Beats quote the narration captions, which are loaded at runtime. A changed caption could bring a digit or winner language on screen. `resolveBeats()` falls back to the built-in text whenever a loaded caption breaks the beat rules, and a test keeps the built-in text identical to the caption files.
+2. **Hiding the evidence without breaking the acts.** While the beats are shown, the act's content after the room's chrome is `display: none` by CSS (`html[data-room-stage="dialogue"]`). The acts mount lazily and redraw on resize, so they start when the evidence appears. No act markup was moved or wrapped. The linear page never gets `data-room-stage`, so it looks exactly as before.
+3. **The skip link is a hash link.** `#room-evidence` would go through the router and reopen the room. Its click is handled (preventDefault) and the hash stays the room's route.
+4. **In-page links into a room** (for example `#cert-machine-title`) open that room on its evidence, past the beats.
+5. **Keys.** Enter/Space go on only on the dialogue box or the room heading. Shift+Enter goes back. Enter on Back/Next is the button's own click, so it does not double-step.
+
+## Decisions
+
+- The beats are in `src/houses/beats.ts`. Each beat is a narration cue (`cue`), a page lead (`lead`, word for word or shortened) or a master's framing line (`frame`). They contain no digits and none of `BANNED_WORDS`.
+- A room is remembered as heard only when its last beat is reached. Skipping does not count. The record is in local storage under `astral-autopsy:heard`, through `prefs.ts`.
+- Sound uses the existing narrator, which already plays a section's narration when its room opens. The dialogue box does not mirror the live caption (optional in the brief; not done).
+- Evidence frames are CSS only, scoped to `[data-houses="room"]`. They use each component's existing title and expand. Method plates are not framed again, because they already have their own frame.
+- The Machine's room shows `MACHINE_TIMELINE` (design labels, `src/houses/machine-room.ts`). It also shows each pre-registered Machine certificate's test block through the existing `testBlockView()`, and the room-only label "Dashed line: trained with the answers in view, not a test". Both are hidden on the linear page (`.room-only`).
+
+## Files
+
+`src/houses/beats.ts`, `src/houses/dialogue.ts`, `src/houses/machine-room.ts`; changes to `controller.ts`, `index.ts`, `audio/prefs.ts`, `main.ts`, `index.html`, `houses.css` and `tokens.css`; tests `tests/unit/dialogue.test.ts`, `tests/unit/machine-room.test.ts` and one added case in `houses-controller.test.ts`. `scripts/shoot.mjs` now saves `room-<id>-dialogue.png` and `room-<id>-evidence.png` and checks the first beat, the speaker, the skip link, the hidden evidence, the focus order, Enter, skip, and reduced motion. `scripts/axe-scan.mjs` scans every room in both states.
+
+## Known limits
+
+- The "The evidence" focus target shows an underline when it takes keyboard focus, not an outline. It is a heading, not a control.
+- The dialogue box does not show the live narration caption while the voice plays.

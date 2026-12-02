@@ -65,8 +65,11 @@ for (const vp of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
   for (const id of HOUSES) {
     await hp.evaluate((h) => { location.hash = `#/${h}`; }, id);
     await hp.waitForTimeout(500);
+    await scan(hp, `${vp.width} room ${id}, dialogue`);
+    await hp.click("#room-dialogue .dialogue__skip").catch(() => console.log(`[${vp.width}] ${id}: no skip link to click`));
+    await hp.waitForTimeout(300);
     await scrollThrough(hp, vp);
-    await scan(hp, `${vp.width} room ${id}`);
+    await scan(hp, `${vp.width} room ${id}, evidence`);
   }
   await hp.close();
 }

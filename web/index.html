@@ -63,6 +63,7 @@
         <a class="button room__out" id="room-out" href="#/">Out to the night</a>
       </div>
       <div class="room__dialogue" id="room-dialogue" hidden></div>
+      <h3 class="room__evidence" id="room-evidence" tabindex="-1">The evidence</h3>
     </div>
 
     <!-- ===================== Opening ===================== -->
@@ -370,6 +371,15 @@
         <a class="skip-act" href="#chance">Skip this act</a>
       </header>
 
+      <!-- Houses mode only (hidden in the linear page): the design's timeline and the final exam. -->
+      <div class="machine-room room-only" id="machine-room">
+        <div class="machine-room__timeline" id="machine-room-timeline"></div>
+        <div class="machine-room__exam">
+          <h3 class="machine-room__title" id="machine-exam-title">The final exam, opened once</h3>
+          <div id="machine-exam"><p class="placeholder-note">The Machine's final exam is being read.</p></div>
+        </div>
+      </div>
+
       <div class="act-controls" id="machine-controls-flow"></div>
 
       <div class="act__body">
@@ -392,6 +402,7 @@
 
             <figure class="stage__view stage__view--money" aria-labelledby="machine-money-title">
               <p class="chart-title" id="machine-money-title">The Machine's money</p>
+              <p class="mflag room-only">Dashed line: trained with the answers in view, not a test</p>
               <div class="money" id="machine-money"></div>
               <figcaption class="stage__caption stage__caption--chart" id="machine-money-caption">
                 <span class="stage__instant" id="machine-money-caption-text"></span>

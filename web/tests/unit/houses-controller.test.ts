@@ -38,6 +38,7 @@ function page(doc: FakeDocument): void {
 }
 
 interface Rig {
+  dialogueCalls: string[];
   doc: FakeDocument;
   houses: Houses;
   root: FakeElement;
@@ -61,6 +62,7 @@ function rig(opts: { reduced?: boolean; hash?: string; stored?: string | null; t
   const transforms: string[] = [];
   const scrolls: string[] = [];
   const stored = { v: opts.stored ?? null };
+  const dialogueCalls: string[] = [];
   const el = (id: string): FakeElement => {
     const e = doc.getElementById(id);
     if (!e) throw new Error(`no #${id}`);
@@ -106,9 +108,14 @@ function rig(opts: { reduced?: boolean; hash?: string; stored?: string | null; t
       scrollTo: (e) => void scrolls.push(e.id),
     },
     visited: { read: () => stored.v, write: (v) => void (stored.v = v) },
+    dialogue: {
+      open: (house, o) => void dialogueCalls.push(`open:${house}:${o?.evidence ? "evidence" : "beats"}`),
+      close: () => void dialogueCalls.push("close"),
+    },
   });
   const h = houses;
   return {
+    dialogueCalls,
     doc,
     houses: h,
     root,
@@ -395,5 +402,18 @@ describe("houses: candles", () => {
     const d = rig();
     d.houses.start();
     expect(() => d.houses.setHotspots(checkHotspots(hotspotsFile))).not.toThrow();
+  });
+});
+
+describe("houses: the dialogue layer", () => {
+  it("opens a room's beats on entering, goes to the evidence for an in-page link, and closes outside rooms", async () => {
+    r.dialogueCalls.length = 0;
+    await r.follow(spot(r, "machine"));
+    expect(r.dialogueCalls).toEqual(["open:machine:beats"]);
+    await r.press("Escape");
+    expect(r.dialogueCalls.at(-1)).toBe("close");
+    r.dialogueCalls.length = 0;
+    await r.follow({ getAttribute: () => "#cert-machine-title" } as unknown as FakeElement);
+    expect(r.dialogueCalls).toEqual(["open:theatre:evidence"]);
   });
 });
