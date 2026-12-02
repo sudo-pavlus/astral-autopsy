@@ -89,6 +89,20 @@ Yalnızca ön yüz değişti. `web/data`, export, anlatım dosyaları ve hiçbir
 
 Round 3'ten beri toplam yaklaşık 1922 kredi (tavan 2400).
 
+## Görsellerin teslimi ve dördüncü çalıştırma (h04)
+
+- Ana oturumun illüstrasyonları (1376×768, toplam yaklaşık 1.6 MB) kendi bütçeleri içinde: toplam 2.5 MB, harita
+  360 KB, her oda 300 KB. Bütçeyi artırmak gerekmedi.
+- Diyalog kutusu ve portre çerçevesi illüstrasyonların mürekkepli çizgi roman tarzına uyduruldu: kalın koyu çizgi,
+  içinde altın ince çizgi, kare köşeler.
+- README portreleri yalnızca CSS ile hafif bir mürekkep işleminden geçiyor; orijinal dosyalara dokunulmadı.
+- Her hotspot, merkezinde en az 44×44 px'lik bir tıklama alanına sahip. Telefonda büyütülmüş inanç ve kule alanları
+  küçük genel haritada yaklaşık 10 px üst üste biniyor; telefonda etiketli kapılar kullanıldığı için sorun değil, bu
+  da testle denetleniyor.
+- Altbilgide her iki modda da şu satır var: "Illustrations generated with Google Gemini for this project."
+- README'deki hero görseli odalarda kullanılmıyor; bunu bir test denetliyor.
+- Web testleri 304; build ve check temiz; axe 0 ihlal. CSS 19.1 / 20 KB.
+
 ## Bilinen sınırlar
 
 - Safari ve Firefox'ta denenmedi. View Transitions desteklemeyen tarayıcılarda geçiş CSS ile yapılıyor.

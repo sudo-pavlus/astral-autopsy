@@ -342,6 +342,13 @@
   --portrait: 11rem;
   --portrait-small: 5.5rem;
   --dialogue-min-h: 62vh;
+  /* houses run 4: the inked frame of the illustrations (a heavy dark stroke, the gold hairline
+     inside it, square corners, no glow) and the painterly portraits' ink treatment (CSS only) */
+  --ink-w: 3px;
+  --c-ink: var(--c-bg-darker);
+  --ink-inner: inset 0 0 0 var(--hair) var(--c-gold);
+  --portrait-ink: contrast(1.12) saturate(0.8);
+  --portrait-vignette: inset 0 0 1.5rem 0.25rem var(--c-vignette);
   --frame-mat: 0 0 0 var(--s-1) var(--c-bg-darker), 0 0 0 calc(var(--s-1) + var(--hair)) var(--c-gold-hair-faint), 0 1rem 2.5rem rgb(6 5 15 / 0.6);
   /* method plates: one timeline per plate; every animation is a share of it (method-plate.ts) */
   --d-plate: 5200ms;

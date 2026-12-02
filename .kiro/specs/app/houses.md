@@ -64,3 +64,16 @@ Owner decision (not up for debate): the scroll page becomes a night map of house
 - Live caption: while a room's narration plays, the dialogue box shows the current cue as the narrator's line
   (no live-region announcement); the beats resume after the voice; Back/Next hand control back to the beats.
 - CSS 19.0 of 20 KB gzipped (dead rules removed; budget not raised).
+
+## Run 4 (match the inked illustrations)
+
+- Inked frame on the dialogue box, the portrait frame and the hub labels: a 3 px dark stroke (`--ink-w`,
+  `--c-ink`), the gold hairline inside it (`--ink-inner`), square corners, no soft glow. Focus ring unchanged.
+- Portraits: `filter: contrast(1.12) saturate(0.8)` and an inset dark vignette at the frame edge, CSS only;
+  image files untouched.
+- Hotspots: each `.hub__spot::before` is `max(100%, 44px)` in both directions, centred on the drawn rectangle,
+  at every width. The link keeps the rectangle, so label and building do not move. On phones the belief and
+  vigil areas overlap by about 10 px at 375 px (the later one wins); the labelled doors stay the phone targets.
+- Footer after `<main>`, both modes: "Illustrations generated with Google Gemini for this project." (no link).
+- No README hero image in the rooms (tested).
+- Tests: `tests/unit/houses-run4.test.ts`.

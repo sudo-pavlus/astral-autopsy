@@ -100,13 +100,23 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--s-1);
-  min-width: var(--target-min);
-  min-height: var(--target-min);
   padding: var(--s-1);
   color: var(--c-text-bright);
   text-decoration: none;
   border: var(--hair) solid transparent;
   transition: border-color var(--d-short) var(--ease-out), background-color var(--d-short) var(--ease-out);
+}
+
+/* Run 4: every hotspot's hit area is at least 44 x 44 px at any width, grown around the drawn
+   rectangle's centre. The link itself keeps the rectangle, so the label and the building stay put. */
+.hub__spot::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, var(--target-min));
+  height: max(100%, var(--target-min));
+  translate: -50% -50%;
 }
 
 .hub__spot:hover,
@@ -122,6 +132,9 @@
   background: var(--c-scrim);
   padding: var(--s-1) var(--s-2);
   text-align: center;
+  border: var(--ink-w) solid var(--c-ink);
+  border-radius: var(--r-0);
+  box-shadow: var(--ink-inner);
 }
 
 /* the numeral: small, on the house's lower edge */
@@ -335,9 +348,8 @@
   .hub__spot {
     justify-content: center;
     padding: 0;
-    /* the drawn rectangle, even when narrow: the doors below are the full-size targets */
-    min-width: 0;
-    min-height: 0;
+    /* the drawn rectangle; its ::before still gives at least 44 x 44 px, and the doors below are
+       the full-size targets */
   }
 
   .hub__spot-label {
@@ -500,29 +512,45 @@ html:not([data-houses="room"]) .room-only {
   gap: var(--s-4);
 }
 
+/* The inked frame (run 4), as on the illustrations: a heavy dark stroke with the gold hairline
+   inside it, square corners, no glow. The portrait's hairline is drawn by its ::after, above the
+   vignette, so the image never covers it. */
 .dialogue__portrait {
+  position: relative;
   margin: 0;
   grid-column: 1;
+  border: var(--ink-w) solid var(--c-ink);
+  border-radius: var(--r-0);
+  background: var(--c-ink);
+}
+
+.dialogue__portrait::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: var(--ink-inner), var(--portrait-vignette);
+  pointer-events: none;
 }
 
 .dialogue__portrait[hidden] + .dialogue__box {
   grid-column: 1 / -1;
 }
 
+/* the painterly portraits, inked a little: more contrast, less saturation (the file is unchanged) */
 .dialogue__portrait-img {
   display: block;
   width: 100%;
   height: auto;
-  border: var(--hair) solid var(--c-gold-hair);
-  box-shadow: var(--frame-mat);
+  filter: var(--portrait-ink);
 }
 
 .dialogue__box {
   grid-column: 2;
   padding: var(--s-4) var(--s-5);
   background: var(--c-bg-darker);
-  border: var(--hair) solid var(--c-gold-hair);
-  box-shadow: var(--frame-mat);
+  border: var(--ink-w) solid var(--c-ink);
+  border-radius: var(--r-0);
+  box-shadow: var(--ink-inner);
   cursor: pointer;
 }
 
@@ -667,6 +695,22 @@ html[data-houses="room"][data-house="belief"] .belief > :not(.room) {
 
 [data-houses="room"] :is(.cert-panel, .trace) {
   box-shadow: var(--frame-mat);
+}
+
+/* ---------- run 4: the site's footer, in both modes: the illustrations' credit ---------- */
+
+.site-foot {
+  padding: var(--s-5) var(--s-5) var(--s-6);
+  background: var(--c-bg-darker);
+  border-top: var(--hair) solid var(--c-gold-hair-faint);
+  text-align: center;
+}
+
+.site-foot__credit {
+  margin: 0 auto;
+  max-width: var(--measure);
+  color: var(--c-muted);
+  font-size: var(--t-small);
 }
 
 /* ---------- run 2: the Machine's room ---------- */
