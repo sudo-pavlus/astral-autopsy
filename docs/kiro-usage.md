@@ -152,3 +152,13 @@ out) and the Pages chaining (a push by the default token starts no other workflo
 
 **This round:** 2 invocations, about 136 credits. **Total since round 3 began:** about 1746 credits in 22 invocations
 (ceiling about 2400).
+
+### Houses redesign (2026-12-03; owner's decision; budget 6 invocations / about 500 credits)
+
+The orchestrator copied the three README portraits into `web/public/houses/portraits/` and made placeholder
+images and hotspots so the code could be built; the main session replaced them with the Gemini illustrations and
+the real hotspot rectangles while the first run was working.
+
+| # | Run | Kiro feature | Prompt gist | What Kiro got wrong / how it was caught |
+|---|---|---|---|---|
+| h01 | hub, routing, room shell, linear mode | Spec (app `houses.md`), custom agent | The current page stays the source and becomes the linear mode (`#/read`); houses mode shows the hub, a room shows only its act section in normal flow so stages, observers and panels keep working; zoom with View Transitions, Esc/back/hash routing, focus management, hotspot guard with a door-list fallback. | Kiro wrote down the hard parts before coding, and when the real hotspot file and a 1376×768 map replaced the placeholders mid-run it adapted the guard and layout to the new shape instead of forcing the old one. It gave the illustrations their own budget rather than breaking the first-view one, and said so. It listed what it had not seen: the zoom mid-flight, Safari/Firefox, the narrator still speaking on the hub after leaving a room, labels covering the buildings, a tight phone header. |

@@ -337,6 +337,7 @@
   --d-long: 800ms;
   --d-reveal: 1600ms;
   --d-flicker: 2200ms;              /* flicker period >= 2.2 s, i.e. < 0.5 Hz (Req 18.4) */
+  --d-zoom: 900ms;                  /* houses: the camera's zoom from the night map into a house */
   /* method plates: one timeline per plate; every animation is a share of it (method-plate.ts) */
   --d-plate: 5200ms;
   --flicker-depth: 0.05;            /* opacity of the light varies by at most 5 % */
@@ -375,4 +376,5 @@
   --d-reveal: 0ms;
   --d-plate: 0ms;
   --d-sky-tween: 0ms;
+  --d-zoom: 0ms;
 }

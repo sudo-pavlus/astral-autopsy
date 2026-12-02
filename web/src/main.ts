@@ -12,8 +12,10 @@ import "./styles/sound.css";
 import "./styles/sky-map.css";
 import "./styles/machine.css";
 import "./styles/vigil.css";
+import "./styles/houses.css";
 
 import { byId } from "./el";
+import { initHouses } from "./houses/index";
 import type { DataError } from "./data/guards";
 import { Loader, loadManifest } from "./data/loader";
 import { initMotion } from "./motion";
@@ -35,6 +37,7 @@ function initChrome(): void {
   document.documentElement.classList.add("js");
   initMotion(store, document.getElementById("motion-toggle") as HTMLButtonElement | null);
   initSound(store);
+  initHouses(store);
 
   // Close the contents menu after a link is followed or on Escape.
   const toc = document.querySelector<HTMLDetailsElement>(".toc");

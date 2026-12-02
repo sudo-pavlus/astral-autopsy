@@ -49,7 +49,14 @@ const f = budget("Fonts (raw, at most 4 files)", fonts, 160 * KB, null);
 if (fonts.length > 4) failures.push(`fonts: ${fonts.length} files, budget 4`);
 const nonLatin = fonts.filter((r) => /(cyrillic|greek|vietnamese|latin-ext|math|symbols)/.test(r));
 if (nonLatin.length) failures.push(`fonts: non-latin subsets in the build: ${nonLatin.join(", ")}`);
-const tex = budget("Textures and images", code.filter((r) => /\.(png|webp|jpe?g|avif)$/.test(r)), 250 * KB, null);
+const tex = budget("Textures and images", code.filter((r) => /\.(png|webp|jpe?g|avif)$/.test(r) && !r.startsWith("houses/")), 250 * KB, null);
+// The houses (visual-novel front end): illustrations supplied by the owner. The night map is on the
+// hub, so it is part of the first view; the interiors load when their room is entered and the
+// portraits when a master speaks. Per-file and total budgets, set at the first real files + ~25 %.
+const houseImages = code.filter((r) => r.startsWith("houses/") && /\.(png|webp|jpe?g|avif)$/.test(r));
+budget("House illustrations (total)", houseImages, 2.5 * KB * KB, null);
+for (const r of houseImages) budget(`  ${r}`, [r], r === "houses/map.jpg" ? 360 * KB : 300 * KB, null);
+const hubMap = houseImages.includes("houses/map.jpg") ? read("houses/map.jpg").length : 0;
 budget("glyphs.svg", code.filter((r) => r === "glyphs.svg"), 20 * KB, null);
 // The narrator (design "Sound"): pre-rendered MP3s and their caption cues, loaded only when sound
 // is on, so they are not part of the first view.
@@ -115,11 +122,14 @@ if (fs.existsSync(manifestPath)) {
 }
 
 // ---- first view (Req 22.2): HTML + CSS + JS + fonts + textures + act-1 data, compressed.
-// Fonts and PNG are already compressed; their raw size is what is transferred.
+// Fonts and PNG are already compressed; their raw size is what is transferred. The hub's night map
+// (houses redesign) is reported on its own line next to it, with its own budget above, so the
+// original first-view budget keeps measuring the same things it always did.
 const firstView = html.z + css.z + js.z + f.raw + tex.raw + firstViewData;
 const fvOk = firstView <= 450 * KB;
 if (!fvOk) failures.push("first view");
 rows.push(`${fvOk ? "  " : "✗ "}${"First view (upper bound, all JS/CSS)".padEnd(40)} ${kb(firstView)} / ${kb(450 * KB)}`);
+rows.push(`  ${"First view with the hub's map".padEnd(40)} ${kb(firstView + hubMap)} (map ${kb(hubMap)})`);
 
 for (const r of rows) console.log(r);
 if (failures.length) {

@@ -82,10 +82,28 @@ export class FakeElement extends Listeners {
   append(...nodes: (Child | string)[]): void {
     for (const n of nodes) {
       const c = typeof n === "string" ? new FakeText(n) : n;
+      c.parentNode?.detach(c);
       c.parentNode = this;
       this.children.push(c);
     }
   }
+  /** Insert before the first child, moving the node from where it was (as the DOM does). */
+  prepend(...nodes: Child[]): void {
+    for (const c of [...nodes].reverse()) {
+      c.parentNode?.detach(c);
+      c.parentNode = this;
+      this.children.unshift(c);
+    }
+  }
+  detach(c: Child): void {
+    this.children = this.children.filter((k) => k !== c);
+  }
+  /** Inline style through the CSSOM (allowed by the CSP), enough for setProperty/removeProperty. */
+  readonly styles = new Map<string, string>();
+  readonly style = {
+    setProperty: (k: string, v: string): void => void this.styles.set(k, v),
+    removeProperty: (k: string): void => void this.styles.delete(k),
+  };
   replaceChildren(...nodes: (Child | string)[]): void {
     for (const c of this.children) c.parentNode = null;
     this.children = [];

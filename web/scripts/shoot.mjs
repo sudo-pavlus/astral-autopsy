@@ -12,18 +12,108 @@ const viewports = (sizes.length ? sizes : ["1440x900", "375x812"]).map((s) => {
   return { width: w, height: h };
 });
 const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
+// The houses (default view) live at the bare URL; the linear page, which every walk below was
+// written for, is #/read.
+const readUrl = (() => {
+  const u = new URL(url);
+  u.hash = "/read";
+  return u.toString();
+})();
+const HOUSES = ["observatory", "astrologer", "machine", "chance", "theatre", "belief", "vigil"];
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" });
 const problems = [];
 const plateSizes = [];
+
+/** The hub and every room at the top, entered and left by keyboard only (Tab/Enter/Escape). */
+async function shootHouses(vp, dir, reduced) {
+  const tag = `[${vp.width}${reduced ? " reduced" : ""} houses]`;
+  const page = await browser.newPage({ viewport: vp, deviceScaleFactor: 1, ...(reduced ? { reducedMotion: "reduce" } : {}) });
+  page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`${tag} console ${m.type()}: ${m.text()}`); });
+  page.on("pageerror", (e) => problems.push(`${tag} pageerror: ${e.message}`));
+  page.on("request", (r) => { if (!r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:")) problems.push(`${tag} external request: ${r.url()}`); });
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.waitForSelector("#hub-spots .hub__spot", { timeout: 10000 }).catch(() => problems.push(`${tag} the hub drew no hotspots`));
+  await page.waitForTimeout(600);
+  const hub = await page.evaluate(() => {
+    const spots = [...document.querySelectorAll("#hub-spots .hub__spot")];
+    const vis = spots.filter((s) => {
+      const r = s.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.left >= -0.5 && r.right <= innerWidth + 0.5 && r.top >= 0 && r.bottom <= innerHeight + 0.5;
+    }).length;
+    const img = document.getElementById("hub-image");
+    return { view: document.documentElement.dataset.houses, spots: spots.length, inView: vis, img: img.complete && img.naturalWidth > 0, map: document.getElementById("hub").dataset.map, disclaimer: !!document.querySelector("#opening [data-disclaimer='full']") && !document.getElementById("opening").hidden, foot: document.querySelector(".hub__foot")?.getBoundingClientRect().bottom <= innerHeight };
+  });
+  if (hub.view !== "hub" || hub.spots !== 7 || hub.map !== "ok" || !hub.img) problems.push(`${tag} hub: view ${hub.view}, ${hub.spots} spots, map ${hub.map}, image ${hub.img ? "loaded" : "missing"}`);
+  if (hub.inView !== 7) problems.push(`${tag} hub: only ${hub.inView} of 7 hotspots inside the first screen`);
+  if (!hub.disclaimer) problems.push(`${tag} hub: the full disclaimer is not on the hub`);
+  if (!hub.foot && vp.width >= 960) problems.push(`${tag} hub: the short disclaimer is below the first screen`);
+  if (!reduced) {
+    await page.screenshot({ path: path.join(dir, "hub.png") });
+    await page.screenshot({ path: path.join(dir, "hub-full.png"), fullPage: true });
+  }
+  // Keyboard only: Tab from the top of the page to the first hotspot, then each house in turn.
+  await page.keyboard.press("Tab");
+  let tabs = 0;
+  while (tabs < 40 && !(await page.evaluate(() => document.activeElement?.classList.contains("hub__spot")))) {
+    await page.keyboard.press("Tab");
+    tabs++;
+  }
+  for (const id of HOUSES) {
+    await page.focus(`#hub-spots .hub__spot[data-house="${id}"]`);
+    await page.keyboard.press("Enter");
+    if (reduced) {
+      // no zoom: the room is there at once (only a plain fade of at most 120 ms)
+      const t = await page.evaluate(() => getComputedStyle(document.getElementById("hub-map")).transform);
+      if (t !== "none") problems.push(`${tag} ${id}: the map was transformed (${t}) in reduced motion`);
+    }
+    await page.waitForTimeout(reduced ? 300 : 1900);
+    const st = await page.evaluate(() => ({ view: document.documentElement.dataset.houses, house: document.documentElement.dataset.house, focus: document.activeElement?.id, hash: location.hash, y: scrollY, shown: [...document.querySelectorAll("main > section[id]")].filter((s) => !s.hidden).map((s) => s.id) }));
+    if (st.view !== "room" || st.house !== id || st.hash !== `#/${id}`) problems.push(`${tag} ${id}: Enter gave view ${st.view} / ${st.house} / ${st.hash}`);
+    if (st.focus !== "room-title") problems.push(`${tag} ${id}: focus on "${st.focus}", not the room heading`);
+    if (st.y > 1) problems.push(`${tag} ${id}: the room did not open at its top (scrollY ${st.y})`);
+    if (!reduced) {
+      await page.screenshot({ path: path.join(dir, `room-${id}.png`) });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (overflow > 0) problems.push(`${tag} ${id}: horizontal overflow ${overflow}px`);
+    }
+    plateSizes.push(`${tag} ${id}: sections shown ${st.shown.join(", ")}`);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(reduced ? 200 : 600);
+    const back = await page.evaluate(() => ({ view: document.documentElement.dataset.houses, focus: document.activeElement?.getAttribute("data-house") }));
+    if (back.view !== "hub" || back.focus !== id) problems.push(`${tag} ${id}: Escape gave view ${back.view}, focus on ${back.focus}`);
+  }
+  // The browser's back button leaves a room; unknown routes are the hub; the linear link works.
+  await page.focus('#hub-spots .hub__spot[data-house="machine"]');
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(reduced ? 300 : 1500);
+  await page.goBack();
+  await page.waitForTimeout(500);
+  const afterBack = await page.evaluate(() => document.documentElement.dataset.houses);
+  if (afterBack !== "hub") problems.push(`${tag} the back button gave view ${afterBack}`);
+  await page.evaluate(() => { location.hash = "#/crypt"; });
+  await page.waitForTimeout(300);
+  if ((await page.evaluate(() => document.documentElement.dataset.houses)) !== "hub") problems.push(`${tag} an unknown route did not show the hub`);
+  await page.click("#mode-link");
+  await page.waitForTimeout(500);
+  const read = await page.evaluate(() => ({ view: document.documentElement.dataset.houses, hidden: [...document.querySelectorAll("main > section[id]")].filter((s) => s.hidden).map((s) => s.id) }));
+  if (read.view !== "read" || read.hidden.length) problems.push(`${tag} "Read as one page": view ${read.view}, hidden ${read.hidden.join(", ")}`);
+  if (!reduced) await page.screenshot({ path: path.join(dir, "read-top.png") });
+  await page.close();
+}
+
 for (const vp of viewports) {
   const dir = path.join(out, `${vp.width}`);
   fs.mkdirSync(dir, { recursive: true });
+  if (!only || only.includes("houses")) {
+    await shootHouses(vp, dir, false);
+    await shootHouses(vp, dir, true);
+  }
   const page = await browser.newPage({ viewport: vp, deviceScaleFactor: 1 });
   page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`[${vp.width}] console ${m.type()}: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`[${vp.width}] pageerror: ${e.message}`));
   page.on("request", (r) => { if (!r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:")) problems.push(`[${vp.width}] external request: ${r.url()}`); });
-  await page.goto(url, { waitUntil: "networkidle" });
+  await page.goto(readUrl, { waitUntil: "networkidle" });
   await page.waitForTimeout(800);
   const targets = await page.evaluate(() => {
     const list = [];
@@ -181,6 +271,7 @@ for (const vp of viewports) {
     vpage.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`[${vp.width} vigil] console ${m.type()}: ${m.text()}`); });
     const u = new URL(url);
     u.searchParams.set("vigil-fixture", "1");
+    u.hash = "/read";
     await vpage.goto(u.toString(), { waitUntil: "networkidle" });
     const yv = await vpage.evaluate(() => document.getElementById("vigil").getBoundingClientRect().top + scrollY);
     await vpage.mouse.move(vp.width / 2, vp.height / 2);
@@ -202,7 +293,7 @@ for (const vp of viewports) {
   if (!only || only.includes("plates")) {
     const rpage = await browser.newPage({ viewport: vp, deviceScaleFactor: 1, reducedMotion: "reduce" });
     rpage.on("pageerror", (e) => problems.push(`[${vp.width} reduced] pageerror: ${e.message}`));
-    await rpage.goto(url, { waitUntil: "networkidle" });
+    await rpage.goto(readUrl, { waitUntil: "networkidle" });
     const SECTION = { "plate-astrologer": "astrologer", "plate-chance": "chance", "plate-holm": "autopsy", "plate-detection": "autopsy" };
     for (const id of plateIds) {
       for (const target of [SECTION[id] ?? id, id]) {
@@ -235,7 +326,7 @@ for (const vp of viewports) {
     const spage = await browser.newPage({ viewport: vp, deviceScaleFactor: 1 });
     spage.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`[${vp.width} sound] console ${m.type()}: ${m.text()}`); });
     spage.on("pageerror", (e) => problems.push(`[${vp.width} sound] pageerror: ${e.message}`));
-    await spage.goto(url, { waitUntil: "networkidle" });
+    await spage.goto(readUrl, { waitUntil: "networkidle" });
     await spage.click("#sound-toggle");
     const pressed = await spage.getAttribute("#sound-toggle", "aria-pressed");
     if (pressed !== "true") problems.push(`[${vp.width} sound] the toggle did not turn on (aria-pressed=${pressed})`);
@@ -347,7 +438,7 @@ for (const vp of viewports) {
     const lpage = await browser.newPage({ viewport: vp, deviceScaleFactor: 1 });
     lpage.on("pageerror", (e) => problems.push(`[${vp.width} lineup] pageerror: ${e.message}`));
     lpage.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`[${vp.width} lineup] console ${m.type()}: ${m.text()}`); });
-    await lpage.goto(url, { waitUntil: "networkidle" });
+    await lpage.goto(readUrl, { waitUntil: "networkidle" });
     const yl = await lpage.evaluate(() => document.getElementById("autopsy").getBoundingClientRect().top + scrollY);
     await lpage.mouse.move(vp.width / 2, vp.height / 2);
     await lpage.mouse.wheel(0, yl);
@@ -390,7 +481,7 @@ for (const vp of viewports) {
     const tpage = await browser.newPage({ viewport: vp, deviceScaleFactor: 1 });
     tpage.on("pageerror", (e) => problems.push(`[${vp.width} trace] pageerror: ${e.message}`));
     tpage.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`[${vp.width} trace] console ${m.type()}: ${m.text()}`); });
-    await tpage.goto(url, { waitUntil: "networkidle" });
+    await tpage.goto(readUrl, { waitUntil: "networkidle" });
     const y = await tpage.evaluate(() => {
       const s = document.querySelectorAll("#astrologer [data-step]");
       return s[s.length - 1].getBoundingClientRect().top + scrollY - innerHeight * 0.35;

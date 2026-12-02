@@ -1,62 +1,17 @@
 {
- "placeholder": true,
- "image": "map.jpg",
- "hotspots": [
-  {
-   "id": "observatory",
-   "label": "The Observatory",
-   "x": 6,
-   "y": 10,
-   "w": 17,
-   "h": 26
-  },
-  {
-   "id": "astrologer",
-   "label": "The Astrologer's House",
-   "x": 29,
-   "y": 18,
-   "w": 16,
-   "h": 24
-  },
-  {
-   "id": "machine",
-   "label": "The Machine's Workshop",
-   "x": 54,
-   "y": 12,
-   "w": 17,
-   "h": 26
-  },
-  {
-   "id": "chance",
-   "label": "The House of Chance",
-   "x": 76,
-   "y": 26,
-   "w": 17,
-   "h": 24
-  },
-  {
-   "id": "theatre",
-   "label": "The Anatomy Theatre",
-   "x": 40,
-   "y": 54,
-   "w": 20,
-   "h": 28
-  },
-  {
-   "id": "belief",
-   "label": "Your Own Belief",
-   "x": 12,
-   "y": 56,
-   "w": 15,
-   "h": 22
-  },
-  {
-   "id": "vigil",
-   "label": "The Watchtower",
-   "x": 78,
-   "y": 60,
-   "w": 13,
-   "h": 28
-  }
- ]
+  "schema": "astral-autopsy/houses-hotspots",
+  "schema_version": 1,
+  "image": "houses/map.jpg",
+  "image_size": {"width": 1376, "height": 768},
+  "units": "percent of the image",
+  "hotspots": [
+    {"id": "observatory", "label": "The Observatory",            "x": 4.4,  "y": 33.9, "w": 13.1, "h": 31.3},
+    {"id": "astrologer",  "label": "House of the Astrologer",    "x": 20.3, "y": 24.1, "w": 13.1, "h": 37.1},
+    {"id": "machine",     "label": "House of the Machine",       "x": 35.5, "y": 28.4, "w": 12.5, "h": 28.9},
+    {"id": "theatre",     "label": "The Anatomy Theatre",        "x": 50.5, "y": 17.6, "w": 14.9, "h": 34.5},
+    {"id": "chance",      "label": "House of Chance",            "x": 67.2, "y": 33.2, "w": 11.3, "h": 24.7},
+    {"id": "belief",      "label": "Your Own Belief",            "x": 79.9, "y": 43.0, "w": 6.9,  "h": 16.3},
+    {"id": "vigil",       "label": "The Vigil Tower",            "x": 90.1, "y": 25.4, "w": 4.7,  "h": 34.5}
+  ],
+  "credit": "Illustrations generated with Google Gemini for this project (2026-12-03)."
 }

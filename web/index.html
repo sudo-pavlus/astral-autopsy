@@ -17,6 +17,7 @@
 
   <header class="masthead" id="top">
     <a class="masthead__brand" href="#opening">Astral Autopsy</a>
+    <a class="masthead__mode" id="mode-link" href="#/read">Read as one page</a>
     <div class="narrator" id="narrator" role="group" aria-label="The narrator" hidden>
       <p class="narrator__who">Narrator</p>
       <div class="narrator__caption" id="narrator-caption" role="status" aria-live="off" aria-label="Narrator's captions" hidden></div>
@@ -52,8 +53,32 @@
 
   <main id="main" tabindex="-1">
 
+    <!-- The room's chrome (houses mode). Moved by the script to the top of the room's own section. -->
+    <div class="room" id="room" hidden>
+      <div class="room__backdrop" id="room-backdrop" aria-hidden="true"></div>
+      <div class="room__head">
+        <p class="room__numeral" id="room-numeral"></p>
+        <h2 class="room__title" id="room-title" tabindex="-1">A house</h2>
+        <p class="room__line" id="room-line"></p>
+        <a class="button room__out" id="room-out" href="#/">Out to the night</a>
+      </div>
+      <div class="room__dialogue" id="room-dialogue" hidden></div>
+    </div>
+
     <!-- ===================== Opening ===================== -->
     <section class="opening" id="opening" aria-labelledby="title">
+      <nav class="hub" id="hub" aria-label="The houses" data-map="loading" hidden>
+        <div class="hub__frame">
+          <div class="hub__map" id="hub-map">
+            <img class="hub__image" id="hub-image" alt="" decoding="async">
+            <ol class="hub__spots" id="hub-spots"></ol>
+          </div>
+          <p class="hub__prompt">Seven houses stand in the night. Every door is open; the numerals give the suggested order.</p>
+          <p class="hub__foot">Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p>
+        </div>
+        <p class="hub__notice" id="hub-notice" role="status" hidden></p>
+        <ol class="hub__doors" id="hub-doors"></ol>
+      </nav>
       <div class="opening__inner">
         <p class="opening__kicker">A séance in five acts</p>
         <h1 class="opening__title" id="title">Astral Autopsy</h1>
@@ -621,13 +646,13 @@
 
     <!-- ===================== Act V ===================== -->
     <section class="act act--autopsy" id="autopsy" aria-labelledby="autopsy-title" data-act="autopsy">
-      <header class="act__head">
+      <header class="act__head" id="autopsy-head">
         <p class="act__numeral">Act V</p>
         <h2 class="act__title" id="autopsy-title">The Autopsy</h2>
         <a class="skip-act" href="#vigil">Skip this act</a>
       </header>
 
-      <div class="autopsy">
+      <div class="autopsy" id="autopsy-body">
         <p class="autopsy__intro" data-when="sealed">Each pre-registered test, scored on 2020–2023, is set against Chance; the years 2024–2026 stay sealed.</p>
         <p class="autopsy__intro" data-when="evaluated" hidden>Each pre-registered test was scored on 2020–2023 against Chance; the test years 2024–2026 were opened once, and the verdict is in.</p>
         <p class="autopsy__verdict" id="autopsy-verdict" hidden></p>

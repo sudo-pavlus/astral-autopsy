@@ -1,0 +1,55 @@
+/**
+ * The houses in the browser: wires createHouses() to the real document, the hash, the keyboard,
+ * the motion setting and the hotspot file. Loads only the site's own houses/hotspots.json.
+ */
+import { createStoredText, VISITED_KEY } from "../audio/prefs";
+import { tokenMs } from "../components/tokens";
+import type { Store } from "../state";
+import { createHouses, type El } from "./controller";
+import { checkHotspots } from "./model";
+
+type ViewTransitionDoc = Document & { startViewTransition?: (cb: () => void) => unknown };
+
+export function initHouses(store: Store): void {
+  if (!document.getElementById("hub") || !document.getElementById("room")) return;
+  const reduced = (): boolean => store.get().motion === "reduced";
+  const vt = document as ViewTransitionDoc;
+  const houses = createHouses({
+    doc: document as unknown as { getElementById(id: string): El | null; createElement(tag: string): El },
+    root: document.documentElement as unknown as El,
+    nav: {
+      hash: () => window.location.hash,
+      push: (h) => {
+        window.location.hash = h;
+      },
+      replace: (h) => history.replaceState(history.state, "", h),
+    },
+    env: {
+      reduced,
+      zoomMs: () => tokenMs("--d-zoom"),
+      viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
+      rectOf: (el) => (el as unknown as HTMLElement).getBoundingClientRect(),
+      shown: (el) => (el as unknown as HTMLElement).getClientRects().length > 0,
+      wait: (ms) => new Promise((r) => window.setTimeout(r, ms)),
+      get transition() {
+        if (reduced() || typeof vt.startViewTransition !== "function") return null;
+        return (swap: () => void) => {
+          vt.startViewTransition?.(swap);
+        };
+      },
+      scrollTop: () => window.scrollTo({ top: 0, behavior: "instant" }),
+      scrollTo: (el) => (el as unknown as HTMLElement).scrollIntoView({ block: "start", behavior: "instant" }),
+    },
+    visited: createStoredText(VISITED_KEY),
+  });
+
+  window.addEventListener("hashchange", () => houses.onHash());
+  // On window, so that the panels' own Escape handlers on document run first and mark the event.
+  window.addEventListener("keydown", (e) => houses.onKey(e));
+  houses.start();
+
+  fetch("houses/hotspots.json", { cache: "no-cache" })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    .then((json: unknown) => houses.setHotspots(checkHotspots(json)))
+    .catch(() => houses.setHotspots({ ok: false, problems: ["houses/hotspots.json could not be loaded"] }));
+}

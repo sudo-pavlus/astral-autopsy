@@ -1,6 +1,7 @@
 /**
  * The visitor's sound choice, remembered per viewer in the browser's local storage (Req 26.2;
- * the only other storage is the motion toggle's session storage, Req 21.7). Every access is
+ * the only other storage is the motion toggle's session storage, Req 21.7), and the houses the
+ * visitor has entered (the hub's candles, houses redesign). Every access is
  * wrapped: private modes and blocked storage throw, and the page then works without memory.
  * This is the only file allowed to name that storage (check-static.mjs).
  */
@@ -18,13 +19,36 @@ export interface Prefs {
   write(v: SoundPref): void;
 }
 
+/** The houses the viewer has entered (the hub's candles), remembered the same way. */
+export const VISITED_KEY = "astral-autopsy:visited";
+
 /** The browser's store, or null when it cannot be reached. */
-function browserStore(): StoreLike | null {
+export function browserStore(): StoreLike | null {
   try {
     return window.localStorage;
   } catch {
     return null;
   }
+}
+
+/** One remembered text value under `key`; every access wrapped, as for the sound choice. */
+export function createStoredText(key: string, store: () => StoreLike | null = browserStore): { read(): string | null; write(v: string): void } {
+  return {
+    read() {
+      try {
+        return store()?.getItem(key) ?? null;
+      } catch {
+        return null;
+      }
+    },
+    write(v) {
+      try {
+        store()?.setItem(key, v);
+      } catch {
+        // storage full or blocked: the candles hold for this page view only
+      }
+    },
+  };
 }
 
 export function createPrefs(store: () => StoreLike | null = browserStore): Prefs {

@@ -1,0 +1,430 @@
+/*
+ * The houses (visual-novel front end): the hub's night map, its hotspots and doors, the room's
+ * chrome, the camera zoom and the fades. Values come from tokens.css only.
+ * html[data-houses] is "hub", "room" or "read" (the linear page, which looks exactly as before).
+ * (Not data-view: the Stages already use that attribute name for their own views.)
+ */
+
+.masthead__mode-short {
+  display: none;
+}
+
+@media (max-width: 599px) {
+  .masthead__mode-long {
+    position: absolute;
+    width: var(--hair);
+    height: var(--hair);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .masthead__mode-short {
+    display: inline;
+  }
+}
+
+.masthead__mode {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: 0 var(--s-2);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.no-js .masthead__mode {
+  display: none;
+}
+
+/* ---------- the hub: the opening section holds the map, then the title and the disclaimer ---------- */
+
+[data-houses="hub"] .opening {
+  display: block;
+  min-height: 0;
+  padding: 0;
+}
+
+[data-houses="hub"] .opening__inner {
+  margin: 0 auto;
+  padding: var(--s-8) var(--s-5);
+}
+
+[data-houses="hub"] .opening__cue {
+  display: none;
+}
+
+.hub,
+.hub__frame {
+  width: 100%;
+}
+
+.hub__frame {
+  position: relative;
+  height: calc(100vh - var(--header-h));
+  overflow: hidden;
+  background: var(--c-bg-darker);
+}
+
+/* The map box keeps the image's 16:9 shape and covers the frame; the hotspots are placed in
+   percent of this box, so they stay on their houses at every size. */
+.hub__map {
+  --hub-ratio: 16 / 9; /* replaced by the image's own shape from hotspots.json */
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, calc((100vh - var(--header-h)) * var(--hub-ratio)));
+  aspect-ratio: var(--hub-ratio);
+  translate: -50% -50%;
+  transform-origin: 0 0;
+  transition: transform var(--d-zoom) var(--ease-in-out);
+}
+
+.hub__image {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hub__spots {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transition: opacity var(--d-medium) var(--ease-out);
+}
+
+.hub__map[data-zooming] .hub__spots {
+  opacity: 0;
+}
+
+.hub__spot {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-1);
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: var(--s-2);
+  color: var(--c-text-bright);
+  text-decoration: none;
+  border: var(--hair) solid transparent;
+  transition: border-color var(--d-short) var(--ease-out), background-color var(--d-short) var(--ease-out);
+}
+
+.hub__spot:hover,
+.hub__spot:focus-visible {
+  border-color: var(--c-gold-hair);
+  background: var(--c-gold-wash);
+}
+
+.hub__spot-numeral,
+.hub__spot-name,
+.hub__spot-line {
+  background: var(--c-scrim);
+  padding: var(--s-1) var(--s-3);
+  text-align: center;
+}
+
+.hub__spot-numeral {
+  font-family: var(--f-display);
+  font-size: var(--t-lead);
+  color: var(--c-gold-bright);
+  line-height: var(--lh-tight);
+}
+
+.hub__spot-name {
+  font-family: var(--f-display);
+  font-size: var(--t-lead);
+  line-height: var(--lh-heading);
+}
+
+/* the one line: in the link's name always, on screen on hover and focus */
+.hub__spot-line {
+  position: absolute;
+  top: 100%;
+  width: max-content;
+  max-width: var(--toc-w);
+  margin-top: var(--s-1);
+  font-size: var(--t-small);
+  color: var(--c-text);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--d-short) var(--ease-out);
+}
+
+.hub__spot:hover .hub__spot-line,
+.hub__spot:focus-visible .hub__spot-line {
+  opacity: 1;
+}
+
+/* a small lit candle on houses already entered (remembered in the browser) */
+.hub__spot-candle,
+.hub__door-candle {
+  display: none;
+  width: var(--ornament);
+  height: var(--s-3);
+  border-radius: 50% 50% 45% 45%;
+  background: radial-gradient(ellipse at 50% 70%, var(--c-gold-bright), var(--c-gold) 60%, var(--c-light-edge));
+}
+
+[data-visited] .hub__spot-candle,
+[data-visited] .hub__door-candle {
+  display: inline-block;
+}
+
+.hub__prompt,
+.hub__foot {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--s-4));
+  margin: 0;
+  padding: var(--s-2) var(--s-4);
+  background: var(--c-scrim);
+  text-align: center;
+}
+
+.hub__prompt {
+  top: var(--s-4);
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-lead);
+}
+
+.hub__foot {
+  bottom: var(--s-4);
+  font-size: var(--t-small);
+}
+
+.hub__notice {
+  max-width: var(--plate-max);
+  margin: var(--s-6) auto 0;
+  padding: 0 var(--s-5);
+  text-align: center;
+}
+
+/* the doors: the map's names as a plain list (phones, and the fallback when the map cannot be drawn) */
+.hub__doors {
+  display: grid;
+  gap: var(--s-2);
+  max-width: var(--plate-max);
+  margin: var(--s-6) auto 0;
+  padding: 0 var(--s-5);
+  list-style: none;
+}
+
+.hub__door {
+  display: grid;
+  grid-template-columns: 2.5em 1fr auto;
+  align-items: baseline;
+  column-gap: var(--s-3);
+  min-height: var(--target-min);
+  padding: var(--s-2) var(--s-4);
+  color: var(--c-text-bright);
+  text-decoration: none;
+  border: var(--hair) solid var(--c-gold-hair-faint);
+  background: var(--c-raised);
+}
+
+.hub__door:hover,
+.hub__door:focus-visible {
+  border-color: var(--c-gold);
+}
+
+.hub__door-numeral {
+  grid-column: 1;
+  color: var(--c-gold-bright);
+  font-family: var(--f-display);
+}
+
+.hub__door-name {
+  grid-column: 2;
+  font-family: var(--f-display);
+  font-size: var(--t-lead);
+}
+
+.hub__door-line {
+  grid-column: 2;
+  font-size: var(--t-small);
+  color: var(--c-text);
+}
+
+.hub__door-candle {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+[data-map="ok"] .hub__doors {
+  display: none;
+}
+
+[data-map="doors"] .hub__map {
+  display: none;
+}
+
+[data-map="doors"] .hub__frame {
+  height: auto;
+  padding: var(--s-6) 0;
+}
+
+[data-map="doors"] .hub__prompt,
+[data-map="doors"] .hub__foot {
+  position: static;
+  translate: none;
+  margin: 0 auto var(--s-3);
+}
+
+/* Phones and tall screens: the whole map at the frame's width (no crop), numerals on the
+   houses, and the doors below with the names and lines. */
+@media (max-width: 959px), (max-aspect-ratio: 1/1) {
+  .hub__frame {
+    height: auto;
+  }
+
+  .hub__map {
+    position: relative;
+    left: 0;
+    top: 0;
+    width: 100%;
+    translate: none;
+  }
+
+  .hub__spot {
+    justify-content: center;
+    padding: 0;
+    /* the drawn rectangle, even when narrow: the doors below are the full-size targets */
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .hub__spot-name,
+  .hub__spot-line {
+    position: absolute;
+    width: var(--hair);
+    height: var(--hair);
+    margin: calc(-1 * var(--hair));
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .hub__prompt,
+  .hub__foot {
+    position: static;
+    translate: none;
+    width: auto;
+    max-width: none;
+    margin: 0;
+  }
+
+  [data-map="ok"] .hub__doors {
+    display: grid;
+  }
+}
+
+/* ---------- the room: the chrome at the top of the room's own section ---------- */
+
+/* the room's chrome takes the place of the act's empty star band at its top */
+[data-houses="room"] .act {
+  padding-top: 0;
+}
+
+[data-houses="room"] .act::before {
+  display: none;
+}
+
+.room {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.room__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--c-bg-darker);
+  background-size: cover;
+  background-position: center;
+}
+
+/* the interior stays a backdrop: a dark veil keeps every word above it legible */
+.room__backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, var(--c-vignette), var(--c-scrim) 70%, var(--c-bg));
+}
+
+.room__head {
+  max-width: var(--plate-max);
+  margin: 0 auto;
+  padding: var(--s-8) var(--s-5) var(--s-7);
+  text-align: center;
+}
+
+.room__numeral {
+  margin-bottom: var(--s-3);
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.room__title {
+  font-size: var(--t-h2);
+  margin-bottom: var(--s-4);
+}
+
+.room__title:focus {
+  outline: none;
+}
+
+.room__title:focus-visible {
+  outline: var(--focus-w) solid var(--c-gold-bright);
+  outline-offset: var(--focus-offset);
+}
+
+.room__line {
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-lead);
+  line-height: var(--lh-lead);
+  margin-bottom: var(--s-5);
+}
+
+/* ---------- fades: a plain cross-fade (reduced motion, or no view transitions) ---------- */
+
+[data-fade="0"] main {
+  animation: houses-fade-a var(--d-medium) var(--ease-out);
+}
+
+[data-fade="1"] main {
+  animation: houses-fade-b var(--d-medium) var(--ease-out);
+}
+
+@keyframes houses-fade-a {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes houses-fade-b {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--d-medium);
+}
