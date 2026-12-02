@@ -575,6 +575,13 @@ def _fit_core(Xw: np.ndarray, yw: np.ndarray, min_rows: int) -> _Core:
     uniq, first_row = np.unique(lw, return_index=True)
     if uniq.tolist() != leaf_ids.tolist():  # pragma: no cover - every leaf holds >= min_samples_leaf rows
         raise RuntimeError("a leaf of the fitted tree holds no training row")
+    # The rows apply() routes to each Leaf must be exactly the rows the tree was grown on there; this
+    # names a routing disagreement separately from a share mismatch (diagnostic for the calibration run).
+    grown = tree.n_node_samples
+    off = [L for L in leaf_ids.tolist() if int(tot[L]) != int(grown[L])]
+    if off:  # pragma: no cover - never observed
+        L = off[0]
+        raise RuntimeError(f"leaf {L}: apply() routes {int(tot[L])} training rows, the tree grew it on {int(grown[L])}")
     counts, ps, codes, strengths = {}, {}, {}, {}
     code_lut = np.zeros(nodes, dtype=np.int8)
     strength_lut = np.zeros(nodes, dtype=np.int8)

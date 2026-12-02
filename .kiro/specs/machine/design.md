@@ -300,12 +300,38 @@ The report's `DEFAULT_FAMILY` already reserves `machine|machine|BTCUSDT|futures|
 | 14 | 2 | + 2 spot Machine Tests |
 | 24 | 1 | a combined direction + conviction family |
 
-## The Test period (pinned, not run)
+## The Test period (pinned, not run; Requirement 12 as amended 2026-12-02)
 
-- Real Machine: `final_model` on rows 2020-01-01..2023-12-29 (1459 rows), applied to the Test-period Feature matrix with no refit. The Feature matrix of the Test period is astronomy only and is computed by the final-evaluation step, never by a test.
-- Test null: 1000 Final models fitted on Development-period labels rotated with numerators from the Test-period key's Generator, each applied to the Test period. The Rotation offset uses `n = 1459`.
+The frozen-final-model design is withdrawn (pre-registration A3). The Test period uses the same procedure as the Development period, continued.
+
+- Real Machine: one `walk_forward` over the consecutive span 2020-01-01..2026-10-31, `refit_plan` with the pinned `FIRST_MODEL_MONTH` and `MIN_TRAIN_ROWS`. Each Test-period month M is decided by a tree fitted on every row `t <= m_M − 2`, Development and earlier Test-period rows alike, with the pinned `TREE_PARAMS`, features and mapping. The Development-period Decisions of this run are bit-identical to the Development-period walk-forward, because a model's rows and plan entry do not depend on the span's end (`refit_plan` knows no Period bound; `test_walk_forward_continues_past_a_period_end` checks this on synthetic dates).
+- Test null: `N_NULL = 1000` complete continued walk-forwards over the same span, each Training window's Labels rotated by the draw's numerator (Requirement 10), numerators from the Generator of the Test-period key `machine|machine|<asset>|futures|1|test|direction`. The Rotation offset of each window uses that window's own `n`.
+- Sharpe of the real run and of every null run is measured on the Test-period Days only, each Period being a separate engine account starting FLAT on its first Day (paper-engine "Resolved decisions" 1).
 - `alive` uses report Requirement 12.5 unchanged: dev `holm_pass` and Test-period Sharpe above the median of this null.
-- Each Period is a separate engine account starting FLAT (paper-engine "Resolved decisions" 1), so the Test-period run starts FLAT on 2024-01-01 even though the Final model has a Decision for 2023-12-31.
+- `final_model` (`final-dev`) remains only for the act-3 in-sample display and is never used for a Test-period Decision.
+- Seal: the machine module has no Period knowledge and no `unseal_test`; the CLI path of this spec loads OHLCV only for `[DEV_START, DEV_END)`. The continued walk-forward is unit-tested on synthetic dates only and is run once, at the final evaluation. Runtime: the last Test-period window has about 2490 rows; 70 Refits × 1001 runs is roughly twice the Development-period cost per Test (an estimate, not measured).
+
+## The Book of the Machine (Requirement 20; pre-registration section B, binding)
+
+Descriptive act-3 layer, Development period only, labelled in-sample, descriptive and untested. Never a Test, never in a Holm family. Not implemented yet.
+
+- Cells (B1): 92 boolean day masks, 7 bodies × 12 tropical signs plus the Moon in the 8 phase names of the sky index, evaluated at the Decision instant `τ_t`. The body signs reuse the year-block longitudes of `sky_features` (only the Sun and Moon signs are features; the other five signs come from the same longitude call, so no new ephemeris path). The Moon phase name comes from the elongation with the sky index's octant boundaries.
+- Statistic (B2): `r_t = O(t+2)/O(t+1) − 1` on Days with a known `r_t` (the Label's own open pair, so it aligns with the fill convention). Per cell: `n`, `mean`, `t_stat = mean / (sd / √n)`, `ddof = 1`. `n < 20` is silent (B3); benefic `mean > 0`, malefic `mean < 0`, silent at `mean = 0` exactly; strong at `|t_stat| >= 2` (B4). A cell with `sd = 0` and `n >= 20` cannot arise from real prices; the code raises rather than divide by zero.
+- Doctrine text (B5): template-based in `seance`, from strong cells ordered by `|t_stat|` (ties by cell order), at most 7 sentences, then the `final-dev` Horoscope text, with the fixed label "in-sample, descriptive, not tested".
+- Chance Books (B6): the same procedure on `r` circularly shifted against the sky calendar, offsets as the report's circular-shift null (`MIN_SHIFT_DAYS = 30`, no correlation cap), seeds `book|chance|<asset>|dev|display`. Three Books in a fixed order; the real Book's slot is drawn from `book|order|<asset>|dev|display` and exported as the reveal. The browser only displays it.
+- Anything there? (B7): strong-cell count of the real Book against 1000 Chance Books (offsets without replacement, seeds `book|strong|<asset>|dev|descriptive`); export the real count, the Chance median and `(k + 1) / (N + 1)`. No verdict.
+- Doctrine over time (B8): from the 36 walk-forward trees, per body named in a rule, the months in which its implied direction changes.
+- Placement: a pure function in `machine` (cells, statistics) with the shift draws done by `report` helpers, so the circular-shift code is shared; `export` writes it under an `in_sample`/`descriptive` label.
+
+## The prophecy test (Requirement 21; pre-registration section C, binding)
+
+A separate pre-registered family of two tests (one per asset, each at 0.05, no Holm across them, per section D). Not implemented yet.
+
+- Learn (C1): the Book of section B on Days with `t + 2 <= 2021-12-31` from 2020-01-01. Apply to 2022-01-01..2023-12-31: each Day every non-silent cell that holds votes +1 benefic, −1 malefic; LONG if the sum is positive, SHORT if negative, FLAT at zero. Futures 1x, the same engine, costs and funding.
+- Metric and null (C2): annualised Sharpe over all Days of 2022-01-01..2023-12-31 including FLAT Days, the report's circular-shift null on that Position series with `N = 1000`, `MIN_SHIFT_DAYS = 30`, `MAX_SHIFT_CORRELATION = 0.5`, seeds `book|prophecy|<asset>|futures|1|dev2223|direction`, one-sided `p = (k + 1) / (N + 1)`. Held only if `p < 0.05`. Evaluated with the report's `evaluate_rule` machinery but outside `DEFAULT_FAMILY`.
+- If held (C3): freeze the whole-Development-period Book for that asset and commit it before the seal is lifted; one exploratory test-period prophecy test, run once with the final evaluation, reported apart from the m = 12 family. If not held (C4): no test-period prophecy test for that asset.
+- Reporting (C5): sign agreement between the 2020–21 Book and a 2022–23 Book, and which cell kinds drove the result, stating plainly when slow bodies or the Sun's sign (the season) drive it.
+- Guard (C6): `test_machine_never_unseals_and_book_keys_stay_out_of_the_family` fails if a `book|` or prophecy key enters `DEFAULT_FAMILY` or m changes from 12.
 
 ## Runtime
 

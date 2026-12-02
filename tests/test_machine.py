@@ -1231,3 +1231,47 @@ def test_calibration_regime_clock_measurement(capsys: pytest.CaptureFixture) -> 
         print(f"\nmachine regime/clock measurement ({CAL_MACHINES} machines, {CAL_NULL} draws): share p < 0.05 = "
               + ", ".join(f"{k} {v:.4f}" for k, v in shares.items()))
     assert all(0.0 <= v <= 1.0 for v in shares.values())
+
+
+# ============================================================================ reproducibility stress (calibration)
+# An earlier calibration run once raised a leaf share mismatch that moved on a rerun and was not
+# reproduced since. This harness refits calibration-shaped windows through the real _fit_core path
+# and checks, per Leaf, routing (apply counts == n_node_samples), the exact share against tree_.value
+# and predict_proba, and bitwise repeatability of the tree, its LUTs and the null codes.
+
+
+def _stress(machines: int, draws: int) -> None:
+    rng = np.random.default_rng(CAL_SEED)
+    days = ms.day_index(CAL_T)
+    plan = _cal_plan(days)
+    for i in range(machines):
+        X = ms.synthetic_features(rng, CAL_T)
+        y = _cal_labels(rng.normal(0.0, 0.03, CAL_T - 2), days)
+        Xv, yv, _ = M._prepare(X, y)
+        U = M.rotation_numerators(np.random.default_rng(R.test_seed_sequence(f"calibration|machine|{i}")), draws)
+        for u in U.tolist():
+            for r in plan:
+                yw = M._window_labels(yv, r, lambda a, u=u: M.rotate_window_labels(a, u))
+                a = M._fit_core(Xv[: r.n_train], yw, CAL_MIN_ROWS)
+                b = M._fit_core(Xv[: r.n_train].copy(), yw.copy(), CAL_MIN_ROWS)
+                ta, tb = a.est.tree_, b.est.tree_
+                for f in ("children_left", "children_right", "feature", "threshold", "value", "n_node_samples"):
+                    assert np.array_equal(getattr(ta, f), getattr(tb, f)), (i, u, r.model_id, f)
+                assert a.code_lut.tolist() == b.code_lut.tolist() and a.strength_lut.tolist() == b.strength_lut.tolist()
+                v = ta.value[:, 0, :]
+                for L in a.leaf_ids.tolist():
+                    n1, n0 = a.counts[L]
+                    assert n1 + n0 == int(ta.n_node_samples[L]), (i, u, r.model_id, L)
+                    assert abs(float(a.p[L]) - float(v[L, 1] / v[L].sum())) <= 1e-12, (i, u, r.model_id, L)
+        n1_, s1_ = M.null_codes(X, y, U, plan=plan, min_rows=CAL_MIN_ROWS)
+        n2_, s2_ = M.null_codes(X, y, U[::-1].copy(), plan=plan, min_rows=CAL_MIN_ROWS)
+        assert n1_.tolist() == n2_[::-1].tolist() and s1_.tolist() == s2_[::-1].tolist(), i
+
+
+def test_fit_core_reproducible_on_calibration_windows() -> None:
+    _stress(machines=2, draws=3)
+
+
+@pytest.mark.slow
+def test_fit_core_reproducible_stress() -> None:
+    _stress(machines=40, draws=20)
