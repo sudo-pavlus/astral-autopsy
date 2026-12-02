@@ -94,7 +94,7 @@ Fixed on the date of the commit that adds this file, before any training, predic
 | Rotation numerators | `U` drawn without replacement from `[ROTATION_U_MIN, ROTATION_U_MAX] = [82 192, 917 808]` (so `30 <= k <= n − 30` for every `n >= 365`) |
 | Null seed | report Requirement 6: `SeedSequence([REPORT_BASE_SEED, *sha256(test_key)[:16]])`, one `rng.choice` call per Test |
 | Family members | `machine|machine|BTCUSDT|futures|1|dev|direction`, `machine|machine|ETHUSDT|futures|1|dev|direction` (already reserved in the report's `DEFAULT_FAMILY`) |
-| Test period | Final model frozen at the end of `dev` (fitted on all `dev` Labels, rows up to 2023-12-29); no refit on Test-period data |
+| Test period | **Amended 2026-12-02 (owner):** the same monthly expanding walk-forward continues through the Test period with no tuning (known-label rule unchanged); no frozen single model. See Requirement 12 |
 | In-sample | shown in act 3 only, labelled `in_sample`, never a Test, never in a verdict |
 
 ## Requirements
@@ -258,16 +258,18 @@ Fixed on the date of the commit that adds this file, before any training, predic
 5. THE Machine's Sharpe SHALL be computed on all `T − 1` Daily returns of the Period, including the FLAT Days of 2020 (report Requirement 2.5).
 6. UNTIL the machine module exists, THE report SHALL keep entering the two Machine keys with `p = 1` (report Requirement 8.5); this spec changes nothing in that rule.
 
-### Requirement 12: The Test period (pinned now, run never in this spec)
+### Requirement 12: The Test period (pinned now, run never in this spec; amended 2026-12-02)
 
-**User Story:** As the owner of the pre-registration, I want the Machine's treatment of 2024–2026 fixed now and its training sealed away from it, so that the Machine has never seen a Test-period price when it gets its death certificate.
+**User Story:** As the owner of the pre-registration, I want the Machine's treatment of 2024–2026 fixed now, so that the final evaluation runs the same procedure the development period ran, with no tuning.
+
+Amended by the owner on 2026-12-02, before any Machine result (`docs/preregistration-2026-12-02-machine.md`, A3). The original frozen-final-model design is withdrawn.
 
 #### Acceptance Criteria
 
-1. THE `final_model(X_dev, y_dev) -> FittedTree` function SHALL fit one tree on every Development-period row with a Label (2020-01-01 to 2023-12-29), with model id `final-dev`.
-2. AT the final evaluation, THE Machine's Test-period Decisions SHALL be the Final model's predictions on the Test-period Feature matrix, with no refit, and its Test-period null SHALL be `N_NULL` Final models fitted on the Development-period Labels rotated with Rotation numerators drawn for the Test-period Test key (`...|test|direction`), each applied unchanged to the Test period.
-3. THE machine module SHALL never need a Test-period price to fit any model: no function of this spec SHALL accept a Label or OHLCV row from the Test period for fitting.
-4. THE machine module SHALL perform no I/O and SHALL contain no call with `unseal_test=True`. The CLI path of this spec SHALL load OHLCV only for `[market.DEV_START, market.DEV_END)`.
+1. AT the final evaluation, THE Machine's Test-period Decisions SHALL come from the same monthly expanding walk-forward as Requirement 6, continued from the first Development-period Day through the Test period: the model of each Test-period month is fitted on every row `t <= m_M − 2` (Development and earlier Test-period rows), with the pinned `TREE_PARAMS`, features and mapping, and no other change.
+2. ITS Test-period null SHALL be `N_NULL` complete continued walk-forwards with Training-window Labels rotated as Requirement 10, with Rotation numerators drawn for the Test-period Test key (`...|test|direction`); the Sharpe of real and null runs is measured on the Test-period Days only.
+3. THE `final_model(X_dev, y_dev) -> FittedTree` function MAY remain for the act-3 in-sample display (Requirement 13), with model id `final-dev`; it SHALL NOT be used for any Test-period Decision.
+4. THE machine module SHALL perform no I/O and SHALL contain no call with `unseal_test=True`. The CLI path of this spec SHALL load OHLCV only for `[market.DEV_START, market.DEV_END)`; the Test-period walk-forward is code that is written and unit-tested on synthetic data only, and run never before the final evaluation.
 5. THE test suite SHALL NOT load, compute, print or inspect any Test-period price, Label, prediction or result. Test-period sky features are astronomy only and SHALL NOT be computed by any test.
 
 ### Requirement 13: In-sample display for act 3
@@ -373,8 +375,23 @@ Each is fixed here, before any training, from mechanics and not from results. Re
 5. **No FLAT band.** Only an exact `p = 1/2` is FLAT.
 6. **Exact arithmetic for probabilities and strengths.** Rational leaf shares compared as fractions; no float can move a Decision across 1/2, 0.55 or 0.60.
 7. **Label rotation within each Training window, proportional offset, 1000 draws.** Keeps class balance exactly and regime structure, never uses an unknown Label, gives 835 617 possible draws.
-8. **Frozen Final model for the Test period.** The Machine's training never touches 2024–2026.
+8. **Continued walk-forward in the Test period (amended 2026-12-02 by the owner).** The same procedure as in `dev`, retraining monthly on known labels, no tuning; the frozen final model was withdrawn before any result.
 9. **Two Family members only** (futures 1x, both assets), as already reserved by the report.
+
+## Owner decisions (2026-12-02)
+
+Recorded before any Machine result in `docs/preregistration-2026-12-02-machine.md` (section A): (1) scikit-learn 1.9.1 approved and pinned; (2) the null is the within-window label rotation, N = 1000; (3) continued walk-forward in the Test period (Requirement 12 amended); (4) `class_weight="balanced"` confirmed; (5) 2020 is the warm-up year; (6) the additive report changes are approved; (7) no demonstration tree; (8) `sun_sign` is kept and is described everywhere as a calendar (seasonal) feature; (9) conviction is descriptive only and stays open. The questions below are kept for the record.
+
+### Requirement 20: The Book of the Machine (descriptive, never in a Holm family)
+
+1. THE Book SHALL be computed exactly as `docs/preregistration-2026-12-02-machine.md` section B pins it: 92 cells (7 bodies × 12 signs, 8 Moon phases) at the Decision instant, the open-to-open return of the Decision, `n < 20` silent, benefic/malefic by the sign of the mean, strong at `|t| >= 2`, two Chance Books from circularly shifted returns, the real Book's position drawn from a fixed seed and stored as the reveal, the strong-cell comparison against 1000 Chance Books, and the doctrine timeline from the walk-forward trees.
+2. THE Book SHALL use Development-period data only, SHALL be labelled in-sample, descriptive and untested in every export, and SHALL NOT be evaluated as a Test.
+
+### Requirement 21: The prophecy test (a separate pre-registered family)
+
+1. THE prophecy test SHALL be computed exactly as section C of the pre-registration pins it: the 2020–21 Book's votes applied to 2022-01-01..2023-12-31, futures 1x through the engine, the circular-shift null with N = 1000 and the report's constants, seeds from `book|prophecy|<asset>|futures|1|dev2223|direction`, held only if one-sided `p < 0.05`, per asset.
+2. THE prophecy keys SHALL NOT enter the report's `DEFAULT_FAMILY`; a unit test SHALL fail if they do or if m changes from 12.
+3. IF and only if the Book held for an asset, THE whole-development-period Book for that asset SHALL be frozen and committed before the seal is lifted, and one exploratory test-period prophecy test SHALL be added for it, reported apart from the m = 12 family.
 
 ## Open questions for the owner
 

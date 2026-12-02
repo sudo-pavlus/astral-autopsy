@@ -25,6 +25,15 @@ accounts, no API keys, no order endpoints, ever.
 
 Build order: Astrologer + Chance first (MVP), Machine second (it must not block the MVP).
 
+**Machine pre-registration (2026-12-02, owner-approved, before any Machine result):** scikit-learn 1.9.1; depth-3
+tree on 20 sky-only features, monthly expanding walk-forward, 2020 warm-up, balanced classes, within-window label
+rotation null (N = 1000); in the test period the same monthly walk-forward simply continues (no frozen model, no
+tuning). The Sun's sign is effectively the calendar month, so a "Sun in X" rule is a seasonal effect, not an
+astrological one. Act 3 adds a descriptive **Book of the Machine** (planet-in-sign and Moon-phase cells, next-day
+returns, two look-alike Books made from Chance) and one **prophecy test** per asset: the 2020–21 Book applied to
+2022–23 must beat Chance at p < 0.05, in its own family, never in the m = 12 Holm family. Only if it holds does a
+frozen whole-period Book get one exploratory test-period run. Details: `docs/preregistration-2026-12-02-machine.md`.
+
 **Trading mechanics.**
 - Rule shape: **state window** — a rule describes a sky state and the position held while that state lasts
   (e.g. new→full moon LONG, full→new SHORT; Mercury retrograde active SHORT). Entry and exit come from the same rule.
