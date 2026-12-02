@@ -1,0 +1,43 @@
+# Vigil step 0: can a GitHub-hosted runner reach Binance's public market data without a key?
+# Manual only (workflow_dispatch). It downloads nothing into the repository, uses no secret, calls only public
+# market-data URLs (never order, trade or account endpoints) and writes the results to the job summary.
+name: vigil-reachability
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe public market-data URLs
+        shell: bash
+        run: |
+          set -u
+          d1=$(date -u -d "2 days ago" +%F)
+          m1=$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%Y-%m)
+          urls=(
+            "https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1d/BTCUSDT-1d-${d1}.zip"
+            "https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1d/BTCUSDT-1d-${d1}.zip.CHECKSUM"
+            "https://data.binance.vision/data/spot/daily/klines/ETHUSDT/1d/ETHUSDT-1d-${d1}.zip"
+            "https://data.binance.vision/data/futures/um/daily/fundingRate/BTCUSDT/BTCUSDT-fundingRate-${d1}.zip"
+            "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-${m1}.zip"
+            "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=3"
+            "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=3"
+            "https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=3"
+          )
+          {
+            echo "### Reachability from a GitHub-hosted runner ($(date -u +%FT%TZ))"
+            echo
+            echo "| HTTP | time | bytes | URL |"
+            echo "|---|---|---|---|"
+            for u in "${urls[@]}"; do
+              r=$(curl -s -o /dev/null -m 20 -w "%{http_code} | %{time_total}s | %{size_download}" "$u" || echo "error | - | -")
+              echo "| $r | \`$u\` |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
