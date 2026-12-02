@@ -1,0 +1,31 @@
+{
+ "id": "astrologer",
+ "duration": 31.18,
+ "cues": [
+  {
+   "start": 0.37,
+   "end": 7.14,
+   "text": "The Astrologer steps forward, carrying rules from old tradition and published studies."
+  },
+  {
+   "start": 7.72,
+   "end": 16.57,
+   "text": "Each rule was written down and sealed before a single trade was tested, so none can be bent to fit the past."
+  },
+  {
+   "start": 17.16,
+   "end": 22.38,
+   "text": "Watch the sky events light up the map, and the bets fall onto the chart."
+  },
+  {
+   "start": 22.96,
+   "end": 26.09,
+   "text": "It all looks plausible, even ordinary."
+  },
+  {
+   "start": 26.68,
+   "end": 29.9,
+   "text": "That is exactly why it must be tested."
+  }
+ ]
+}

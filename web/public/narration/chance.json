@@ -1,0 +1,31 @@
+{
+ "id": "chance",
+ "duration": 28.05,
+ "cues": [
+  {
+   "start": 0.37,
+   "end": 3.94,
+   "text": "Chance enters, wearing a thousand masks."
+  },
+  {
+   "start": 4.52,
+   "end": 10.67,
+   "text": "Each fake astrologer makes the very same bets, on dates moved at random."
+  },
+  {
+   "start": 11.26,
+   "end": 16.02,
+   "text": "Together they show what luck alone can do with these prices."
+  },
+  {
+   "start": 16.61,
+   "end": 20.62,
+   "text": "Now the real oracle takes its place among them."
+  },
+  {
+   "start": 21.21,
+   "end": 26.77,
+   "text": "If it hides inside the pale crowd, its gift may be no gift at all."
+  }
+ ]
+}

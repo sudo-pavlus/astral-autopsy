@@ -1,0 +1,53 @@
+{
+ "voice": "bm_george",
+ "treatment": "candle",
+ "speed": 0.86,
+ "lang": "en-gb",
+ "model": "Kokoro-82M v1.0 (ONNX, kokoro-onnx model-files-v1.0)",
+ "licence": "Apache-2.0",
+ "script_sha256": "d5806d98d8ff469a0b6a09e808fa04090ca2af65f114f58c235a5c5ea11f09b9",
+ "sections": {
+  "opening": {
+   "src": "opening.mp3",
+   "captions": "opening.json",
+   "duration": 31.61,
+   "bytes": 159116
+  },
+  "summoning": {
+   "src": "summoning.mp3",
+   "captions": "summoning.json",
+   "duration": 29.82,
+   "bytes": 150116
+  },
+  "astrologer": {
+   "src": "astrologer.mp3",
+   "captions": "astrologer.json",
+   "duration": 31.18,
+   "bytes": 156956
+  },
+  "machine": {
+   "src": "machine.mp3",
+   "captions": "machine.json",
+   "duration": 29.86,
+   "bytes": 150356
+  },
+  "chance": {
+   "src": "chance.mp3",
+   "captions": "chance.json",
+   "duration": 28.05,
+   "bytes": 141236
+  },
+  "autopsy": {
+   "src": "autopsy.mp3",
+   "captions": "autopsy.json",
+   "duration": 29.84,
+   "bytes": 150236
+  },
+  "closing": {
+   "src": "closing.mp3",
+   "captions": "closing.json",
+   "duration": 28.2,
+   "bytes": 142076
+  }
+ }
+}

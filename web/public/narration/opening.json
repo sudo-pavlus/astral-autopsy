@@ -1,0 +1,31 @@
+{
+ "id": "opening",
+ "duration": 31.61,
+ "cues": [
+  {
+   "start": 0.37,
+   "end": 6.61,
+   "text": "Good evening, and welcome to the anatomy theatre beneath the old observatory."
+  },
+  {
+   "start": 7.2,
+   "end": 13.6,
+   "text": "Tonight three oracles lie on the table: the Astrologer, the Machine, and Chance."
+  },
+  {
+   "start": 14.18,
+   "end": 17.84,
+   "text": "Each one claims to read the market in the sky."
+  },
+  {
+   "start": 18.42,
+   "end": 24.66,
+   "text": "We will not argue with them; we will test them, honestly, and let the autopsy speak."
+  },
+  {
+   "start": 25.25,
+   "end": 30.33,
+   "text": "Nothing here is advice, and no real money is ever at stake."
+  }
+ ]
+}

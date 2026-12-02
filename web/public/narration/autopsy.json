@@ -1,0 +1,26 @@
+{
+ "id": "autopsy",
+ "duration": 29.84,
+ "cues": [
+  {
+   "start": 0.37,
+   "end": 3.25,
+   "text": "The last act is the autopsy."
+  },
+  {
+   "start": 3.84,
+   "end": 14.94,
+   "text": "Every oracle must clear the same bar: beat Chance clearly on the years it was tested, even after the bar is raised for every test we tried."
+  },
+  {
+   "start": 15.52,
+   "end": 22.54,
+   "text": "Then the sealed years, which no oracle has ever seen, are opened once, and only once."
+  },
+  {
+   "start": 23.12,
+   "end": 28.57,
+   "text": "Whatever they hold, the verdict is written by the numbers, never by us."
+  }
+ ]
+}

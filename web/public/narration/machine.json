@@ -1,0 +1,31 @@
+{
+ "id": "machine",
+ "duration": 29.86,
+ "cues": [
+  {
+   "start": 0.37,
+   "end": 4.93,
+   "text": "Now the Machine awakens, and it knows no tradition at all."
+  },
+  {
+   "start": 5.52,
+   "end": 14.46,
+   "text": "It searches four years of sky and prices, and writes an astrology of its own: a new doctrine, rule by rule."
+  },
+  {
+   "start": 15.05,
+   "end": 16.48,
+   "text": "But beware."
+  },
+  {
+   "start": 17.06,
+   "end": 23.48,
+   "text": "Search through enough pairings of sky and price, and some astrology will always appear."
+  },
+  {
+   "start": 24.07,
+   "end": 28.59,
+   "text": "The question is whether this one is anything more than that."
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+{
+ "id": "summoning",
+ "duration": 29.82,
+ "cues": [
+  {
+   "start": 0.37,
+   "end": 4.09,
+   "text": "Draw the curtains, light the candle, and look up."
+  },
+  {
+   "start": 4.68,
+   "end": 14.19,
+   "text": "This is the real sky, drawn from the same tables that guide spacecraft, moving night by night as the dates go by."
+  },
+  {
+   "start": 14.77,
+   "end": 20.24,
+   "text": "Find the Moon, the wandering planets, and the sky of the day you arrived."
+  },
+  {
+   "start": 20.83,
+   "end": 28.54,
+   "text": "Beneath them runs the price of Bitcoin, and the sky keeps its own rhythm, whatever the market does."
+  }
+ ]
+}

@@ -9,14 +9,14 @@ Nothing here is advice, and no real money is ever at stake.
 
 ## summoning
 Draw the curtains, light the candle, and look up.
-This is the real sky, drawn from the same tables that guide spacecraft, turning slowly on the wheel of the zodiac.
+This is the real sky, drawn from the same tables that guide spacecraft, moving night by night as the dates go by.
 Find the Moon, the wandering planets, and the sky of the day you arrived.
 Beneath them runs the price of Bitcoin, and the sky keeps its own rhythm, whatever the market does.
 
 ## astrologer
 The Astrologer steps forward, carrying rules from old tradition and published studies.
 Each rule was written down and sealed before a single trade was tested, so none can be bent to fit the past.
-Watch the sky events light up the wheel, and the bets fall onto the chart.
+Watch the sky events light up the map, and the bets fall onto the chart.
 It all looks plausible, even ordinary.
 That is exactly why it must be tested.
 

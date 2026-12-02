@@ -1,0 +1,31 @@
+{
+ "id": "closing",
+ "duration": 28.2,
+ "cues": [
+  {
+   "start": 0.37,
+   "end": 2.8,
+   "text": "The candles burn low."
+  },
+  {
+   "start": 3.39,
+   "end": 11.33,
+   "text": "Everything you saw was computed in advance, from public prices and the true positions of the planets."
+  },
+  {
+   "start": 11.91,
+   "end": 16.23,
+   "text": "No real money moved, and nothing here is advice."
+  },
+  {
+   "start": 16.81,
+   "end": 25.14,
+   "text": "If you carry a belief of your own, test it the same way: write it down first, then let Chance try to match it."
+  },
+  {
+   "start": 25.73,
+   "end": 26.93,
+   "text": "Good night."
+  }
+ ]
+}
