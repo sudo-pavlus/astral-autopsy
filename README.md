@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/hero.jpg" alt="A candle-lit anatomy theatre under an open observatory dome. A brass zodiac wheel lies on the dissection table; an astrologer, a clockwork automaton and a hooded figure casting dice stand around it." width="100%">
+  <img src="docs/readme/hero.jpg" alt="A candle-lit anatomy theatre under an open observatory dome. A brass zodiac wheel lies on the dissection table; an astrologer, a clockwork automaton and blindfolded Fortuna with her wheel stand around it." width="100%">
 </p>
 
 <h1 align="center">Astral Autopsy</h1>
@@ -33,12 +33,12 @@ Bitcoin and Ether on paper and has to beat a thousand impostors that know nothin
   <tr>
     <td align="center" width="33%"><img src="docs/readme/astrologer.jpg" alt="The Astrologer: a hooded old scholar holding a candle and a brass astrolabe" width="220"></td>
     <td align="center" width="33%"><img src="docs/readme/machine.jpg" alt="The Machine: a clockwork automaton with an orrery inside a glass bell-jar head, writing in a book of glyphs" width="220"></td>
-    <td align="center" width="33%"><img src="docs/readme/chance.jpg" alt="Chance: a faceless hooded figure casting bone dice in front of a shifted zodiac wheel" width="220"></td>
+    <td align="center" width="33%"><img src="docs/readme/chance.jpg" alt="Chance as Fortuna: a blindfolded classical goddess letting dice fall in front of a cracked zodiac wheel of fortune" width="220"></td>
   </tr>
   <tr>
     <td valign="top"><b>The Astrologer</b><br>Reads the tradition. Five rules taken from published studies and practitioners, each with its source, frozen in <a href="rules/astrologer.yaml"><code>rules/astrologer.yaml</code></a> before any backtest.</td>
     <td valign="top"><b>The Machine</b><br>Writes a <i>new</i> astrology. A shallow decision tree that sees only the sky, learns walk-forward from prices, and prints what it believes as horoscope rules. <i>Being built.</i></td>
-    <td valign="top"><b>Chance</b><br>The patient null. The same rule on 1,000 shifted calendars: identical windows and costs, with timing that means nothing. Every oracle has to beat it.</td>
+    <td valign="top"><b>Chance</b><br>Blind Fortuna, the patient null. The same rule on 1,000 shifted calendars: identical windows and costs, with timing that means nothing. Every oracle has to beat it.</td>
   </tr>
 </table>
 
