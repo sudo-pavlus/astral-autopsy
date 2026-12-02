@@ -1112,14 +1112,23 @@ def test_sky_does_not_import_pandas_or_market() -> None:
 
 
 def test_nothing_lifts_the_seal() -> None:
+    # The single exception is the final evaluation (report Requirement 12.4): src/astral_autopsy/final.py, whose
+    # one loader function is pinned by tests/test_final.py (AST: only `load_test_market`, called only by the
+    # `final` subcommand behind the owner flag). Anywhere else, and in any test, the opt-in stays forbidden.
     needle = re.compile("unseal_test" + r"\s*=\s*" + "True")
+    allowed = REPO / "src" / "astral_autopsy" / "final.py"
     hits = [
         str(p)
         for base in (REPO / "src", REPO / "tests")
         for p in base.rglob("*.py")
-        if needle.search(p.read_text(encoding="utf-8"))
+        if p != allowed and needle.search(p.read_text(encoding="utf-8"))
     ]
     assert hits == []
+    code_hits = [
+        line for line in allowed.read_text(encoding="utf-8").splitlines()
+        if needle.search(line) and not line.lstrip().startswith(("#", "``"))
+    ]
+    assert len(code_hits) == 2, code_hits  # load_ohlcv and load_funding inside load_test_market
 
 
 # ----------------------------------------------------------- task 16: development-period integration

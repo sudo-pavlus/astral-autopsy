@@ -580,6 +580,59 @@ def _add_live_update(subparsers: argparse._SubParsersAction) -> None:
     p.set_defaults(func=_cmd_live_update)
 
 
+# ---------------------------------------------------------------------------- final (the single test-period run)
+
+_FINAL_ROOT = _REPO_ROOT  # tests point this at a tmp tree
+
+
+def _final_stop(code: int, msg: str) -> int:
+    import sys
+
+    print(f"final: {msg}", file=sys.stderr)
+    return code
+
+
+def _cmd_final(args: argparse.Namespace) -> int:
+    """The single final evaluation (report Req 12.4). Refuses unless the owner flag is given; every gate runs
+    before any market file is opened. See docs/FINAL-RUN.md."""
+    if args.owner is not True:
+        return _final_stop(2, "refused: this is the single final evaluation of the sealed test period. Only the "
+                              "owner runs it, once, with --i-am-the-owner-and-this-is-the-single-final-run. "
+                              "Nothing was read and nothing was written.")
+    from astral_autopsy import final
+
+    if _log.getEffectiveLevel() > logging.INFO:
+        _log.setLevel(logging.INFO)
+    data_root = args.data_root
+    try:
+        rec = final.run_final(_FINAL_ROOT, date_text=args.date,
+                              loader=lambda: final.load_test_market(data_root))
+    except final.FinalRefusal as exc:
+        return _final_stop(exc.code, f"refused: {exc}")
+    print(f"wrote {rec['path']} sha256 {rec['sha256']}")
+    print(f"wrote {rec['record_path']} sha256 {rec['record_sha256']}")
+    print("copy into rules/vigil.yaml:")
+    print("final_evaluation_record:")
+    print(f"  path: {rec['record_path']}")
+    print(f"  sha256: {rec['record_sha256']}")
+    return 0
+
+
+def _add_final(subparsers: argparse._SubParsersAction) -> None:
+    p = subparsers.add_parser(
+        "final",
+        allow_abbrev=False,  # the owner flag must be typed in full
+        help="THE single final evaluation of the sealed test period 2024-01-01..2026-10-31 (owner only, once)",
+        description="The single final evaluation of the sealed test period. Owner only, run once, from a clean "
+                    "committed tree. See docs/FINAL-RUN.md. Paper trading only; not financial advice.",
+    )
+    p.add_argument("--i-am-the-owner-and-this-is-the-single-final-run", dest="owner", action="store_true",
+                   help="required; without it the command refuses and reads nothing")
+    p.add_argument("--date", required=True, help="run date YYYY-MM-DD for results/final-<date>.json (never the clock)")
+    p.add_argument("--data-root", default=None, help="market data root (default: the market module's resolution)")
+    p.set_defaults(func=_cmd_final)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m astral_autopsy",
@@ -592,6 +645,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_build(subparsers)
     _add_machine_dev(subparsers)
     _add_live_update(subparsers)
+    _add_final(subparsers)
     return parser
 
 

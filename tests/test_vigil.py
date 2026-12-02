@@ -1708,14 +1708,18 @@ def test_cli_gate_stops_at_prelive_loader(tmp_path: Path, monkeypatch: pytest.Mo
 
 
 def test_unseal_only_in_prelive_loader() -> None:
-    """No call in the package passes the seal opt-in; the loader is called once, after every gate."""
+    """No call in the package passes the seal opt-in; the loader is called once, after every gate.
+
+    The one exception is ``final.load_test_market``, the single final evaluation (report Req 12.4); its seal
+    is guarded to exactly that function by ``tests/test_final.py``.
+    """
     callers = []
     for p in sorted(SRC.glob("*.py")):
         tree = ast.parse(p.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 for kw in node.keywords:
-                    if kw.arg == "unseal_test":
+                    if kw.arg == "unseal_test" and p.name != "final.py":
                         assert not (isinstance(kw.value, ast.Constant) and kw.value.value is True), p.name
                 f = node.func
                 name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)

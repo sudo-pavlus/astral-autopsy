@@ -429,20 +429,28 @@ def null_equity_curves(
 
 
 def label_shuffle_null(X: pd.DataFrame, y: pd.Series, *, real_codes: np.ndarray, plan: Any = None,
-                       min_rows: int | None = None) -> NullFn:
+                       min_rows: int | None = None, period_slice: slice | None = None) -> NullFn:
     """Chance for the Machine (machine Req 10.8): label-rotated walk-forward retrainings.
 
     Returns ``null_fn(codes, market, cfg, test_key, *, n_null=N_NULL) -> NullResult``. The numerators
     are drawn from the report's per-Test Generator; every draw retrains the complete walk-forward on
     the same Feature matrix with each Training window's Labels rotated, and all draws go through one
     batched ``engine.returns_fast``. ``plan`` and ``min_rows`` exist for short synthetic tests only.
+
+    ``period_slice`` (final evaluation, machine Req 12.2): ``X``, ``y`` and ``real_codes`` span the whole
+    continued walk-forward, while ``codes`` and ``market`` cover only the Days ``period_slice`` selects;
+    each draw's codes are cut to the same Days before the engine run. ``None`` (every development use)
+    changes nothing.
     """
     from astral_autopsy import machine  # report depends on machine (structure steering); lazy: sklearn is heavy
 
     real = np.asarray(real_codes)
     if real.ndim != 1 or not np.issubdtype(real.dtype, np.integer) or (real.size and (real.min() < -1 or real.max() > 1)):
         raise ValueError("real_codes must be a 1D integer array in {-1, 0, 1}")
-    real = _ro(real.astype(np.int8))
+    if period_slice is not None and (not isinstance(period_slice, slice) or period_slice.step not in (None, 1)):
+        raise ValueError(f"period_slice {period_slice!r} must be a contiguous slice")
+    cut = slice(None) if period_slice is None else period_slice
+    real = _ro(real.astype(np.int8)[cut])
     kw: dict[str, Any] = {}
     if plan is not None:
         kw["plan"] = plan
@@ -462,12 +470,14 @@ def label_shuffle_null(X: pd.DataFrame, y: pd.Series, *, real_codes: np.ndarray,
         rng = np.random.default_rng(test_seed_sequence(key))
         U = machine.rotation_numerators(rng, n_null)
         null, _ = machine.null_codes(X, y, U, **kw)
+        null = np.ascontiguousarray(null[:, cut])
         R = engine.returns_fast(market, null, cfg)
         S = sharpe(R)
         details = MappingProxyType({
             "scheme": machine.NULL_SCHEME,
             "rotation_denominator": machine.ROTATION_DENOMINATOR,
             "sklearn_version": machine.SKLEARN_VERSION,
+            **({} if period_slice is None else {"continued_walk_forward": True}),
         })
         return NullResult(
             method=machine.NULL_METHOD, sharpes=_ro(S), offsets=_ro(U),
