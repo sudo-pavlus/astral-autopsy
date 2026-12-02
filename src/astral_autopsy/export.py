@@ -322,6 +322,7 @@ class BuildInputs:
     versions: Mapping[str, str]
     sky_chart: SkyChartInputs | None = None
     machine: MachineInputs | None = None
+    final: "FinalInputs | None" = None
 
     @property
     def stake(self) -> float:
@@ -2771,6 +2772,304 @@ def _live_index_payload(detection_bytes: bytes) -> dict[str, Any]:
     }
 
 
+# =============================================================================== the final file (design R30)
+# After the single final evaluation (``python -m astral_autopsy final``, docs/FINAL-RUN.md) the export fills the
+# ``test`` blocks of the run, Chance and certificate files from ``results/final-<date>.json``. It loads no market
+# data for that: every number comes from the final file, which ``results/final-record.json`` names with its
+# sha256. Without a record every ``test`` block stays exactly {"status": "sealed"} and the build is unchanged.
+
+FINAL_RECORD_PATH = "results/final-record.json"
+FINAL_RECORD_SCHEMA = "astral-autopsy/final-record"
+FINAL_SCHEMA = "astral-autopsy/final"
+OPENED = "evaluated"  # the Site's contract name (web/src/data/types.ts, EvaluatedBlock)
+# Budget allowance per file in the opened state (raw KB, gzip KB), added to the sealed Budget. Provisional: set
+# before any final file exists, from the size of the test-period arrays (1035 daily values per leverage, the
+# Chance values and cloud); to be reset from the first real opened export, measured size plus 25 %.
+OPENED_BUDGET_EXTRA: tuple[tuple[str, int, int], ...] = (
+    (r"runs/astrologer/[^/]+/[^/]+\.json", 80, 30),
+    (r"runs/machine/[^/]+\.json", 80, 30),
+    (r"chance/astrologer/[^/]+/[^/]+\.json", 90, 40),
+    (r"chance/machine/[^/]+\.json", 90, 40),
+    (r"verdicts\.json", 40, 10),
+    (r"manifest\.json", 2, 1),
+)
+
+
+@dataclass(frozen=True)
+class FinalInputs:
+    """The final file and its record, read and hash-checked by :func:`load_final`."""
+
+    doc: Mapping[str, Any]
+    path: str
+    sha256: str
+    record_sha256: str
+    date: str
+
+
+def load_final(repo_root: Path | None = None) -> FinalInputs | None:
+    """``None`` when there is no Final evaluation record; else the final file, after every hash check.
+
+    Checks (ExportError 4 on any failure, before anything is built or written): the record parses and has the
+    record schema; it names a ``results/final-*.json`` file whose sha256 equals the record's; the final file has
+    the final schema, and the rules, development report and machine-dev files it names have the recorded sha256.
+    """
+    root = REPO_ROOT if repo_root is None else Path(repo_root)
+    rec_path = root / FINAL_RECORD_PATH
+    if not rec_path.exists():
+        return None
+    try:
+        rec_bytes = rec_path.read_bytes()
+        rec = json.loads(rec_bytes.decode("utf-8"))
+        if not isinstance(rec, dict) or rec.get("schema") != FINAL_RECORD_SCHEMA:
+            raise ValueError(f"{FINAL_RECORD_PATH} does not have the schema {FINAL_RECORD_SCHEMA}")
+        rel = rec.get("path")
+        if not (isinstance(rel, str) and re.fullmatch(r"results/final-\d{4}-\d{2}-\d{2}\.json", rel)):
+            raise ValueError(f"{FINAL_RECORD_PATH} names no results/final-<date>.json file")
+        data = (root / rel).read_bytes()
+        if sha256_hex(data) != rec.get("sha256"):
+            raise ValueError(f"{rel} does not have the sha256 written in {FINAL_RECORD_PATH}")
+        doc = json.loads(data.decode("utf-8"))
+        meta = doc.get("meta", {}) if isinstance(doc, dict) else {}
+        if meta.get("schema") != FINAL_SCHEMA or not isinstance(doc.get("tests"), list):
+            raise ValueError(f"{rel} is not a final file ({FINAL_SCHEMA})")
+        for k in ("rules", "dev_report", "machine_dev"):
+            ref = rec.get(k) or {}
+            if meta.get(k) != ref or sha256_hex((root / ref["path"]).read_bytes()) != ref["sha256"]:
+                raise ValueError(f"the {k} file named by {FINAL_RECORD_PATH} does not have its recorded sha256")
+    except (OSError, ValueError, KeyError, TypeError, UnicodeDecodeError) as exc:
+        raise ExportError(4, f"the final evaluation record does not check out: {exc}") from exc
+    return FinalInputs(doc=doc, path=rel, sha256=rec["sha256"], record_sha256=sha256_hex(rec_bytes),
+                       date=str(rec.get("date")))
+
+
+def _final_manifest_block(fin: FinalInputs) -> dict[str, Any]:
+    return {"status": OPENED, "path": fin.path, "sha256": fin.sha256, "record_path": FINAL_RECORD_PATH,
+            "record_sha256": fin.record_sha256, "date": fin.date,
+            "label_text": ("The test period was opened once, by the single final evaluation. Every test-period "
+                           "number on this site comes from that file; nothing was tuned after it.")}
+
+
+def _test_years(cfg: BuildConfig) -> str:
+    return _years_label(_parse_day(cfg.test_start), _parse_day(cfg.test_end_exclusive))
+
+
+def _final_liq(liq: Mapping[str, Any] | None, L: str) -> dict[str, Any] | None:
+    if liq is None:
+        return None
+    price = fmt_price(float(liq["price"]))
+    return {"day": liq["day"], "price_display": price, "gapped": bool(liq["gapped"]), "position": liq["position"],
+            "text": _liquidation_text(liq["day"], int(L), liq["position"], price, bool(liq["gapped"]))}
+
+
+def _final_run_block(t: Mapping[str, Any], cfg: BuildConfig, stake: float) -> dict[str, Any]:
+    test = t["test"]
+    series = {"1": (test["equity"], test["metrics"], test.get("liquidation"))}
+    if t["mode"] == "futures":
+        for L, v in sorted((test.get("leverage_views") or {}).items()):
+            series[str(L)] = (v["equity"], v["metrics"], v.get("liquidation"))
+    years = _test_years(cfg)
+    name = oracle_rule_name(t["oracle"], t["rule_id"])
+    an = ASSET_NAMES.get(t["asset"], t["asset"])
+    n = len(test["equity"])
+    equity, extent, extent_display, liquidation, summary = {}, {}, {}, {}, {}
+    for L, (eq_raw, met, liq) in series.items():
+        if len(eq_raw) != n:
+            raise ExportError(6, f"{t['test_key']}: the {L}x test-period curve has another length")
+        mult = np.asarray(eq_raw, dtype=np.float64) / stake
+        eq = [q(x, 4) for x in mult]
+        equity[L], extent[L] = eq, _extent(eq)
+        extent_display[L] = [fmt_multiple(extent[L][0]), fmt_multiple(extent[L][1])]
+        liquidation[L] = _final_liq(liq, L)
+        final_d = fmt_multiple(mult[-1])
+        s: dict[str, Any] = {
+            "sharpe_display": fmt_sharpe(met["sharpe"]), "total_return_display": fmt_signed_pct(met["total_return"]),
+            "max_drawdown_display": fmt_pct(met["max_drawdown"]), "final_equity_display": final_d,
+            "trade_count": int(met["trade_count"]), "min_display": extent_display[L][0],
+            "max_display": extent_display[L][1], "liquidation_day": liq["day"] if liq else None,
+            "descriptive": L != "1",
+        }
+        text = _render("run_summary", L=L, final=final_d, tr=s["total_return_display"], S=s["sharpe_display"],
+                       mdd=s["max_drawdown_display"], trades=fmt_int(s["trade_count"]))
+        alt = _render("run_alt", rule=name, asset_name=an, mode=t["mode"], L=L, years=years, final=final_d,
+                      min=s["min_display"], max=s["max_display"])
+        if liq:
+            text += _render("run_summary_liquidated", day=liq["day"])
+            alt += _render("run_alt_liquidated", day=liq["day"])
+        if L != "1":
+            text += _render("run_summary_leverage")
+        s["text"], s["alt_text"] = text, alt
+        summary[L] = s
+    out = {
+        "status": OPENED, "period": "test", "sample": "test", "start_day": cfg.test_start, "n_days": n,
+        "leverages": list(series), "equity": equity, "extent": extent, "extent_display": extent_display,
+        "liquidation": liquidation, "summary": summary, "untestable": bool(test["untestable"]),
+        "label_text": (f"Test period {years}, evaluated once and unseen by every oracle; the rule trades its "
+                       "positions written down before testing, unchanged."),
+        "leverage_text": ("The 2x and 3x views show risk only: they are descriptive, have no Chance and never "
+                          "enter a verdict, which uses 1x.") if len(series) > 1 else None,
+    }
+    return out
+
+
+def _who(oracle: str) -> str:
+    return "machine" if oracle == "machine" else "astrologer"
+
+
+def _above(sharpe: float, median: float | None) -> bool | None:
+    return None if median is None else bool(float(sharpe) > float(median))
+
+
+def _final_chance_block(t: Mapping[str, Any], cfg: BuildConfig, stake: float) -> dict[str, Any]:
+    test = t["test"]
+    null = test["null"]
+    n_null = int(null["n_null"])
+    median = test["null_median"]
+    S = fmt_sharpe(test["sharpe"])
+    years = _test_years(cfg)
+    who = _who(t["oracle"])
+    an = ASSET_NAMES.get(t["asset"], t["asset"])
+    out: dict[str, Any] = {"status": OPENED, "period": "test", "method": null["method"], "n_null": n_null,
+                           "untestable": bool(test["untestable"]) or median is None, "real_sharpe_display": S}
+    if out["untestable"]:
+        out.update(sharpes=[], histogram=None, median_display=None, above_median=None, cloud=None,
+                   method_text=(f"On {years} the rule holds the same position on every day in this mode, so every "
+                                "shifted calendar is identical to it and Chance cannot be measured."),
+                   rank_text=f"Its Sharpe ratio on {years} is {S}; there is no middle fake {who} to compare with.")
+        return out
+    med = fmt_sharpe(median)
+    sh = [q(s, 3) for s in null["sharpes"]]
+    above = _above(test["sharpe"], median)
+    if t["oracle"] == "machine":
+        mt = (f"Chance on {years} is the same Machine retrained {fmt_int(n_null)} times, its labels rotated out of "
+              "line with the sky, continued through the test period with the same prices and costs.")
+    else:
+        mt = (f"Chance on {years} is the same rule on {fmt_int(n_null)} shifted calendars of the test period "
+              "(every admissible shift), run through the same prices and costs.")
+    rank = (f"Its Sharpe ratio on {years} is {S}; the middle fake {who} scores {med}. It is "
+            + ("above the middle." if above else "not above the middle."))
+    c = test["cloud"]
+    E = np.asarray(test["equity"], dtype=np.float64) / stake
+    di = [int(i) for i in c["day_index"]]
+    curves = [[milli(float(x) / stake) for x in row] for row in c["curves"]]
+    oracle = [milli(float(E[d])) for d in di]
+    allpos = [x for row in curves for x in row] + oracle
+    final_d = fmt_multiple(E[-1])
+    cloud = {"sample": "test", "n_curves": int(c["n_curves"]), "of": n_null, "step_days": int(c["step_days"]),
+             "day_index": di, "curves_milli": curves, "oracle_milli": oracle, "buy_and_hold_milli": None,
+             "extent_milli": [int(v) for v in _extent(allpos)], "oracle_final_display": final_d}
+    cloud["alt_text"] = (f"{fmt_int(cloud['n_curves'])} of {fmt_int(n_null)} fake-{who} equity curves on {an} "
+                         f"({t['mode']}, 1x), {years}, one point per {fmt_int(cloud['step_days'])} days, log scale. "
+                         f"The oracle's own curve ends at {final_d}.")
+    out.update(sharpes=sh, histogram=histogram(sh, q(test["sharpe"], 3), cfg.histogram_bins), median_display=med,
+               above_median=above, cloud=cloud, method_text=mt, rank_text=rank)
+    return out
+
+
+def final_certificate_texts(*, status: str, alive: bool | None, oracle: str, rule: str, asset: str, mode: str,
+                            S: str, med: str | None, cfg: BuildConfig = DEFAULT_BUILD_CONFIG) -> dict[str, str]:
+    """Test-period words of a certificate, generated from the numbers and the development status only."""
+    an = ASSET_NAMES.get(asset, asset)
+    years = _test_years(cfg)
+    who = _who(oracle)
+    there = (f"its Sharpe ratio is {S}; the middle fake {who} scores {med}." if med is not None else
+             f"its Sharpe ratio is {S}; Chance cannot be measured for it there.")
+    if status == "dev_fail":
+        return {
+            "heading_text": _render("heading_dev_fail", rule=rule, asset_name=an, mode=mode),
+            "cause_text": "chance",
+            "verdict_text": (f"Cause of death: chance. It failed the development stage, so the unseen years {years} "
+                             f"cannot revive it. On those years {there}"),
+            "short_text": f"Cause of death: chance. On {years} {there}",
+        }
+    if status == "dev_pass" and alive:
+        return {
+            "heading_text": f"Certificate of survival: {rule}, {an}, {mode}, 1x",
+            "cause_text": "alive, so far",
+            "verdict_text": (f"Alive, so far. It passed the development stage, and on the unseen years {years} its "
+                             f"Sharpe ratio of {S} is above the middle fake {who}'s {med}. Both conditions written "
+                             "down before testing hold. That does not show a cause, and it says nothing about the "
+                             "years to come."),
+            "short_text": f"Alive, so far. On {years} its Sharpe ratio of {S} is above the middle fake's {med}.",
+        }
+    if status == "dev_pass":
+        why = (f"its Sharpe ratio of {S} is not above the middle fake {who}'s {med}." if med is not None else
+               f"Chance cannot be measured there, so its Sharpe ratio of {S} cannot be above it.")
+        return {
+            "heading_text": _render("heading_dev_fail", rule=rule, asset_name=an, mode=mode),
+            "cause_text": "chance",
+            "verdict_text": (f"Cause of death: chance. It passed the development stage, but on the unseen years "
+                             f"{years} {why}"),
+            "short_text": f"Cause of death: chance. On {years} {why}",
+        }
+    if status == "descriptive":
+        return {
+            "heading_text": _render("heading_descriptive", rule=rule, asset_name=an, mode=mode),
+            "cause_text": "not on the list written down before testing; no verdict",
+            "verdict_text": f"Not in the pre-registered family, so it receives no verdict. On the unseen years {years} {there}",
+            "short_text": f"No verdict. On {years} {there}",
+        }
+    raise ValueError(f"unknown status {status!r}")
+
+
+def _final_cert_block(t: Mapping[str, Any], cert: Mapping[str, Any], cfg: BuildConfig) -> dict[str, Any]:
+    test = t["test"]
+    median = test["null_median"]
+    S = fmt_sharpe(test["sharpe"])
+    med = fmt_sharpe(median) if median is not None else None
+    in_family = bool(t["in_family"])
+    if in_family != bool(cert["in_family"]):
+        raise ExportError(6, f"{cert['test_key']}: the final file and the certificate disagree on the family")
+    if in_family:
+        if t["status"] != cert["status"] or t["dev_pass"] is not (cert["status"] == "dev_pass"):
+            raise ExportError(6, f"{cert['test_key']}: the final file's development status is not the certificate's")
+        want = False if median is None else report.alive(t["dev_pass"], test["sharpe"], median)
+        if t["alive"] is not want:
+            raise ExportError(6, f"{cert['test_key']}: the final file's alive does not follow from its numbers")
+        status, alive = cert["status"], bool(t["alive"])
+    else:
+        if t["status"] != "descriptive" or t["alive"] is not None:
+            raise ExportError(6, f"{cert['test_key']}: a descriptive test carries a verdict in the final file")
+        status, alive = "descriptive", None
+    texts = final_certificate_texts(status=status, alive=alive, oracle=t["oracle"], rule=cert["rule_name"],
+                                    asset=t["asset"], mode=t["mode"], S=S, med=med, cfg=cfg)
+    return {"status": OPENED, "test_key": t["test_key"], "period": "test", "sharpe_display": S,
+            "chance_median_display": med, "above_median": _above(test["sharpe"], median), "alive": alive,
+            "dev_status": status, "n_null": int(test["null"]["n_null"]), **texts}
+
+
+def fill_test_blocks(docs: dict[str, tuple[str, dict]], inputs: BuildInputs) -> None:
+    """Fill the ``test`` blocks of runs, Chance and certificates from the final file (in place; no I/O)."""
+    fin = inputs.final
+    assert fin is not None
+    cfg, stake = inputs.config, inputs.stake
+    by_dev_key: dict[str, Mapping[str, Any]] = {}
+    for t in fin.doc["tests"]:
+        if t["test_key"] != t["dev_test_key"].replace("|dev|", "|test|") or t["dev_test_key"] in by_dev_key:
+            raise ExportError(6, f"the final file's test {t.get('test_key')!r} is malformed or repeated")
+        by_dev_key[t["dev_test_key"]] = t
+
+    def find(oracle: str, rule_id: str, asset: str, mode: str) -> Mapping[str, Any]:
+        key = report.test_key(oracle, rule_id, asset, mode, 1, "dev", "direction")
+        if key not in by_dev_key:
+            raise ExportError(6, f"the final file has no test for {key}")
+        return by_dev_key[key]
+
+    for path, (schema, doc) in docs.items():
+        if schema not in (SCHEMA_RUN, SCHEMA_CHANCE):
+            continue
+        rule_id, asset, mode = _parse_run_path(path)
+        oracle = "machine" if rule_id == MACHINE_RULE_ID else "astrologer"
+        t = find(oracle, rule_id, asset, mode)
+        doc["test"] = _final_run_block(t, cfg, stake) if schema == SCHEMA_RUN else _final_chance_block(t, cfg, stake)
+    _, vdoc = docs["verdicts.json"]
+    for c in vdoc["certificates"]:
+        t = by_dev_key.get(c["test_key"])
+        if t is None:
+            raise ExportError(6, f"the final file has no test for {c['test_key']}")
+        c["test"] = _final_cert_block(t, c, cfg)
+        c["alive"] = c["test"]["alive"]
+
+
 # =============================================================================== manifest and assembly
 
 
@@ -2789,6 +3088,9 @@ def build_id(inputs: BuildInputs) -> str:
     extra: dict[str, Any] = {}
     if inputs.machine is not None:  # the Machine's results are an input (design R27); absent: unchanged ids
         extra = {"machine_results_sha256": inputs.machine.sha256, "sklearn": inputs.machine.sklearn_version}
+    if inputs.final is not None:  # the final file is an input (design R30); absent: unchanged ids
+        extra["final_sha256"] = inputs.final.sha256
+        extra["final_record_sha256"] = inputs.final.record_sha256
     return sha256_hex(canonical_json({
         "contract_version": inputs.config.contract_version, "package_version": astral_autopsy.__version__,
         "config_sha256": config_sha256(inputs.config), "rules_sha256": inputs.rules_bytes_sha256,
@@ -2833,7 +3135,7 @@ def _manifest_payload(inputs: BuildInputs, files: Sequence[dict[str, Any]]) -> d
             "test": {"start_day": cfg.test_start, "end_day": fmt_day(test1 - timedelta(days=1)),
                      "n_days": (test1 - test0).days},
         },
-        "test_period": dict(SEALED),
+        "test_period": dict(SEALED) if inputs.final is None else _final_manifest_block(inputs.final),
         "stake": {"value": int(cfg.stake_usdt), "unit": "USDT", "display": f"{cfg.stake_usdt:,} paper USDT"},
         "costs": {"commission": ec.commission, "slippage": ec.slippage,
                   "display": f"{commission} commission + {slippage} slippage per fill"},
@@ -2905,6 +3207,8 @@ def build_files(inputs: BuildInputs) -> dict[str, bytes]:
                     for a in cfg.assets}
         docs[MACHINE_ACT3_PATH] = (SCHEMA_MACHINE_ACT3, _act3_payload(inputs, ins_runs))
     docs["verdicts.json"] = (SCHEMA_VERDICTS, _verdicts_payload(inputs))
+    if inputs.final is not None:
+        fill_test_blocks(docs, inputs)
     if inputs.sky_chart is not None:
         docs[CHART_PATH] = (SCHEMA_SKY_CHART, _sky_chart_payload(cfg, inputs.sky_chart))
     out: dict[str, bytes] = {}
@@ -3120,8 +3424,13 @@ def _rle_total(rle_: Any) -> int:
     return sum(int(x[1]) for x in rle_) if isinstance(rle_, list) else -1
 
 
-def seal_scan(files: Mapping[str, bytes], cfg: BuildConfig) -> list[Problem]:
-    """Seal guards (design "Seal guards"): sealed blocks, dev-only periods, lengths and no test-period date."""
+def seal_scan(files: Mapping[str, bytes], cfg: BuildConfig, *, opened: bool = False) -> list[Problem]:
+    """Seal guards (design "Seal guards"): sealed blocks, dev-only periods, lengths and no test-period date.
+
+    ``opened`` (a checked final file is an input, design R30): a ``test`` block may also be an opened block
+    (``status: "opened"``), which is not walked (its test-period days and values are its purpose), and a
+    certificate's ``alive`` may be a bool. Everything outside the test blocks is checked as when sealed.
+    """
     T = cfg.n_days
     problems: list[Problem] = []
 
@@ -3143,6 +3452,9 @@ def seal_scan(files: Mapping[str, bytes], cfg: BuildConfig) -> list[Problem]:
                 for k, v in node.items():
                     p = path + (k,)
                     labels = test_labels and p[:2] == ("periods", "test")
+                    if opened and (k == "test" or p == ("test_period",)) and isinstance(v, dict) \
+                            and v.get("status") == OPENED:
+                        continue
                     if k == "test" and not labels and v != SEALED:
                         bad(file, p, "a test block must be exactly {\"status\": \"sealed\"}")
                     if k == "period" and v != "dev":
@@ -3153,7 +3465,7 @@ def seal_scan(files: Mapping[str, bytes], cfg: BuildConfig) -> list[Problem]:
                         bad(file, p, f"n_days must be {T}")
                     if k in _TRADE_DAY_KEYS and v is not None and not (isinstance(v, str) and v < cfg.test_start):
                         bad(file, p, "a trade day must lie before the test period")
-                    if k == "alive" and v is not None:
+                    if k == "alive" and v is not None and not (opened and isinstance(v, bool)):
                         bad(file, p, "alive must be null while the test period is sealed")
                     walk(v, p)
             elif isinstance(node, list):
@@ -3166,7 +3478,8 @@ def seal_scan(files: Mapping[str, bytes], cfg: BuildConfig) -> list[Problem]:
 
         walk(doc, ())
         schema = schema_for(file)
-        if file == "manifest.json" and doc.get("test_period") != SEALED:
+        tp = doc.get("test_period")
+        if file == "manifest.json" and tp != SEALED and not (opened and isinstance(tp, dict) and tp.get("status") == OPENED):
             bad(file, ("test_period",), "the manifest test_period must be sealed")
         if schema == SCHEMA_SKY_CHART:
             bod = doc.get("bodies") or {}
@@ -3435,7 +3748,31 @@ def text_scopes(path: str, doc: Mapping[str, Any], rule_set: rules.RuleSet | Non
                 add(f"certificates[{i}].texts.{k}", t, allowed)
     elif schema == SCHEMA_MACHINE_ACT3:
         _object_scopes(doc, "", add)
+    if schema in (SCHEMA_RUN, SCHEMA_CHANCE) and isinstance(doc.get("test"), dict) and doc["test"].get("status") == OPENED:
+        _opened_scopes(doc["test"], "test", add)
+    if schema == SCHEMA_VERDICTS:
+        for i, c in enumerate(doc["certificates"]):
+            if isinstance(c.get("test"), dict) and c["test"].get("status") == OPENED:
+                _opened_scopes(c["test"], f"certificates[{i}].test", add)
+    if schema == SCHEMA_MANIFEST and isinstance(doc.get("test_period"), dict) and doc["test_period"].get("status") == OPENED:
+        _opened_scopes(doc["test_period"], "test_period", add)
     return out
+
+
+def _opened_scopes(node: Any, jp: str, add: Callable[..., None]) -> None:
+    """``*_text`` strings of an opened test block, scoped to their object: its Display strings, ints and days."""
+    if isinstance(node, dict):
+        allowed = _object_tokens(node)
+        days = [v for k, v in node.items() if (k == "day" or k.endswith("_day")) and isinstance(v, str)]
+        for k, v in node.items():
+            p = f"{jp}.{k}"
+            if k.endswith("_text") and isinstance(v, str):
+                add(p, v, allowed, days)
+            else:
+                _opened_scopes(v, p, add)
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            _opened_scopes(v, f"{jp}[{i}]", add)
 
 
 def _object_tokens(d: Mapping[str, Any]) -> set[str]:
@@ -3490,25 +3827,29 @@ def gzip_size(b: bytes) -> int:
     return len(gzip.compress(b, compresslevel=GZIP_LEVEL, mtime=0))
 
 
-def budget_for(path: str) -> tuple[int, int] | None:
+def budget_for(path: str, *, opened: bool = False) -> tuple[int, int] | None:
     for rx, raw, gz in BUDGETS:
         if re.fullmatch(rx, path):
+            if opened:
+                for rx2, raw2, gz2 in OPENED_BUDGET_EXTRA:
+                    if re.fullmatch(rx2, path):
+                        raw, gz = raw + raw2, gz + gz2
             return raw * KB, gz * KB
     return None
 
 
-def measure(files: Mapping[str, bytes]) -> list[tuple[str, int, int, int | None, int | None]]:
+def measure(files: Mapping[str, bytes], *, opened: bool = False) -> list[tuple[str, int, int, int | None, int | None]]:
     """(path, raw bytes, gzip bytes, raw budget, gzip budget) for every file."""
     out = []
     for p in sorted(files):
-        b = budget_for(p)
+        b = budget_for(p, opened=opened)
         out.append((p, len(files[p]), gzip_size(files[p]), b[0] if b else None, b[1] if b else None))
     return out
 
 
-def budget_problems(files: Mapping[str, bytes]) -> list[Problem]:
+def budget_problems(files: Mapping[str, bytes], *, opened: bool = False) -> list[Problem]:
     problems = []
-    for p, raw, gz, braw, bgz in measure(files):
+    for p, raw, gz, braw, bgz in measure(files, opened=opened):
         if braw is None:
             problems.append(Problem("budget", p, "no Budget is defined for this file type"))
         elif raw > braw or gz > bgz:
@@ -3539,13 +3880,13 @@ def validate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]:
     _check_manifest(files, docs, problems)
     if problems:
         return problems
-    problems += seal_scan(files, inputs.config)
+    problems += seal_scan(files, inputs.config, opened=inputs.final is not None)
     problems += cloud_gate(files, inputs)
     problems += run_gate(files, inputs)
     problems += machine_gate(files, inputs)
     problems += reference_problems(files)
     problems += text_problems(files, inputs.rule_set)
-    problems += budget_problems(files)
+    problems += budget_problems(files, opened=inputs.final is not None)
     return problems
 
 
@@ -3680,14 +4021,20 @@ def collect_inputs(
     cfg: BuildConfig,
     *,
     data_root: str | os.PathLike | None = None,
-    repo_root: Path = REPO_ROOT,
+    repo_root: Path | None = None,
     stats: Callable[[report.DevInputs], report.DevReport] = report.build_dev_report,
     timer: Callable[[str], Any] | None = None,
 ) -> BuildInputs:
-    """Read every input (development-period market data only), detect the sky once, run the report once."""
+    """Read every input (development-period market data only), detect the sky once, run the report once.
+
+    A Final evaluation record, when present, is checked first (:func:`load_final`); the final file's numbers are
+    an input, and no test-period market file is read for them.
+    """
     from astral_autopsy import sky_ephemeris
 
     _check_config(cfg)
+    repo_root = REPO_ROOT if repo_root is None else Path(repo_root)
+    fin = load_final(repo_root) if not cfg.fixture else None
     stage = timer or _NoTimer()
     t0, t1 = cfg.start, cfg.end
     ohlcv: dict[str, pd.DataFrame] = {}
@@ -3777,7 +4124,7 @@ def collect_inputs(
         sources_sha256=sha256_hex(src_bytes), ohlcv=ohlcv, funding=funding, positions=positions,
         events=tuple(ctx.events), rule_pairs=tuple(ctx.pairs), event_lons=lons, sky_years=sky_years,
         dev_report=dev, reference=reference, reference_sha256=ref_sha, market_files=files,
-        ephemeris_sha256=eph_sha, versions=_versions(), sky_chart=sky_chart, machine=mach,
+        ephemeris_sha256=eph_sha, versions=_versions(), sky_chart=sky_chart, machine=mach, final=fin,
     )
 
 

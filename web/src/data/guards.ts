@@ -157,6 +157,29 @@ export function isTestBlock(block: unknown): block is TestBlock {
   return isObject(block) && (block["status"] === "sealed" || block["status"] === "evaluated");
 }
 
+export interface TestBlockLines {
+  sharpe: string | null;
+  median: string | null;
+  /** Generated texts of the block, in reading order: verdict (or text), cause, 1x run summary, Chance rank. */
+  texts: string[];
+}
+
+/**
+ * The exported test-period lines of an evaluated block (certificate, run or Chance file), or null while
+ * sealed. Only exported Display strings and Generated texts are returned; nothing is computed.
+ */
+export function testBlockLines(block: unknown): TestBlockLines | null {
+  if (!isObject(block) || block["status"] !== "evaluated") return null;
+  const s = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+  const summary = isObject(block["summary"]) && isObject(block["summary"]["1"]) ? block["summary"]["1"] : null;
+  const texts = [s(block["verdict_text"]) ?? s(block["text"]), summary ? s(summary["text"]) : null, s(block["rank_text"]), s(block["leverage_text"])];
+  return {
+    sharpe: s(block["sharpe_display"]) ?? s(block["real_sharpe_display"]) ?? (summary ? s(summary["sharpe_display"]) : null),
+    median: s(block["chance_median_display"]) ?? s(block["median_display"]),
+    texts: texts.filter((t): t is string => t !== null),
+  };
+}
+
 export function supportedVersions(schema: SchemaName): readonly number[] {
   return SUPPORTED[schema];
 }

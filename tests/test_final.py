@@ -51,22 +51,31 @@ def _funding(days: pd.DatetimeIndex, seed: int) -> pd.DataFrame:
     return pd.DataFrame({"funding_rate_sum": rng.normal(1e-4, 1e-4, len(days)), "n_events": 3}, index=days.copy())
 
 
+def _fake_files() -> tuple[tuple[str, str], ...]:
+    """Synthetic (path, sha256) of every expected month file: names from the calendar, hashes made up."""
+    return tuple(sorted((f"{s}.zip", hashlib.sha256(s.encode()).hexdigest()) for s in final.expected_market_stems()))
+
+
 def _fake_market() -> final.FinalMarket:
     return final.FinalMarket(
         ohlcv={a: _ohlcv(LAB, 11 + i) for i, a in enumerate(market.SYMBOLS)},
         funding={a: _funding(LAB, 21 + i) for i, a in enumerate(market.SYMBOLS)},
+        files=_fake_files(),
     )
 
 
-def _positions(rule_id: str, seed: int, short_only: bool = False) -> pd.DataFrame:
+DEV = report.dev_days()
+
+
+def _positions(rule_id: str, seed: int, short_only: bool = False, days: pd.DatetimeIndex = TEST) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     pos: list[str] = []
-    while len(pos) < len(TEST):
+    while len(pos) < len(days):
         state = "SHORT" if short_only and rng.random() < 0.5 else rng.choice(["LONG", "FLAT", "SHORT"])
         if short_only and state == "LONG":
             state = "FLAT"
         pos += [str(state)] * int(rng.integers(5, 25))
-    return pd.DataFrame({"position": pos[: len(TEST)], "rule_id": rule_id, "reason_event_id": None}, index=TEST.copy())
+    return pd.DataFrame({"position": pos[: len(days)], "rule_id": rule_id, "reason_event_id": None}, index=days.copy())
 
 
 def _features(seed: int = 5) -> pd.DataFrame:
@@ -75,10 +84,21 @@ def _features(seed: int = 5) -> pd.DataFrame:
     return pd.DataFrame(X, index=LAB.copy(), columns=list(machine.FEATURE_NAMES))
 
 
+def _rule_ids() -> list[str]:
+    from astral_autopsy import rules
+
+    return [r.id for r in rules.parse_rule_file((REPO / final.RULES_PATH).read_text(), source=final.RULES_PATH).rules]
+
+
+def _dev_positions(rid: str, i: int) -> pd.DataFrame:
+    return _positions(rid, 300 + i, short_only=(i == 1), days=DEV)
+
+
 def _fake_sky(rule_set) -> final.FinalSky:
     ids = [r.id for r in rule_set.rules]
     pos = {rid: _positions(rid, 100 + i, short_only=(i == 1)) for i, rid in enumerate(ids)}
-    return final.FinalSky(positions=pos, X=_features())
+    dev = {rid: _dev_positions(rid, i) for i, rid in enumerate(ids)}
+    return final.FinalSky(positions=pos, X=_features(), dev_positions=dev)
 
 
 def _fake_git(root: Path) -> final.GitState:
@@ -117,6 +137,14 @@ def _make_root(tmp: Path, dev_codes, *, status: str = "dev_fail", rules_bytes: b
         "verdicts": [{"test_key": k, "status": status} for k in report.DEFAULT_FAMILY],
     }
     (root / final.DEV_REPORT_PATH).write_bytes(_dumps(dev))
+    from astral_autopsy import export
+
+    for i, rid in enumerate(_rule_ids()):
+        rle = export.rle(report.position_codes(_dev_positions(rid, i), "futures"))
+        for a in market.SYMBOLS:
+            p = root / final.ASTRO_DEV_RUN.format(rule=rid, asset=a)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(_dumps({"dev": {"rule_positions": rle}, "test": {"status": "sealed"}}))
     return root
 
 
@@ -490,3 +518,157 @@ def test_label_shuffle_null_period_slice_cuts_draws_to_the_period():
     assert np.array_equal(res.sharpes, expect)
     with pytest.raises(ValueError):
         fn(np.asarray(wf.codes), m, cfg, key, n_null=2)  # full-length codes are not the period's codes
+
+
+# ---------------------------------------------------------------------------- market files in the record
+
+
+def test_record_lists_every_market_file_with_its_sha256(full_run):
+    root, rec = full_run
+    on_disk = json.loads((root / final.RECORD_PATH).read_bytes())
+    want = [{"path": p, "sha256": h} for p, h in _fake_files()]
+    assert on_disk["market_files"] == want == rec["market_files"]
+    stems = final.expected_market_stems()
+    # 2 datasets x 2 symbols x 82 months (2020-01..2026-10); funding needs no 2019-12 file (outside the lab)
+    assert len(stems) == 2 * 2 * 82 and len(set(stems)) == len(stems)
+    d = json.loads((root / rec["path"]).read_text())
+    assert d["meta"]["market_files"] == [[p, h] for p, h in _fake_files()]
+
+
+@pytest.mark.parametrize("what", ["empty", "missing_one", "bad_hash"])
+def test_incomplete_market_file_list_writes_nothing(tmp_path, dev_codes, sealed, what):
+    files = list(_fake_files())
+    if what == "empty":
+        files = []
+    elif what == "missing_one":
+        files = files[1:]
+    else:
+        files[0] = (files[0][0], "XYZ")
+    root = _make_root(tmp_path, dev_codes)
+    before = _snapshot(root)
+
+    def loader():
+        m = _fake_market()
+        return final.FinalMarket(ohlcv=m.ohlcv, funding=m.funding, files=tuple(files))
+
+    with pytest.raises(final.FinalRefusal) as exc:
+        final.run_final(root, date_text=DATE, loader=loader, sky_fn=_fake_sky, git=_fake_git, n_null=5,
+                        n_null_machine=1)
+    assert exc.value.code == 3
+    assert _snapshot(root) == before
+
+
+def _write_month(root: Path, dataset: str, sym: str, ym: tuple[int, int], body: bytes, good: bool = True) -> None:
+    folder, kind = market.DATASETS[dataset]
+    name = f"{sym}-{kind}-{ym[0]:04d}-{ym[1]:02d}.csv"
+    p = root / folder / sym / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(body)
+    digest = hashlib.sha256(body if good else b"other").hexdigest()
+    (p.parent / (name + ".CHECKSUM")).write_text(f"{digest}  {name}\n")
+
+
+def test_market_file_manifest_verifies_checksums_on_a_synthetic_tree(tmp_path):
+    """Development months only, dummy bytes: the manifest hashes and checks, it never parses."""
+    from datetime import datetime, timezone
+
+    t0, t1 = datetime(2020, 1, 1, tzinfo=timezone.utc), datetime(2020, 3, 1, tzinfo=timezone.utc)
+    for dataset in market.DATASETS:
+        for sym in market.SYMBOLS:
+            for ym in market.plan_months(t0, t1, dataset):
+                _write_month(tmp_path, dataset, sym, ym, f"{dataset} {sym} {ym}".encode())
+    got = final.market_file_manifest(tmp_path, t0, t1)
+    assert len(got) == 2 * 2 * 2 and [p for p, _ in got] == sorted(p for p, _ in got)
+    for p, h in got:
+        assert h == hashlib.sha256((tmp_path / p).read_bytes()).hexdigest()
+    _write_month(tmp_path, "klines", "ETHUSDT", (2020, 2), b"tampered", good=False)
+    with pytest.raises(market.ChecksumError):
+        final.market_file_manifest(tmp_path, t0, t1)
+
+
+def test_ast_market_file_manifest_is_used_only_by_the_loader():
+    refs = []
+    for f in sorted(PKG.glob("*.py")):
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        owner = _enclosing(tree)
+        for node in ast.walk(tree):
+            name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
+            if name == "market_file_manifest":
+                refs.append((f.name, owner[node]))
+    assert sorted(set(refs)) == [("final.py", "load_test_market")]
+
+
+# ---------------------------------------------------------------------------- the Astrologer's guard
+
+
+def test_astrologer_guard_mismatch_exits_6_before_any_loader(tmp_path, dev_codes, sealed):
+    root = _make_root(tmp_path, dev_codes)
+    before = _snapshot(root)
+    ids = _rule_ids()
+
+    def drifted_sky(rule_set):
+        s = _fake_sky(rule_set)
+        dev = dict(s.dev_positions)
+        f = dev[ids[2]].copy()
+        f.iloc[700, f.columns.get_loc("position")] = "SHORT" if f["position"].iloc[700] != "SHORT" else "LONG"
+        dev[ids[2]] = f
+        return replace(s, dev_positions=dev)
+
+    with pytest.raises(final.FinalRefusal) as exc:
+        final.run_final(root, date_text=DATE, loader=_boom, sky_fn=drifted_sky, git=_fake_git, n_null=5,
+                        n_null_machine=1)
+    assert exc.value.code == 6 and ids[2] in str(exc.value)
+    assert _snapshot(root) == before
+
+
+def test_astrologer_guard_without_dev_positions_exits_6(tmp_path, dev_codes, sealed):
+    root = _make_root(tmp_path, dev_codes)
+    before = _snapshot(root)
+    with pytest.raises(final.FinalRefusal) as exc:
+        final.run_final(root, date_text=DATE, loader=_boom, git=_fake_git, n_null=5, n_null_machine=1,
+                        sky_fn=lambda rs: replace(_fake_sky(rs), dev_positions=None))
+    assert exc.value.code == 6
+    assert _snapshot(root) == before
+
+
+def test_astrologer_guard_passes_on_equal_positions(tmp_path, dev_codes):
+    root = _make_root(tmp_path, dev_codes)
+    ids = _rule_ids()
+    committed = final.committed_astrologer_dev_codes(root, ids)
+    sky_in = _fake_sky(type("RS", (), {"rules": [type("R", (), {"id": r})() for r in ids]})())
+    final.astrologer_guard(sky_in, committed)  # no exception
+    assert all(len(c) == len(DEV) for c in committed.values())
+
+
+def test_committed_codes_must_agree_between_assets(tmp_path, dev_codes):
+    root = _make_root(tmp_path, dev_codes)
+    ids = _rule_ids()
+    p = root / final.ASTRO_DEV_RUN.format(rule=ids[0], asset="ETHUSDT")
+    p.write_bytes(_dumps({"dev": {"rule_positions": [[0, len(DEV), 0]]}}))
+    with pytest.raises(final.FinalRefusal) as exc:
+        final.committed_astrologer_dev_codes(root, ids)
+    assert exc.value.code == 4
+
+
+# ---------------------------------------------------------------------------- leverage views (display only)
+
+
+def test_leverage_views_are_descriptive_engine_runs(full_run):
+    root, rec = full_run
+    d = json.loads((root / rec["path"]).read_text())
+    for t in d["tests"]:
+        test = t["test"]
+        if t["mode"] == "spot":
+            assert "leverage_views" not in test
+            continue
+        assert sorted(test["leverage_views"]) == ["2", "3"]
+        for L, v in test["leverage_views"].items():
+            assert set(v) == {"equity", "metrics", "liquidation"}  # no null, no p, no verdict field
+            E = v["equity"]
+            assert len(E) == len(TEST) and E[0] == engine.DEFAULT_INITIAL_EQUITY and min(E) >= 0.0
+            assert E[-1] / E[0] - 1.0 == pytest.approx(v["metrics"]["total_return"], rel=1e-12, abs=1e-15)
+            if v["liquidation"] is not None:
+                assert v["liquidation"]["day"] >= "2024-01-01" and E[-1] == 0.0
+        # the 1x run of the same block is the verdict run; the views never change alive
+        assert test["equity"][0] == engine.DEFAULT_INITIAL_EQUITY
+    assert "leverage_views" in d["meta"] and "never part of a verdict" in d["meta"]["leverage_views"]

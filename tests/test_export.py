@@ -2673,3 +2673,199 @@ def test_committed_live_detection_matches_reference(committed) -> None:
     assert det["axis"]["max"] >= max(b["n_star"] for r in det["rules"] if r["assets"] for b in r["assets"].values())
     for a, f in det["few_weeks"].items():
         assert f["n"] == 28 and f["mde"] == export.q(2.8 * sig[a] / math.sqrt(28), 6)
+
+
+# =============================================================================== the final file (design R30)
+# Synthetic only: the final file below is made up here from a seeded Generator; no test-period market value exists.
+
+FINAL_DATE = "2026-12-10"
+FINAL_T = 40  # a short synthetic "test period"
+
+
+def _synth_final_doc(inputs, *, sharpe_offset: float = 5.0, alive_override=None) -> dict:
+    rng = np.random.default_rng(4242)
+    stake = inputs.stake
+    tests = []
+    for v in inputs.dev_report.verdicts:
+        r = rng.normal(0.0, 0.02, FINAL_T - 1)
+        E = np.r_[stake, stake * np.cumprod(1.0 + r)]
+        sh = rng.normal(0.0, 0.5, 20)
+        med = float(np.median(sh))
+        S = med + sharpe_offset
+
+        def metrics(eq):
+            peak = np.maximum.accumulate(eq)
+            return {"sharpe": S, "total_return": float(eq[-1] / eq[0] - 1.0),
+                    "max_drawdown": float(np.max(1.0 - eq / peak)), "trade_count": 3, "n_days": FINAL_T - 1}
+
+        di = sorted(set(range(0, FINAL_T, 7)) | {FINAL_T - 1})
+        curves = [[float(x) for x in (stake * np.cumprod(np.r_[1.0, 1.0 + rng.normal(0, 0.02, FINAL_T - 1)]))[di]]
+                  for _ in range(5)]
+        test = {"metrics": metrics(E), "sharpe": S, "null_median": med, "untestable": False, "warnings": [],
+                "untestable_reason": None, "buy_and_hold": {},
+                "null": {"method": "circular_shift_exhaustive", "n_null": 20, "sharpes": [float(x) for x in sh],
+                         "median": med},
+                "equity": [float(x) for x in E], "liquidation": None,
+                "cloud": {"n_curves": 5, "step_days": 7, "day_index": di, "curves": curves}}
+        if v.mode == "futures":
+            E3 = E.copy()
+            E3[20:] = 0.0
+            test["leverage_views"] = {
+                "2": {"equity": [float(x) for x in E], "metrics": metrics(E), "liquidation": None},
+                "3": {"equity": [float(x) for x in E3], "metrics": {**metrics(np.maximum(E3, 1e-9)), "total_return": -1.0},
+                      "liquidation": {"day": "2024-01-21", "price": 123.4, "gapped": False, "position": "LONG"}},
+            }
+        dev_key = v.test_key
+        if v.in_family:
+            dev_pass = v.status == "dev_pass"
+            alive = report.alive(dev_pass, S, med) if alive_override is None else alive_override
+            extra = {"status": v.status, "dev_pass": dev_pass, "alive": alive}
+        else:
+            extra = {"status": "descriptive", "dev_pass": None, "alive": None}
+        tests.append({"test_key": dev_key.replace("|dev|", "|test|"), "dev_test_key": dev_key, "oracle": v.oracle,
+                      "rule_id": v.rule_id, "asset": v.asset, "mode": v.mode, "leverage": 1,
+                      "in_family": bool(v.in_family), "test": test, **extra})
+    return {"meta": {"schema": export.FINAL_SCHEMA}, "tests": tests}
+
+
+def _write_final_tree(root: Path, doc: dict) -> dict:
+    refs = {}
+    for k, rel in (("rules", "rules/astrologer.yaml"), ("dev_report", "results/dev-report-x.json"),
+                   ("machine_dev", "results/machine-dev-x.json")):
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(f"synthetic {k}\n".encode())
+        refs[k] = {"path": rel, "sha256": export.sha256_hex(p.read_bytes())}
+    doc = {**doc, "meta": {**doc["meta"], **refs}}
+    data = (json.dumps(doc, sort_keys=True) + "\n").encode()
+    rel = f"results/final-{FINAL_DATE}.json"
+    (root / rel).write_bytes(data)
+    rec = {"schema": export.FINAL_RECORD_SCHEMA, "path": rel, "sha256": export.sha256_hex(data), "date": FINAL_DATE,
+           **refs}
+    (root / export.FINAL_RECORD_PATH).write_bytes((json.dumps(rec, sort_keys=True) + "\n").encode())
+    return rec
+
+
+def _opened(synth, tmp_path, **kw):
+    _write_final_tree(tmp_path, _synth_final_doc(synth, **kw))
+    fin = export.load_final(tmp_path)
+    return dataclasses.replace(synth, final=fin)
+
+
+def test_no_record_means_sealed_and_unchanged(synth, tmp_path) -> None:
+    assert export.load_final(tmp_path) is None
+    files = export.build_files(synth)
+    assert files == export.build_files(dataclasses.replace(synth, final=None))
+    for p, b in files.items():
+        if p.endswith(".json"):
+            doc = json.loads(b)
+            if "test" in doc:
+                assert doc["test"] == {"status": "sealed"}
+    man = json.loads(files["manifest.json"])
+    assert man["test_period"] == {"status": "sealed"}
+    for c in json.loads(files["verdicts.json"])["certificates"]:
+        assert c["test"] == {"status": "sealed"} and c["alive"] is None
+
+
+def test_final_file_fills_the_test_blocks(synth, tmp_path) -> None:
+    inputs = _opened(synth, tmp_path)
+    files = export.build_files(inputs)
+    assert export.validate(files, inputs) == []
+    man = json.loads(files["manifest.json"])
+    assert man["test_period"]["status"] == "evaluated" and man["test_period"]["sha256"] == inputs.final.sha256
+    sealed_ids = {json.loads(b)["build_id"] for p, b in export.build_files(synth).items() if p.endswith(".json")}
+    assert json.loads(files["manifest.json"])["build_id"] not in sealed_ids  # the final file is an input
+    n_runs = n_chance = 0
+    for p, b in files.items():
+        if p.startswith("runs/"):
+            t = json.loads(b)["test"]
+            n_runs += 1
+            assert t["status"] == "evaluated" and t["period"] == "test" and t["n_days"] == FINAL_T
+            mode = json.loads(b)["mode"]
+            assert t["leverages"] == (["1", "2", "3"] if mode == "futures" else ["1"])
+            for L in t["leverages"]:
+                assert len(t["equity"][L]) == FINAL_T and t["equity"][L][0] == 1.0
+                assert t["summary"][L]["descriptive"] is (L != "1")
+            if mode == "futures":
+                assert t["liquidation"]["3"]["day"] == "2024-01-21"
+                assert "liquidated on 2024-01-21" in t["summary"]["3"]["text"]
+                assert "never enter a verdict" in t["leverage_text"]
+        if p.startswith("chance/"):
+            t = json.loads(b)["test"]
+            n_chance += 1
+            assert t["status"] == "evaluated" and t["above_median"] is True and len(t["sharpes"]) == 20
+            assert "p_display" not in t and "beats" not in t  # no test-period p-value or rank count
+            assert t["cloud"]["n_curves"] == 5 and t["cloud"]["day_index"][-1] == FINAL_T - 1
+    assert n_runs == n_chance == len(synth.dev_report.verdicts)
+    for c in json.loads(files["verdicts.json"])["certificates"]:
+        t = c["test"]
+        assert t["status"] == "evaluated" and c["alive"] is t["alive"]
+        if not c["in_family"]:
+            assert t["alive"] is None and t["verdict_text"].startswith("Not in the pre-registered family")
+        elif c["status"] == "dev_fail":
+            # the words follow the numbers: a failed development stage is chance, whatever the test values
+            assert t["alive"] is False and t["verdict_text"].startswith("Cause of death: chance.")
+            assert t["cause_text"] == "chance" and "cannot revive it" in t["verdict_text"]
+        else:
+            assert t["alive"] is True and t["verdict_text"].startswith("Alive, so far.")
+        assert t["sharpe_display"] in t["verdict_text"]
+        assert not export.forbidden_in(t["verdict_text"] + t["short_text"])
+
+
+def test_final_alive_text_from_numbers() -> None:
+    kw = dict(oracle="astrologer", rule="Some rule", asset="BTCUSDT", mode="futures", S="9.99", med=f"{MINUS}1.00")
+    t = export.final_certificate_texts(status="dev_fail", alive=False, **kw)
+    assert t["verdict_text"].startswith("Cause of death: chance.") and t["cause_text"] == "chance"
+    t = export.final_certificate_texts(status="dev_pass", alive=False, **{**kw, "S": "0.10", "med": "0.20"})
+    assert t["verdict_text"].startswith("Cause of death: chance.") and "not above" in t["verdict_text"]
+    t = export.final_certificate_texts(status="dev_pass", alive=True, **kw)
+    assert t["verdict_text"].startswith("Alive, so far.") and t["cause_text"] == "alive, so far"
+    for st_, al in (("dev_fail", False), ("dev_pass", True), ("dev_pass", False), ("descriptive", None)):
+        t = export.final_certificate_texts(status=st_, alive=al, **kw)
+        assert not any(export.forbidden_in(x) for x in t.values())
+
+
+def test_final_alive_that_disagrees_with_the_numbers_is_refused(synth, tmp_path) -> None:
+    fam = [v for v in synth.dev_report.verdicts if v.in_family]
+    if all(v.status == "dev_pass" for v in fam):
+        pytest.skip("every synthetic member passed: alive=True agrees with the numbers")
+    inputs = _opened(synth, tmp_path, alive_override=True)  # a dev_fail member can never be alive
+    with pytest.raises(export.ExportError) as exc:
+        export.build_files(inputs)
+    assert exc.value.code == 6
+
+
+@pytest.mark.parametrize("what", ["final_bytes", "record_sha", "rules_sha", "schema"])
+def test_final_record_that_does_not_check_out_is_refused(synth, tmp_path, what) -> None:
+    rec = _write_final_tree(tmp_path, _synth_final_doc(synth))
+    if what == "final_bytes":
+        p = tmp_path / rec["path"]
+        p.write_bytes(p.read_bytes().replace(b'"tests"', b'"tests" ', 1))
+    elif what == "record_sha":
+        rec["sha256"] = "0" * 64
+        (tmp_path / export.FINAL_RECORD_PATH).write_text(json.dumps(rec))
+    elif what == "rules_sha":
+        (tmp_path / "rules/astrologer.yaml").write_text("changed\n")
+    else:
+        rec["schema"] = "something-else"
+        (tmp_path / export.FINAL_RECORD_PATH).write_text(json.dumps(rec))
+    with pytest.raises(export.ExportError) as exc:
+        export.load_final(tmp_path)
+    assert exc.value.code == 4
+
+
+def test_build_with_a_bad_final_record_exits_and_writes_nothing(synth, tmp_path, monkeypatch) -> None:
+    from astral_autopsy import cli
+
+    rec = _write_final_tree(tmp_path, _synth_final_doc(synth))
+    rec["sha256"] = "f" * 64
+    (tmp_path / export.FINAL_RECORD_PATH).write_text(json.dumps(rec))
+
+    def no_market(*a, **k):
+        raise AssertionError("market data was loaded before the final record was checked")
+
+    monkeypatch.setattr(export, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(market, "load_ohlcv", no_market)
+    out = tmp_path / "out"
+    assert cli.main(["build", "--out", str(out)]) == 4
+    assert not out.exists()

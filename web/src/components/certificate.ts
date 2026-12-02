@@ -6,7 +6,7 @@
  * `status` (Req 4.6), and the cause is always also given in words (Req 10.5).
  */
 import { el, glyph } from "../el";
-import { isSealed } from "../data/guards";
+import { isSealed, testBlockLines } from "../data/guards";
 import { assetName, modePlain } from "../data/lookup";
 import type { Certificate, TestBlock } from "../data/types";
 import { more } from "./more";
@@ -37,26 +37,22 @@ export function sealedBlock(): HTMLElement {
   );
 }
 
-function str(v: unknown): string | null {
-  return typeof v === "string" && v.length > 0 ? v : null;
-}
-
 /** A test-period block: the seal while sealed; the exported lines when evaluated (Req 3.3). */
 export function testBlockView(block: TestBlock): HTMLElement {
-  if (isSealed(block) || block.status !== "evaluated") return sealedBlock();
+  const lines = isSealed(block) ? null : testBlockLines(block);
+  if (!lines) return sealedBlock();
   const dl = el("dl", { class: "certificate__lines certificate__lines--test" });
   const pairs: [string, string | null][] = [
-    ["Test-period Sharpe", str(block["sharpe_display"])],
-    ["Test-period Chance median", str(block["chance_median_display"])],
+    ["Test-period Sharpe", lines.sharpe],
+    ["Test-period Chance median", lines.median],
   ];
   for (const [k, v] of pairs) if (v) dl.append(el("dt", {}, k), el("dd", { class: "num" }, v));
-  const text = str(block["text"]);
   return el(
     "div",
     { class: "certificate__evaluated" },
     el("p", { class: "certificate__test-title" }, "Test period 2024–2026, unseen by every oracle"),
     dl,
-    text ? el("p", { class: "certificate__text" }, text) : null,
+    ...lines.texts.map((t) => el("p", { class: "certificate__text" }, t)),
   );
 }
 

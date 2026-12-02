@@ -104,6 +104,11 @@ NOT_TESTED = (
     "test-period p-values, Holm correction and detection limits: not part of the pinned final statistics "
     "(report Req 12.5)",
 )
+LEVERAGE_VIEWS_NOTE = (
+    "Futures tests also hold 2x and 3x equity curves (test.leverage_views) for the site's leverage option: engine "
+    "runs of the same positions, descriptive only, with no statistic and no null, never part of a verdict "
+    "(report spec, Requirement 12.7)."
+)
 
 
 class FinalRefusal(Exception):
@@ -272,29 +277,84 @@ def preflight(root: Path, *, date_text: Any, git: Callable[[Path], GitState] | N
 
 @dataclass(frozen=True)
 class FinalMarket:
-    """Per asset, the OHLCV and daily funding frames of [DEV_START, TEST_END)."""
+    """Per asset, the OHLCV and daily funding frames of [DEV_START, TEST_END), and the month files read.
+
+    ``files``: sorted ``(path relative to the data root, sha256)`` of every month file the loaders read, each
+    verified against its ``.CHECKSUM`` (``market.verify_checksum``) before and after the load.
+    """
 
     ohlcv: Mapping[str, pd.DataFrame]
     funding: Mapping[str, pd.DataFrame]
+    files: tuple[tuple[str, str], ...] = ()
+
+
+def expected_market_stems(t0: Any = None, t1: Any = None) -> list[str]:
+    """Sorted ``<dataset folder>/<symbol>/<stem>`` of every month file the loaders read for [t0, t1) (no I/O)."""
+    t0 = market.DEV_START if t0 is None else t0
+    t1 = market.TEST_END if t1 is None else t1
+    out = []
+    for dataset, (folder, kind) in market.DATASETS.items():
+        for sym in market.SYMBOLS:
+            for ym in market.plan_months(t0, t1, dataset):
+                out.append(f"{folder}/{sym}/{sym}-{kind}-{ym[0]:04d}-{ym[1]:02d}")
+    return sorted(out)
+
+
+def market_file_manifest(root: Path, t0: Any = None, t1: Any = None) -> tuple[tuple[str, str], ...]:
+    """Sorted ``(relative path, verified sha256)`` of the month files of [t0, t1); hashes, never parses.
+
+    Called by ``load_test_market`` (whole lab span) and by tests on synthetic trees only.
+    """
+    t0 = market.DEV_START if t0 is None else t0
+    t1 = market.TEST_END if t1 is None else t1
+    root = Path(root)
+    out = []
+    for dataset in market.DATASETS:
+        for sym in market.SYMBOLS:
+            for ym in market.plan_months(t0, t1, dataset):
+                p = market.month_path(root, dataset, sym, ym)
+                out.append((p.relative_to(root).as_posix(), market.verify_checksum(p, symbol=sym)))
+    return tuple(sorted(out))
 
 
 def load_test_market(data_root: Any = None) -> FinalMarket:
-    """THE one place that lifts the market Seal (report Req 12.4). Called only by the ``final`` subcommand."""
+    """THE one place that lifts the market Seal (report Req 12.4). Called only by the ``final`` subcommand.
+
+    Every month file is hashed and checked against its ``.CHECKSUM`` before the load (the loaders check each
+    file again as they read it) and once more after it; the two lists must be equal, so the recorded sha256
+    values are those of the bytes that were read.
+    """
     t0, t1 = market.DEV_START, market.TEST_END
+    root, _ = market.resolve_data_root(data_root)
+    before = market_file_manifest(root, t0, t1)
     ohlcv, funding = {}, {}
     for sym in market.SYMBOLS:
-        ohlcv[sym] = market.load_ohlcv(sym, t0, t1, data_root=data_root, unseal_test=True)
+        ohlcv[sym] = market.load_ohlcv(sym, t0, t1, data_root=root, unseal_test=True)
         funding[sym] = market.daily_funding(
-            market.load_funding(sym, t0, t1, data_root=data_root, unseal_test=True), t0, t1)
-    return FinalMarket(ohlcv=ohlcv, funding=funding)
+            market.load_funding(sym, t0, t1, data_root=root, unseal_test=True), t0, t1)
+    after = market_file_manifest(root, t0, t1)
+    if after != before:
+        raise market.ChecksumError("a market file changed while the final run read it")
+    return FinalMarket(ohlcv=ohlcv, funding=funding, files=before)
+
+
+def check_market_files(files: Sequence[tuple[str, str]]) -> None:
+    """The loader's file list names exactly the expected month files, each once, with a sha256 (else code 3)."""
+    stems = sorted(p.rsplit(".", 1)[0] for p, _ in files)
+    if stems != expected_market_stems() or len(set(stems)) != len(stems):
+        raise FinalRefusal(3, "the market loader did not report exactly the expected month files with their sha256")
+    if any(not (isinstance(h, str) and len(h) == 64 and all(c in "0123456789abcdef" for c in h)) for _, h in files):
+        raise FinalRefusal(3, "a market file has no lowercase sha256")
 
 
 @dataclass(frozen=True)
 class FinalSky:
-    """Astronomy only: the Astrologer's test-period Positions frames and the Machine's lab-span features."""
+    """Astronomy only: the Astrologer's Positions frames (test period, and the development period for the
+    guard) and the Machine's lab-span features."""
 
     positions: Mapping[str, pd.DataFrame]  # rule_id -> Positions frame over test_days() (same for every asset)
     X: pd.DataFrame  # machine.FEATURE_NAMES over lab_days()
+    dev_positions: Mapping[str, pd.DataFrame] | None = None  # rule_id -> Positions frame over report.dev_days()
 
 
 def real_sky(rule_set: Any) -> FinalSky:
@@ -305,12 +365,72 @@ def real_sky(rule_set: Any) -> FinalSky:
     tdays = test_days()
     ctx = rules.build_sky_context(eph, tdays, rule_set.rules)
     positions = {r.id: rules.positions(r, tdays, ctx).to_positions_frame() for r in rule_set.rules}
+    ddays = report.dev_days()  # the dev-report path, unchanged: one context over the development Days
+    dctx = rules.build_sky_context(eph, ddays, rule_set.rules)
+    dev_positions = {r.id: rules.positions(r, ddays, dctx).to_positions_frame() for r in rule_set.rules}
     days = lab_days()
     margin = timedelta(days=machine.ECLIPSE_MARGIN_DAYS)
     first_tau = days[0].to_pydatetime() + timedelta(days=1)
     last_tau = days[-1].to_pydatetime() + timedelta(days=1)
     events = sky.detect(eph, first_tau - margin, last_tau + margin)
-    return FinalSky(positions=positions, X=machine.sky_features(eph, days, events))
+    return FinalSky(positions=positions, X=machine.sky_features(eph, days, events), dev_positions=dev_positions)
+
+
+# The committed development-period positions of each Astrologer rule: the decision codes (futures mapping,
+# run-length encoded) of the published run files, written by the export from the dev-report sky path.
+ASTRO_DEV_RUN = "web/data/runs/astrologer/{rule}/{asset}-futures.json"
+
+
+def _unrle(runs: Any, n: int) -> np.ndarray:
+    out = np.zeros(n, dtype=np.int8)
+    pos = 0
+    for s, length, code in runs:
+        if int(s) != pos or int(length) < 1 or int(code) not in (-1, 0, 1):
+            raise ValueError("malformed run-length encoding")
+        out[pos:pos + int(length)] = int(code)
+        pos += int(length)
+    if pos != n:
+        raise ValueError(f"run-length encoding covers {pos} days, expected {n}")
+    return out
+
+
+def committed_astrologer_dev_codes(root: Path, rule_ids: Sequence[str]) -> dict[str, np.ndarray]:
+    """rule_id -> committed development-period decision codes (one series; both assets must agree)."""
+    n = len(report.dev_days())
+    out: dict[str, np.ndarray] = {}
+    for rid in rule_ids:
+        per_asset = []
+        for a in market.SYMBOLS:
+            rel = ASTRO_DEV_RUN.format(rule=rid, asset=a)
+            try:
+                doc = json.loads(_read(root, rel, "committed run file").decode("utf-8"))
+                per_asset.append(_unrle(doc["dev"]["rule_positions"], n))
+            except (UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
+                raise FinalRefusal(4, f"{rel} holds no development-period rule positions ({exc!r})") from None
+        if any(not np.array_equal(per_asset[0], c) for c in per_asset[1:]):
+            raise FinalRefusal(4, f"the committed rule positions of {rid} differ between assets")
+        out[rid] = per_asset[0]
+    return out
+
+
+def astrologer_guard(sky_in: FinalSky, committed: Mapping[str, np.ndarray]) -> None:
+    """Exit 6 unless the recomputed development-period positions equal the committed ones day for day."""
+    if sky_in.dev_positions is None:
+        raise FinalRefusal(6, "the sky gave no development-period Astrologer positions; nothing was written")
+    ddays = report.dev_days()
+    for rid, want in committed.items():
+        frame = sky_in.dev_positions.get(rid)
+        if frame is None:
+            raise FinalRefusal(6, f"{rid}: no recomputed development-period positions; nothing was written")
+        try:
+            _check_index(f"development positions {rid}", frame.index, ddays)
+        except ValueError as exc:
+            raise FinalRefusal(6, f"{exc}; nothing was written") from None
+        got = report.position_codes(frame, "futures")
+        if not np.array_equal(np.asarray(got, dtype=np.int8), want):
+            i = int(np.flatnonzero(np.asarray(got, dtype=np.int8) != want)[0])
+            raise FinalRefusal(6, f"{rid}: the recomputed development-period positions differ from the committed "
+                                  f"ones (first on {ddays[i].date()}); nothing was written")
 
 
 # ---------------------------------------------------------------------------- the pinned computation (pure)
@@ -374,9 +494,46 @@ def _curves(block: dict, v: report.Verdict, frame: pd.DataFrame, ohlcv: pd.DataF
         C = report.null_equity_curves(m, report.position_codes(frame, cfg.mode), cfg, offsets)
     idx = sorted(set(range(0, T, CLOUD_STEP_DAYS)) | {T - 1})
     block["test"]["equity"] = [float(x) for x in E.tolist()]
+    block["test"]["liquidation"] = _liq(real.liquidation)
     block["test"]["cloud"] = {"n_curves": int(C.shape[0]), "step_days": CLOUD_STEP_DAYS, "day_index": idx,
                               "curves": [[float(x) for x in row] for row in C[:, idx].tolist()]}
+    if cfg.mode == "futures":
+        # Display only (report spec, final section): the viewer's 2x and 3x futures views. Engine runs of the
+        # same positions; no statistic, no null, never part of a verdict.
+        codes = report.position_codes(frame, cfg.mode)
+        views = {}
+        for L in LEVERAGE_VIEWS:
+            res = engine.run(ohlcv, frame, funding, EngineConfig(mode="futures", leverage=L))
+            views[str(L)] = {"equity": [float(x) for x in res.equity.to_numpy(dtype=np.float64).tolist()],
+                             "metrics": _plain(report.run_metrics(res, codes)), "liquidation": _liq(res.liquidation)}
+        block["test"]["leverage_views"] = views
     return block
+
+
+LEVERAGE_VIEWS = (2, 3)
+
+
+def _plain(v: Any) -> Any:
+    if isinstance(v, Mapping):
+        return {str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    if isinstance(v, (bool, np.bool_)):
+        return bool(v)
+    if isinstance(v, (int, np.integer)):
+        return int(v)
+    if isinstance(v, (float, np.floating)):
+        return float(v)
+    if isinstance(v, pd.Timestamp):
+        return v.strftime("%Y-%m-%d")
+    return v
+
+
+def _liq(liq: Any) -> dict | None:
+    if liq is None:
+        return None
+    return {"day": pd.Timestamp(liq.day_utc).strftime("%Y-%m-%d"), "price": float(liq.price),
+            "gapped": bool(liq.gapped), "position": str(liq.position)}
 
 
 def evaluate_final(
@@ -468,12 +625,14 @@ def _versions() -> dict:
             "sklearn": machine.SKLEARN_VERSION, "python": platform.python_version()}
 
 
-def final_payload(pre: Preflight, result: Mapping[str, Any]) -> dict:
+def final_payload(pre: Preflight, result: Mapping[str, Any], market_files: Sequence[tuple[str, str]] = ()) -> dict:
     meta = {
         "schema": FINAL_SCHEMA,
         "disclaimer": report.DISCLAIMER,
         "label": FINAL_LABEL,
         "not_tested": list(NOT_TESTED),
+        "leverage_views": LEVERAGE_VIEWS_NOTE,
+        "market_files": [[p, h] for p, h in sorted(market_files)],
         "date": pre.stamp,
         "period": {"name": "test", "start_utc": "2024-01-01T00:00:00Z", "end_utc_exclusive": "2026-11-01T00:00:00Z"},
         "family": {"dev_keys": list(report.DEFAULT_FAMILY), "m": len(report.DEFAULT_FAMILY),
@@ -514,6 +673,7 @@ def write_final(root: Path, pre: Preflight, payload: Mapping[str, Any]) -> dict:
         "rules": {"path": RULES_PATH, "sha256": pre.rules_sha256},
         "dev_report": {"path": DEV_REPORT_PATH, "sha256": pre.dev_report_sha256},
         "machine_dev": {"path": MACHINE_DEV_PATH, "sha256": pre.machine_dev_sha256},
+        "market_files": [{"path": p, "sha256": h} for p, h in payload["meta"]["market_files"]],
         "versions": payload["meta"]["versions"],
         "date": pre.stamp,
     }
@@ -547,10 +707,13 @@ def run_final(
     if sorted(rule_ids) != sorted(report.ASTROLOGER_RULE_IDS) or len(set(rule_ids)) != len(rule_ids):
         raise FinalRefusal(4, f"{RULES_PATH} holds rules {rule_ids!r}, not the pre-registered family rules")
     sky_in = sky_fn(rule_set)
+    # The Astrologer's guard (like the Machine's drift guard), before any test-period market file is opened.
+    astrologer_guard(sky_in, committed_astrologer_dev_codes(root, rule_ids))
     try:
         mkt = loader()
     except (market.MarketDataError, OSError, ValueError) as exc:
         raise FinalRefusal(3, f"test-period market data could not be loaded: {exc}") from None
+    check_market_files(mkt.files)
     result = evaluate_final(rule_ids=rule_ids, dev_status=pre.dev_status, mkt=mkt, sky_in=sky_in,
                             machine_dev_codes=pre.machine_dev_codes, n_null=n_null, n_null_machine=n_null_machine)
-    return write_final(root, pre, final_payload(pre, result))
+    return write_final(root, pre, final_payload(pre, result, mkt.files))

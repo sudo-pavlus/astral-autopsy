@@ -112,8 +112,8 @@ The output is deterministic: the same commit, data and environment give the same
 1. **Commit the two files at once**, with nothing else in the commit, for example
    `git add results/final-<date>.json results/final-record.json` and a message naming the date. Push. Git history
    is the evidence that the run happened once.
-2. **The site.** Rebuild the export (`uv run python -m astral_autopsy build --out web/data`) once the export can
-   read the final file (see below), and commit `web/data/`.
+2. **The site.** Rebuild the export (`uv run python -m astral_autopsy build --out web/data`) and commit
+   `web/data/` (see "What the export does with the final file" below).
 3. **The Vigil.** Copy the printed `final_evaluation_record` path and sha256 into `rules/vigil.yaml` and commit
    it before `goes_live_on`. `live-update` then passes its final-evaluation gate. The pre-live loader
    (`vigil_store.load_prelive_sources`, still a stub) is written next, followed by go-live. When the pre-live loader
@@ -129,25 +129,46 @@ The output is deterministic: the same commit, data and environment give the same
 - No new test-period statistic presented as a verdict: no p-value hunting, no other leverage, no subset of months.
 - No text implying that a strategy is profitable going forward or that the planets move markets.
 
-## What the export must still do (not built yet)
+## What the export does with the final file (built)
 
-The export currently writes `{"status": "sealed"}` in every `test` block. To show the final results, it must:
+The export (`src/astral_autopsy/export.py`, "the final file", design R30) now reads the final file. Nothing in it
+runs until the record exists; today there is no record, so every `test` block stays exactly `{"status": "sealed"}`
+and the build is byte-identical to the committed `web/data/`.
 
-1. Read `results/final-record.json` if it exists. Check that `sha256(results file) == record.sha256` and that the
-   record's rules, dev report and machine-dev sha256 equal the export's own inputs. Refuse to build on any mismatch.
-   If the record is absent, keep every block `{"status": "sealed"}` exactly as today.
-2. Load nothing from the market for the test period. Every test-period number comes from the final file, so the
-   export never lifts the seal.
-3. Fill the certificates: for each family member, `test_period = {status: "evaluated", sharpe, null_median,
-   null_n, null_method, alive}` and the verdict's `alive`. Spot certificates and runs get the same numbers labelled
-   descriptive.
-4. Fill the Chance files' `test` blocks from `tests[*].test.null` (the null Sharpe values for the histogram, and
-   their quantiles) and `tests[*].test.cloud` (the first `CLOUD_SAMPLE_SIZE` null equity curves, sampled every
-   7th day plus the last day, with their `day_index`).
-5. Fill the run files' `test` blocks from `tests[*].test.metrics` (`total_return`, `max_drawdown`, `trade_count`,
-   liquidation), `tests[*].test.equity` (the daily equity curve at 1x) and `buy_and_hold`. The final file holds
-   only 1x runs. A 2x or 3x test-period view would need engine runs in the export on test-period prices, which
-   would lift the seal a second time. Leave those views sealed, or add them to `final` before the run.
-6. Generate the death-certificate words from these numbers only (`alive` true or false, Sharpe against the median),
-   never from pre-written text.
-7. Be tested with a synthetic final file and record in a tmp tree, as `tests/test_final.py` does.
+1. **Checks first, before any market file is loaded.** `load_final` reads `results/final-record.json`, requires the
+   record schema, requires `sha256(results/final-<date>.json) == record.sha256` and the final schema, and requires
+   the rules, dev report and machine-dev files the record names to still have their recorded sha256. Any failure:
+   exit 4, nothing written.
+2. **No market data for the test period.** Every test-period number comes from the final file.
+3. **Certificates** (`verdicts.json`): `test = {status: "evaluated", sharpe_display, chance_median_display,
+   above_median, alive, dev_status, heading_text, cause_text, verdict_text, short_text}` and the certificate's
+   `alive`. The export re-checks that `alive` follows from the numbers (report Req 12.5) and that the development
+   status equals the certificate's; a mismatch is exit 6. The words are generated from the status and the numbers:
+   a development failure reads "Cause of death: chance" whatever the test values; descriptive spot tests get no
+   verdict.
+4. **Chance files**: the test-period null Sharpe values, their histogram and median, the 1x Sharpe, whether it is
+   above the median, and the cloud (first null curves, every 7th day and the last). No p-value, rank count or Holm
+   value is written.
+5. **Run files**: the 1x daily equity, metrics and liquidation; for futures also the 2x and 3x views from
+   `test.leverage_views` (descriptive engine runs added to `final` before the run; report Requirement 12.7).
+6. **Manifest**: `test_period = {status: "evaluated", path, sha256, record_path, record_sha256, date}`; the
+   `build_id` of every file includes the final file's sha256.
+7. **Budgets**: the opened state adds a provisional allowance per file (`OPENED_BUDGET_EXTRA`); reset it from the
+   first real opened export (measured size plus 25 %).
+
+The site shows the evaluated lines wherever it drew the seal (`testBlockLines` in `web/src/data/guards.ts`).
+
+### Exact follow-up commands after the final run
+
+```
+git add results/final-<date>.json results/final-record.json
+git commit -m "Final evaluation <date>"          # the two files alone
+uv run python -m astral_autopsy build --out web/data
+uv run pytest -q tests/test_export.py
+npm --prefix web test && npm --prefix web run build && npm --prefix web run check
+git add web/data && git commit -m "Site: test period evaluated"
+```
+
+If `build` exits 4 the record or a pinned file does not check out; if it exits 6 the final file contradicts the
+development results or its own numbers; if it exits 7 a check failed (for example a budget). Do not edit the final
+file to make the build pass: report the defect next to the result.
