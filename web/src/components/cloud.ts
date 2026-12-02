@@ -29,6 +29,8 @@ export interface CloudOptions {
   altText: string;
   /** exported liquidation day of the buy-and-hold reference, if any */
   bahLiquidationDay?: string | null;
+  /** label of the pale curves; null draws no label (a chart without Chance curves) */
+  chanceLabel?: string | null;
 }
 
 /**
@@ -142,10 +144,11 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
     const ysFree = ys.copy().clamp(false);
     const below = bottom + labelH * 4;
     const yFree = (m: number): number => (m > 0 ? Math.min(below, Math.max(plotTop - labelH * 4, ysFree(m))) : below);
-    const bah = cloud.buy_and_hold_milli;
+    const bah = cloud.buy_and_hold_milli ?? [];
     const inDomain = (m: number | undefined): boolean => m !== undefined && m >= dom[0] && m <= dom[1];
     const layers = svg("g", { class: "cloud__layers" });
-    const bahG = svg("g", { class: "cloud__bah-layer" }, svg("path", { class: "cloud__bah", d: path(bah, yFree), "clip-path": `url(#${clipId})` }));
+    const bahG = svg("g", { class: "cloud__bah-layer" });
+    if (bah.length > 0) bahG.append(svg("path", { class: "cloud__bah", d: path(bah, yFree), "clip-path": `url(#${clipId})` }));
     const oracleG = svg("g", { class: "cloud__oracle-layer" }, svg("path", { class: "cloud__oracle-halo", d: path(cloud.oracle_milli) }), svg("path", { class: "cloud__oracle", d: path(cloud.oracle_milli) }));
     // direct labels: the rule at its right end; the reference at its last point inside the plot.
     // Each is placed after mounting (it needs its measured width), on a dark plate in the clear
@@ -153,7 +156,7 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
     const yo = y(cloud.oracle_milli[cloud.oracle_milli.length - 1] ?? 1000);
     let lastIn = bah.length - 1;
     while (lastIn >= 0 && !inDomain(bah[lastIn])) lastIn--;
-    const bahEndsInside = lastIn === bah.length - 1;
+    const bahEndsInside = bah.length > 0 && lastIn === bah.length - 1;
     const yb = lastIn >= 0 ? y(bah[lastIn]!) : bottom;
     const pending: { node: SVGTextElement; plate: SVGRectElement; leader: SVGLineElement; endY: number; parent: SVGGElement }[] = [];
     let exitBox: { xa: number; xb: number; span: Span } | null = null;
@@ -189,9 +192,10 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
         svg("text", { class: "cloud__exit-note", x: nx, y: ny, "text-anchor": right ? "start" : "end" }, note),
       );
     }
-    const chanceLabel = svg("text", { class: "cloud__label cloud__label--chance", x: x0, y: top + labelH * 1.2 }, "pale lines: fake astrologers");
+    const chanceText = opts.chanceLabel === undefined ? "pale lines: fake astrologers" : (opts.chanceLabel ?? "");
+    const chanceLabel = svg("text", { class: "cloud__label cloud__label--chance", x: x0, y: top + labelH * 1.2 }, chanceText);
     layers.append(bahG, oracleG);
-    root.append(frameG, chanceLabel, layers);
+    root.append(frameG, ...(chanceText ? [chanceLabel] : []), layers);
     overlay?.remove();
     overlay = root;
     mount.replaceChildren(canvas, root);
@@ -199,8 +203,8 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
     // place the direct labels now that they can be measured
     const padX = tokenPx("--s-1");
     const boxes: { xa: number; xb: number; span: Span }[] = exitBox ? [exitBox] : [];
-    const chanceW = chanceLabel.getComputedTextLength() || 28 * labelH * 0.42;
-    boxes.push({ xa: x0, xb: x0 + chanceW, span: { lo: top + labelH * 0.2, hi: top + labelH * 1.6 } });
+    const chanceW = chanceText ? chanceLabel.getComputedTextLength() || 28 * labelH * 0.42 : 0;
+    if (chanceText) boxes.push({ xa: x0, xb: x0 + chanceW, span: { lo: top + labelH * 0.2, hi: top + labelH * 1.6 } });
     const columns = (xa: number, xb: number): [number, number] => {
       let a = -1;
       let b = -1;

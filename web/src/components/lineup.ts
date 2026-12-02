@@ -10,7 +10,7 @@
  * focus returns to the row that opened it. Only one panel is open at a time (panels.ts).
  */
 import { el, svg } from "../el";
-import { checkLineupAxis } from "../data/guards";
+import { certTestPoint, checkLineupAxis } from "../data/guards";
 import { axisPercent, lineupRows, type LineupRow } from "../data/lookup";
 import type { Certificate, LineupAxis, VerdictsFile } from "../data/types";
 import { renderCertificate } from "./certificate";
@@ -112,6 +112,12 @@ function strip(row: LineupRow, axis: LineupAxis): SVGSVGElement {
       svg("circle", { class: `lineup__dot lineup__dot--${row.cert.oracle}`, cx: pct(b.dot), cy: "50%", r: 7 }),
     );
   }
+  const tp = certTestPoint(row.cert);
+  if (tp) {
+    // the opened test years (export R30): a short tick for their Chance median, a hollow ring for the score
+    if (tp.median !== null) s.append(svg("line", { class: "lineup__median lineup__median--test", x1: pct(tp.median), x2: pct(tp.median), y1: "30%", y2: "70%" }));
+    s.append(svg("circle", { class: `lineup__ring lineup__ring--${row.cert.oracle}`, cx: pct(tp.sharpe), cy: "50%", r: 5 }));
+  }
   return s;
 }
 
@@ -120,7 +126,9 @@ function rowLabel(row: LineupRow): string {
   const b = row.band;
   if (!b) return ": no Chance band in the data. Open its certificate.";
   const who = row.cert.oracle === "machine" ? "fake machines" : "fake astrologers";
-  return `: its score ${b.dotDisplay}; the middle 90% of ${who} score ${b.display.q05} to ${b.display.q95}, median ${b.display.q50}. Open its certificate.`;
+  const tp = certTestPoint(row.cert);
+  const test = tp ? ` On 2024–2026 its score ${tp.sharpeDisplay}${tp.medianDisplay ? `, Chance's median ${tp.medianDisplay}` : ""}.` : "";
+  return `: its score ${b.dotDisplay}; the middle 90% of ${who} score ${b.display.q05} to ${b.display.q95}, median ${b.display.q50}.${test} Open its certificate.`;
 }
 
 function rowButton(row: LineupRow, axis: LineupAxis): HTMLLIElement {
@@ -159,7 +167,9 @@ function axisRow(axis: LineupAxis): HTMLElement {
 }
 
 function table(rows: LineupRow[]): HTMLElement {
+  const opened = rows.some((r) => certTestPoint(r.cert) !== null);
   const head = ["Test", "Its score (Sharpe)", "Chance, 5th percentile", "Chance, median", "Chance, 95th percentile", "p, one-sided", "Holm-adjusted p"];
+  if (opened) head.push("2024–2026 score", "2024–2026 Chance median");
   return el(
     "details",
     { class: "table-view", id: "lineup-table" },
@@ -170,7 +180,7 @@ function table(rows: LineupRow[]): HTMLElement {
       el(
         "table",
         { class: "data-table" },
-        el("caption", {}, "One row per pre-registered test, 2020–2023, without leverage (1x)."),
+        el("caption", {}, opened ? "One row per pre-registered test, without leverage (1x): 2020–2023, then the test years 2024–2026 (no p-value or Holm correction exists for them)." : "One row per pre-registered test, 2020–2023, without leverage (1x)."),
         el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { scope: "col" }, h)))),
         el(
           "tbody",
@@ -186,6 +196,12 @@ function table(rows: LineupRow[]): HTMLElement {
               el("td", { class: "num" }, r.band?.display.q95 ?? "—"),
               el("td", { class: "num" }, r.cert.lines.p ?? "—"),
               el("td", { class: "num" }, r.cert.lines.p_holm ?? "—"),
+              ...(opened
+                ? [
+                    el("td", { class: "num" }, certTestPoint(r.cert)?.sharpeDisplay ?? "—"),
+                    el("td", { class: "num" }, certTestPoint(r.cert)?.medianDisplay ?? "—"),
+                  ]
+                : []),
             ),
           ),
         ),
@@ -194,7 +210,7 @@ function table(rows: LineupRow[]): HTMLElement {
   );
 }
 
-function legend(hasMachine: boolean): HTMLElement {
+function legend(hasMachine: boolean, opened: boolean): HTMLElement {
   return el(
     "p",
     { class: "lineup__legend" },
@@ -202,6 +218,8 @@ function legend(hasMachine: boolean): HTMLElement {
     el("span", { class: "lineup__key" }, el("span", { class: "lineup__swatch lineup__swatch--median", "aria-hidden": "true" }), "Chance's median"),
     el("span", { class: "lineup__key" }, el("span", { class: "lineup__swatch lineup__swatch--astrologer", "aria-hidden": "true" }), "the Astrologer's rule"),
     hasMachine ? el("span", { class: "lineup__key" }, el("span", { class: "lineup__swatch lineup__swatch--machine", "aria-hidden": "true" }), "the Machine") : null,
+    opened ? el("span", { class: "lineup__key" }, el("span", { class: "lineup__swatch lineup__swatch--ring", "aria-hidden": "true" }), "2024–2026 score") : null,
+    opened ? el("span", { class: "lineup__key" }, el("span", { class: "lineup__swatch lineup__swatch--median-test", "aria-hidden": "true" }), "2024–2026 Chance median") : null,
   );
 }
 
@@ -219,11 +237,14 @@ export function renderLineup(v: VerdictsFile): HTMLElement | null {
           el("ul", { class: "lineup__rows", "aria-labelledby": id }, ...rows.map((r) => rowButton(r, axis))),
         ];
   const summaries = [v.oracle_summary_text["astrologer"], v.oracle_summary_text["machine"]].filter((t): t is string => !!t);
+  const all = [...astrologer, ...machine];
+  const opened = all.some((r) => certTestPoint(r.cert) !== null);
+  const fin = v.family.final;
   return el(
     "section",
     { class: "lineup", id: "lineup", "aria-labelledby": "lineup-title" },
     el("h3", { class: "cert-group__title", id: "lineup-title" }, "The line-up"),
-    legend(machine.length > 0),
+    legend(machine.length > 0, opened),
     el(
       "div",
       { class: "lineup__chart" },
@@ -236,8 +257,10 @@ export function renderLineup(v: VerdictsFile): HTMLElement | null {
     more(
       "The details",
       ...summaries.map((t) => el("p", {}, t)),
+      fin ? el("p", { class: "lineup__subhead" }, "Descriptive, not significant") : null,
+      fin ? el("p", { class: "lineup__descriptive" }, fin.above_text) : null,
       el("p", {}, `The band runs from the 5th to the 95th percentile of each test's Chance scores, with a tick at the median. Percentiles: ${axis.quantile_method}.`),
-      table([...astrologer, ...machine]),
+      table(all),
     ),
   );
 }

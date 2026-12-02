@@ -840,3 +840,110 @@
 .closing__col div + h3 {
   margin-top: var(--s-6);
 }
+
+/* ---------- the opened test years (export R30) ---------- */
+
+.autopsy__verdict {
+  max-width: var(--measure-narrow);
+  margin: var(--s-4) auto var(--s-5);
+  text-align: center;
+  font-family: var(--f-display);
+  font-size: var(--t-h3);
+  line-height: var(--lh-heading);
+  color: var(--c-text-bright);
+}
+
+.lineup__ring {
+  fill: var(--c-bg-darker);
+  stroke: var(--c-gold-bright);
+  stroke-width: var(--rule);
+}
+
+.lineup__ring--machine {
+  stroke: var(--c-verdigris);
+}
+
+.lineup__median--test {
+  stroke: var(--c-text-bright);
+  stroke-dasharray: var(--dash-zero);
+}
+
+.lineup__swatch--ring {
+  width: var(--s-3);
+  height: var(--s-3);
+  border-radius: 50%;
+  border: var(--rule) solid var(--c-gold-bright);
+}
+
+.lineup__swatch--median-test {
+  width: var(--rule);
+  height: var(--s-3);
+  background: var(--c-text-bright);
+}
+
+.lineup__subhead {
+  margin: var(--s-4) 0 var(--s-1);
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.test-years-slot:empty {
+  display: none;
+}
+
+.test-years-slot {
+  max-width: var(--closing-max);
+  margin: 0 auto;
+  padding: var(--s-6) var(--s-5) 0;
+}
+
+.test-years + .test-years {
+  margin-top: var(--s-6);
+}
+
+.test-years__divider {
+  height: 0;
+  margin: 0 0 var(--s-4);
+  border-top: var(--hair) dashed var(--c-gold-hair);
+}
+
+.test-years__title {
+  margin: 0 0 var(--s-2);
+  font-family: var(--f-display);
+  font-size: var(--t-h3);
+  line-height: var(--lh-heading);
+  color: var(--c-gold-bright);
+}
+
+.test-years__lead,
+.test-years__text,
+.test-years__note,
+.test-years__liquidation {
+  max-width: var(--measure-narrow);
+  margin: 0 0 var(--s-3);
+  font-size: var(--t-small);
+  color: var(--c-text);
+}
+
+.test-years__note {
+  font-style: italic;
+}
+
+.test-years__liquidation {
+  color: var(--c-text-bright);
+  border-left: var(--rule) solid var(--c-blood);
+  padding-left: var(--s-3);
+}
+
+.test-years__chart {
+  position: relative;
+  height: var(--test-years-h);
+  margin: 0 0 var(--s-3);
+  background: var(--c-bg-darker);
+}
+
+.test-years__figures {
+  margin: 0 0 var(--s-3);
+}

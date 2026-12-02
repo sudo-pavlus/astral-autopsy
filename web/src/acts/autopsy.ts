@@ -145,6 +145,9 @@ function keyText(key: string): string {
 
 function render(v: VerdictsFile): void {
   const fam = v.family;
+  const verdict = byId("autopsy-verdict");
+  verdict.textContent = fam.final?.verdict_text ?? "";
+  verdict.hidden = !fam.final;
   const banner = byId("autopsy-family");
   if (!fam.family_complete || fam.pending_owner) {
     banner.hidden = false;

@@ -92,7 +92,7 @@ export interface Manifest extends Envelope<"astral-autopsy/manifest"> {
   inputs: Record<string, unknown>;
   disclaimer: { full: string[]; short: string };
   periods: { dev: PeriodSpan; test: PeriodSpan };
-  test_period: { status: "sealed" | "evaluated" };
+  test_period: { status: "sealed" | "evaluated"; date?: string; label_text?: string; [key: string]: unknown };
   stake: { value: number; unit: string; display: string };
   costs: { commission: number; slippage: number; display: string };
   sky: {
@@ -432,6 +432,46 @@ export interface Family {
   /** export Req 19.1: the Holm walk, in the report's rank order (pending members last, p = 1). */
   holm_steps: HolmStep[];
   text: string;
+  /** export R30: present once the test period is opened; generated from the filled certificates. */
+  final?: FamilyFinal;
+}
+/** export R30: the act-5 verdict line and the descriptive above-median note. */
+export interface FamilyFinal {
+  n_tests: number;
+  n_alive: number;
+  n_dev_pass: number;
+  n_above_median: number;
+  above_median: { test_key: string; rule_name: string; asset: string; mode: string; dev_status: string; sharpe_display: string; chance_median_display: string }[];
+  verdict_text: string;
+  above_text: string;
+  intro_text: string;
+}
+/** export R30: the opened test block of a run file (test-period equity per leverage). */
+export interface RunTestOpened {
+  status: "evaluated";
+  period: "test";
+  start_day: DayString;
+  n_days: number;
+  leverages: LeverageKey[];
+  equity: Partial<Record<LeverageKey, number[]>>;
+  liquidation: Partial<Record<LeverageKey, Liquidation | null>>;
+  summary: Partial<Record<LeverageKey, RunSummary & { alt_text?: string }>>;
+  untestable: boolean;
+  label_text: string;
+  leverage_text: string | null;
+}
+/** export R30: the opened test block of a Chance file (no p-value by design). */
+export interface ChanceTestOpened {
+  status: "evaluated";
+  period: "test";
+  n_null: number;
+  untestable: boolean;
+  real_sharpe_display: string;
+  median_display: string | null;
+  above_median: boolean | null;
+  method_text: string;
+  rank_text: string;
+  cloud: (Omit<Cloud, "buy_and_hold_milli"> & { buy_and_hold_milli: number[] | null; alt_text?: string }) | null;
 }
 /** One step of the Holm walk (export Req 19.1, 19.2). Every value is exported; the Site only plots it. */
 export interface HolmStep {

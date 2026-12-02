@@ -2,7 +2,7 @@
  * Checks applied to every loaded Data file before any number from it is rendered
  * (Req 2.3, 2.4, 2.7, 3.1). Pure functions, unit-tested.
  */
-import { SUPPORTED, type ChanceBand, type ChanceBandDisplay, type LineupAxis, type SchemaMap, type SchemaName, type TestBlock } from "./types";
+import { SUPPORTED, type ChanceBand, type ChanceBandDisplay, type ChanceTestOpened, type LineupAxis, type RunTestOpened, type SchemaMap, type SchemaName, type TestBlock } from "./types";
 
 export type DataErrorKind = "network" | "parse" | "schema" | "version" | "build_id" | "shape" | "unsealed" | "missing";
 
@@ -308,4 +308,40 @@ export function checkLineupAxis(a: unknown): LineupAxis | null {
   if (!Array.isArray(ticks) || !Array.isArray(td) || ticks.length !== td.length) return null;
   if (!ticks.every(finite) || !td.every(text)) return null;
   return a as unknown as LineupAxis;
+}
+
+/** A certificate's opened test-period point (export R30): its score and Chance median, numbers with Display strings. */
+export interface TestPoint {
+  sharpe: number;
+  sharpeDisplay: string;
+  median: number | null;
+  medianDisplay: string | null;
+}
+
+export function certTestPoint(c: unknown): TestPoint | null {
+  if (!isObject(c) || !isObject(c["test"]) || c["test"]["status"] !== "evaluated") return null;
+  const t = c["test"];
+  if (!finite(t["sharpe_value"]) || !text(t["sharpe_display"])) return null;
+  const hasMedian = finite(t["chance_median_value"]) && text(t["chance_median_display"]);
+  return {
+    sharpe: t["sharpe_value"],
+    sharpeDisplay: t["sharpe_display"],
+    median: hasMedian ? (t["chance_median_value"] as number) : null,
+    medianDisplay: hasMedian ? (t["chance_median_display"] as string) : null,
+  };
+}
+
+/** The opened test block of a run file, or null (sealed, or without its curves). */
+export function openedRunTest(block: unknown): RunTestOpened | null {
+  if (!isObject(block) || block["status"] !== "evaluated" || !text(block["start_day"])) return null;
+  if (!isObject(block["equity"]) || !Array.isArray(block["equity"]["1"]) || !isObject(block["summary"])) return null;
+  return block as unknown as RunTestOpened;
+}
+
+/** The opened test block of a Chance file, or null. */
+export function openedChanceTest(block: unknown): ChanceTestOpened | null {
+  if (!isObject(block) || block["status"] !== "evaluated" || !text(block["rank_text"])) return null;
+  const c = block["cloud"];
+  if (c !== null && !(isObject(c) && Array.isArray(c["day_index"]) && Array.isArray(c["curves_milli"]) && Array.isArray(c["oracle_milli"]))) return null;
+  return block as unknown as ChanceTestOpened;
 }

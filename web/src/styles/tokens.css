@@ -118,6 +118,7 @@
   --c-sun-glow-edge: rgb(224 194 120 / 0);
   --sky-dot-r: 30px;                /* a planet's dot on the smallest maps, in map units (1000 across) */
   --sky-plate-r: 93.6%;             /* the plate's edge (latitude −40°) as a share of the map's half-width */
+  --test-years-h: 18rem;            /* the small test-years charts of acts 2 and 4 (export R30) */
   --sky-plate-edge: 93.8%;
   --d-sky-day: 2400ms;              /* act 1: the sky advances one day in this time while it moves */
   --d-sky-tween: 260ms;             /* act 2: the side map glides to the playhead's day in this time */

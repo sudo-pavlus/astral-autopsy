@@ -24,6 +24,7 @@ import { createRunChart, type RunChart } from "../components/run-chart";
 import { errorBlock, placeholderBlock } from "../components/status";
 import { closeTrace, isTraceOpen, openTrace } from "../components/trace-panel";
 import { buildTradeTable } from "../components/trade-table";
+import { testRunPanel } from "../components/test-years";
 import { createPlayback, type Playback } from "../components/transport";
 import { createSkyMap, type SkyMap } from "../components/sky-map";
 import { createSkyFollower, type SkyFollower } from "../components/sky-tween";
@@ -329,6 +330,8 @@ function mount(ctx: ActContext, shared: Shared): void {
     );
     equityBody.replaceChildren();
     if (equityDetails.open) equityBody.append(equityTable(r, lev, shared.market));
+    const testPanel = testRunPanel(r.test, lev, `“${r.rule_name ?? r.rule_id}”`);
+    byId("astro-test").replaceChildren(...(testPanel ? [testPanel] : []));
     if (!first) announce(r.dev.summary[lev]?.text ?? r.dev.alt_text[lev]);
     first = false;
   };

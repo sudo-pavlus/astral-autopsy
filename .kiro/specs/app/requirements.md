@@ -452,6 +452,18 @@ Out of scope:
 7. Synthetic live fixtures SHALL exist only under `web/tests/fixtures/live-on/`, written by `make-fixtures.mjs`, each with `fixture: true` and `fixture_text: "FIXTURE DATA — not results"`; WHEN any loaded live file says `fixture: true`, the act SHALL show that stamp. The dev server MAY show them with `?vigil-fixture`; a production build never reads them.
 8. Act 6 has no narration until the owner adds one to `narration/` (the narration files are not part of this spec's runs).
 
+### Requirement 30: The test years, opened once (added 2026-12-02, after the single final evaluation; export Requirement 22)
+
+**User Story:** As a visitor after the final evaluation, I want to see the test years and the verdict honestly, with the development story still first and no test-period statistic the rule does not allow.
+
+#### Acceptance Criteria
+
+1. Static copy that depends on the test period SHALL be written twice in `index.html`, as `data-when="sealed"` (shown without JavaScript and for fixtures) and `data-when="evaluated"` (hidden); THE Site SHALL show the one that matches `manifest.test_period.status`. THE closing SHALL state the evaluated state and the manifest's `label_text`. Act 6's copy stays unchanged until the Vigil goes live.
+2. Act 5 SHALL show one plain intro sentence (the test years were opened once and the verdict is in) and the exported `family.final.verdict_text` under it. THE line-up SHALL draw, on each row, the test-period Sharpe as a hollow ring and the test-period Chance median as a short dashed tick, from the certificate's `test.sharpe_value` and `test.chance_median_value`, with legend entries "2024–2026 score" and "2024–2026 Chance median", the two values in the row's accessible label and two extra table columns. Its expand SHALL show "Descriptive, not significant" with the exported `family.final.above_text`.
+3. Acts 2 and 4 SHALL show the test years in a separate small panel after the development story (not appended to the development chart), titled "Test years, opened once: 2024–2026": in act 2 the selected run's test-period money at the selected leverage with its exported label, summary, liquidation and leverage texts; in act 4 the selected rule's test-period Chance cloud, its score and Chance median and its rank and method texts, then the Machine's for the same coin and market. Each panel SHALL say that the test years have no p-value, no Holm correction and no detection limit, and act 2's SHALL say that buy and hold is not drawn because the data has no reference line for those years.
+4. WHEN a `test` block is sealed or does not carry its curves, the panels and markers SHALL NOT be drawn and the sealed copy SHALL remain; nothing is filled in.
+5. THE Site SHALL write no number in TypeScript and no winner word ("beats", "wins", "outperforms") about the test years; every number is a Display string or an exported value plotted on an exported axis.
+
 ## Resolved decisions
 
 These follow directly from the steering files and the brief, so they are fixed here.

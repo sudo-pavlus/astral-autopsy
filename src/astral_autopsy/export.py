@@ -2038,6 +2038,9 @@ def lineup_axis(certs: Sequence[Mapping[str, Any]], step: float = LINEUP_TICK_ST
         if c.get("chance_band") is None or c.get("dev_sharpe_value") is None:
             continue
         pts += [float(c["chance_band"]["q05"]), float(c["chance_band"]["q95"]), float(c["dev_sharpe_value"])]
+        tb = c.get("test")
+        if isinstance(tb, Mapping) and tb.get("status") == OPENED:  # R30: the opened test years share the axis
+            pts += [float(v) for v in (tb.get("sharpe_value"), tb.get("chance_median_value")) if v is not None]
     if len(pts) == 1:
         return None
     st = Fraction(str(step))
@@ -2903,8 +2906,12 @@ def _final_run_block(t: Mapping[str, Any], cfg: BuildConfig, stake: float) -> di
         "status": OPENED, "period": "test", "sample": "test", "start_day": cfg.test_start, "n_days": n,
         "leverages": list(series), "equity": equity, "extent": extent, "extent_display": extent_display,
         "liquidation": liquidation, "summary": summary, "untestable": bool(test["untestable"]),
-        "label_text": (f"Test period {years}, evaluated once and unseen by every oracle; the rule trades its "
-                       "positions written down before testing, unchanged."),
+        "label_text": (
+            (f"Test period {years}, evaluated once. The Machine kept its pre-registered procedure: each month it "
+             "retrained only on days already past, with no tuning.")
+            if t["oracle"] == "machine" else
+            (f"Test period {years}, evaluated once and never seen before the rule was fixed; the rule trades its "
+             "positions written down before testing, unchanged.")),
         "leverage_text": ("The 2x and 3x views show risk only: they are descriptive, have no Chance and never "
                           "enter a verdict, which uses 1x.") if len(series) > 1 else None,
     }
@@ -3033,8 +3040,63 @@ def _final_cert_block(t: Mapping[str, Any], cert: Mapping[str, Any], cfg: BuildC
     texts = final_certificate_texts(status=status, alive=alive, oracle=t["oracle"], rule=cert["rule_name"],
                                     asset=t["asset"], mode=t["mode"], S=S, med=med, cfg=cfg)
     return {"status": OPENED, "test_key": t["test_key"], "period": "test", "sharpe_display": S,
-            "chance_median_display": med, "above_median": _above(test["sharpe"], median), "alive": alive,
+            "sharpe_value": q(float(test["sharpe"]), 3),
+            "chance_median_display": med, "chance_median_value": None if median is None else q(float(median), 3),
+            "above_median": _above(test["sharpe"], median), "alive": alive,
             "dev_status": status, "n_null": int(test["null"]["n_null"]), **texts}
+
+
+def _and_list(items: Sequence[str]) -> str:
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def final_family_summary(certs: Sequence[Mapping[str, Any]], cfg: BuildConfig = DEFAULT_BUILD_CONFIG
+                         ) -> dict[str, Any]:
+    """The act-5 verdict line and the descriptive above-median note (R30), from the filled certificates only.
+
+    Counts and words follow from each certificate's test block (``alive``, ``dev_status``, ``above_median``);
+    nothing is decided here that the certificates do not already say.
+    """
+    fam = [c for c in certs if c["in_family"] and isinstance(c.get("test"), Mapping)
+           and c["test"].get("status") == OPENED]
+    n = len(fam)
+    n_alive = sum(1 for c in fam if c["test"].get("alive") is True)
+    n_pass = sum(1 for c in fam if c["test"].get("dev_status") == "dev_pass")
+    years = _test_years(cfg)
+    N = fmt_int(n)
+    if n_alive == 0 and n_pass == 0:
+        verdict = (f"All {N} are dead. Cause: chance. None passed the first stage, so the test years could not "
+                   "save them.")
+    elif n_alive == 0:
+        verdict = (f"All {N} are dead. Cause: chance. {fmt_int(n_pass)} passed the first stage, but none scored "
+                   f"above the middle fake on {years}.")
+    else:
+        verdict = (f"{fmt_int(n_alive)} of {N} alive, so far; {fmt_int(n - n_alive)} dead, cause: chance. "
+                   "Alive says nothing about the years to come.")
+    above = [c for c in fam if c["test"].get("above_median") is True]
+    above_fail = [c for c in above if c["test"].get("dev_status") != "dev_pass"]
+    rows = [{"test_key": c["test_key"], "rule_name": c["rule_name"], "asset": c["asset"], "mode": c["mode"],
+             "dev_status": c["test"].get("dev_status"), "sharpe_display": c["test"]["sharpe_display"],
+             "chance_median_display": c["test"]["chance_median_display"]} for c in above]
+    if above:
+        named = _and_list([f"{c['rule_name']} on {ASSET_NAMES.get(c['asset'], c['asset'])} (its score "
+                           f"{c['test']['sharpe_display']}, the middle fake {c['test']['chance_median_display']})"
+                           for c in above])
+        note = (f"On {years}, {fmt_int(len(above))} of {N} test-period scores land "
+                f"above the middle fake's: {named}. By the rule written down before testing, the test years have "
+                "no p-value, no Holm correction and no detection limit; they only ask whether a test that already "
+                "passed the first stage stays above the middle fake.")
+        if above_fail:
+            note += (f" {'This test' if len(above_fail) == 1 else 'These tests'} did not pass the first stage, so "
+                     "landing above the middle is description, not evidence, and changes no verdict.")
+    else:
+        note = (f"On {years}, none of the {N} test-period scores lands above the middle fake's. This is "
+                "description only: the test years have no p-value, no Holm correction and no detection limit.")
+    return {"n_tests": n, "n_alive": n_alive, "n_dev_pass": n_pass, "n_above_median": len(above),
+            "above_median": rows, "verdict_text": verdict, "above_text": note,
+            "intro_text": "The test years were opened once, and the verdict is in."}
 
 
 def fill_test_blocks(docs: dict[str, tuple[str, dict]], inputs: BuildInputs) -> None:
@@ -3068,6 +3130,9 @@ def fill_test_blocks(docs: dict[str, tuple[str, dict]], inputs: BuildInputs) -> 
             raise ExportError(6, f"the final file has no test for {c['test_key']}")
         c["test"] = _final_cert_block(t, c, cfg)
         c["alive"] = c["test"]["alive"]
+    vdoc["family"]["final"] = final_family_summary(vdoc["certificates"], cfg)
+    # the line-up's shared axis also covers the test-period scores and Chance medians (R30)
+    vdoc["lineup_axis"] = lineup_axis([c for c in vdoc["certificates"] if c["in_family"]])
 
 
 # =============================================================================== manifest and assembly

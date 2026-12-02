@@ -21,6 +21,7 @@ import { createMethodPlate } from "../components/method-plate";
 import { chanceScene } from "../components/plate-chance";
 import { errorBlock, placeholderBlock } from "../components/status";
 import { createPlayback, type Playback } from "../components/transport";
+import { testChancePanel } from "../components/test-years";
 
 const WIDE = "(min-width: 960px)";
 
@@ -227,6 +228,24 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
 
   let token = 0;
   let first = true;
+  // The test years, opened once (export R30): small panels under the development chart.
+  const renderTestYears = async (file: ChanceFile, ruleName: string, asset: Asset, mode: Mode, my: number): Promise<void> => {
+    const mount = byId("chance-test");
+    const astro = testChancePanel(file.test, "chance-test-astro", `Astrologer: ${ruleName}`, "pale lines: fake astrologers");
+    const mpath = machineChancePath(asset, mode);
+    let machine: HTMLElement | null = null;
+    if (astro && loader.has(mpath)) {
+      const m = await loader.load(mpath, "astral-autopsy/chance");
+      if (my !== token) return;
+      if (m.ok) machine = testChancePanel(m.value.test, "chance-test-machine", "The Machine", "pale lines: fake machines");
+    }
+    if (my !== token) return;
+    if (machine) {
+      const h = machine.querySelector(".test-years__title");
+      if (h) h.textContent = "The Machine on the same coin and market, 2024–2026";
+    }
+    mount.replaceChildren(...[astro, machine].filter((x): x is HTMLElement => x !== null));
+  };
   const tableDetails = byId<HTMLDetailsElement>("chance-table");
   const tableBody = byId("chance-table-body");
   let current: ChanceFile | null = null;
@@ -255,6 +274,7 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     byId("chance-hist-title").textContent = "How the fake astrologers scored";
     if (!loader.has(path)) {
       astroState = "missing";
+      byId("chance-test").replaceChildren();
       syncView();
       byId("chance-missing").replaceChildren(placeholderBlock(`No Chance file was exported for ${s.ruleId} on ${s.asset} in ${s.mode} mode.`));
       for (const id of ["chance-method", "chance-count", "chance-rank", "chance-p", "chance-median", "chance-caveat", "chance-rank-step", "chance-p-step"]) set(id, null);
@@ -277,6 +297,7 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     }
     const file = res.value;
     current = file;
+    void renderTestYears(file, ruleName, s.asset, s.mode, my);
     const dev = file.dev;
     set("chance-method", dev.method_text);
     if (dev.untestable || !dev.cloud || !dev.histogram) {

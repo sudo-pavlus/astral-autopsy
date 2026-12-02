@@ -20,6 +20,7 @@ export function initClosing(loader: Loader): void {
       { class: "method-list" },
       ...pair("Development period", `${m.periods.dev.start_day} to ${m.periods.dev.end_day} (UTC days)`),
       ...pair("Test period", `${m.periods.test.start_day} to ${m.periods.test.end_day}, ${m.test_period.status === "sealed" ? "sealed until the final evaluation" : "evaluated once"}`),
+      ...pair("Final evaluation", m.test_period.status === "evaluated" ? m.test_period.label_text : null),
       ...pair("Stake", m.stake.display),
       ...pair("Costs", methods.costs_text ?? m.costs.display),
       ...pair("Fills", methods.fills_text),
@@ -32,7 +33,7 @@ export function initClosing(loader: Loader): void {
   byId("build-id").textContent = `${m.build_id}${m.fixture ? " (fixture)" : ""}`;
   byId("contract-version").textContent = `version ${m.contract_version}`;
   byId("package-version").textContent = m.package_version;
-  byId("test-status").textContent = m.test_period.status === "sealed" ? "Sealed until the final evaluation" : "Evaluated";
+  byId("test-status").textContent = m.test_period.status === "sealed" ? "Sealed until the final evaluation" : `Evaluated once${typeof m.test_period["date"] === "string" ? `, on ${m.test_period["date"]}` : ""}`;
 
   whenNear(byId("closing"), () => {
     void loader.load("verdicts.json", "astral-autopsy/verdicts").then((res) => {

@@ -1782,13 +1782,17 @@ def test_committed_matches_reference_report(committed, ref_view) -> None:
         assert (n["k"], n["n_null"], n["beats"], n["n_admissible"], n["n_active"], n["method"]) == (
             rv[p + "k"], rv[p + "n_null"], rv[p + "beats"], rv[p + "null.n_admissible"], rv[p + "dev.n_active"],
             rv[p + "null.method"])
-        assert c["alive"] is None and c["test"] == {"status": "sealed"}
+        if _committed_opened(committed):  # R30: the test block follows from the final file, alive from its numbers
+            assert c["test"]["status"] == export.OPENED and c["alive"] is c["test"]["alive"]
+        else:
+            assert c["alive"] is None and c["test"] == {"status": "sealed"}
     for x in ref["verdicts"]:
         key, p = x["test_key"], f"verdict.{x['test_key']}."
         rule, asset, mode = x["rule_id"], x["asset"], x["mode"]
         ch = json.loads(committed[_chance_path(x["oracle"], rule, asset, mode)])
         d = ch["dev"]
-        assert ch["test_key"] == key and ch["test"] == {"status": "sealed"}
+        assert ch["test_key"] == key
+        assert ch["test"] == {"status": "sealed"} or (_committed_opened(committed) and ch["test"]["status"] == export.OPENED)
         assert (d["method"], d["n_null"], d["n_admissible"]) == (rv[p + "null.method"], rv[p + "n_null"],
                                                                   rv[p + "null.n_admissible"])
         assert d["sharpes"] == rv[p + "null.sharpes_q3"]
@@ -1815,20 +1819,30 @@ def test_committed_matches_reference_report(committed, ref_view) -> None:
     assert json.loads(committed["astrologer/rules.json"])["rules_sha256"] == rv["meta.rules_sha256"]
 
 
+def _committed_opened(committed) -> bool:
+    """The committed data is opened once the owner's final evaluation is in (R30): its manifest says so."""
+    return json.loads(committed["manifest.json"])["test_period"].get("status") == export.OPENED
+
+
 def test_committed_seal_scan(committed) -> None:
-    assert export.seal_scan(committed, export.DEFAULT_BUILD_CONFIG) == []
+    opened = _committed_opened(committed)
+    assert export.seal_scan(committed, export.DEFAULT_BUILD_CONFIG, opened=opened) == []
     for path, b in committed.items():
         if export.schema_for(path) in export.TEXT_SCHEMAS:
             continue
         doc = json.loads(b)
         if "test" in doc:
-            assert doc["test"] == {"status": "sealed"}, path
+            assert doc["test"] == {"status": "sealed"} or (opened and doc["test"]["status"] == export.OPENED), path
     man = json.loads(committed["manifest.json"])
-    assert man["test_period"] == {"status": "sealed"} and man["fixture"] is False
+    assert man["fixture"] is False
+    if opened:
+        assert man["test_period"]["path"] == json.loads((export.REPO_ROOT / export.FINAL_RECORD_PATH).read_bytes())["path"]
+    else:
+        assert man["test_period"] == {"status": "sealed"}
 
 
 def test_committed_budgets(committed) -> None:
-    assert export.budget_problems(committed) == []
+    assert export.budget_problems(committed, opened=_committed_opened(committed)) == []
     assert sum(len(b) for b in committed.values()) <= 20 * 1024 * 1024  # data total, unchanged
 
 
@@ -2810,6 +2824,44 @@ def test_final_file_fills_the_test_blocks(synth, tmp_path) -> None:
             assert t["alive"] is True and t["verdict_text"].startswith("Alive, so far.")
         assert t["sharpe_display"] in t["verdict_text"]
         assert not export.forbidden_in(t["verdict_text"] + t["short_text"])
+        assert isinstance(t["sharpe_value"], float)
+    v = json.loads(files["verdicts.json"])
+    fin = v["family"]["final"]
+    fam_certs = [c for c in v["certificates"] if c["in_family"]]
+    assert fin["n_tests"] == len(fam_certs)
+    assert fin["n_alive"] == sum(1 for c in fam_certs if c["alive"] is True)
+    assert fin["n_above_median"] == sum(1 for c in fam_certs if c["test"]["above_median"] is True)
+    assert not export.forbidden_in(fin["verdict_text"] + fin["above_text"] + fin["intro_text"])
+    ax = v["lineup_axis"]
+    for c in fam_certs:  # the shared axis covers the test-period scores too
+        assert ax["min"] <= c["test"]["sharpe_value"] <= ax["max"]
+
+
+def _cert_for_summary(key: str, *, dev_status: str, alive: bool, above: bool | None) -> dict:
+    return {"test_key": key, "in_family": True, "rule_name": f"Rule {key}", "asset": "BTCUSDT", "mode": "futures",
+            "test": {"status": "evaluated", "dev_status": dev_status, "alive": alive, "above_median": above,
+                     "sharpe_display": "0.50", "chance_median_display": "0.10"}}
+
+
+def test_final_family_summary_words_follow_the_certificates() -> None:
+    dead = [_cert_for_summary(str(i), dev_status="dev_fail", alive=False, above=i < 3) for i in range(12)]
+    s = export.final_family_summary(dead)
+    assert s["verdict_text"] == ("All 12 are dead. Cause: chance. None passed the first stage, so the test years "
+                                 "could not save them.")
+    assert s["n_alive"] == 0 and s["n_dev_pass"] == 0 and s["n_above_median"] == 3
+    assert [r["test_key"] for r in s["above_median"]] == ["0", "1", "2"]
+    assert "3 of 12" in s["above_text"] and "no p-value, no Holm correction and no detection limit" in s["above_text"]
+    assert "changes no verdict" in s["above_text"]
+    for word in ("beats", "wins", "outperforms"):
+        assert word not in s["above_text"]
+    one = dead[:11] + [_cert_for_summary("x", dev_status="dev_pass", alive=True, above=True)]
+    s = export.final_family_summary(one)
+    assert s["verdict_text"].startswith("1 of 12 alive, so far")
+    passed = dead[:11] + [_cert_for_summary("y", dev_status="dev_pass", alive=False, above=False)]
+    assert "1 passed the first stage, but none" in export.final_family_summary(passed)["verdict_text"]
+    for c in (dead, one, passed):
+        s = export.final_family_summary(c)
+        assert not export.forbidden_in(s["verdict_text"] + s["above_text"])
 
 
 def test_final_alive_text_from_numbers() -> None:

@@ -50,7 +50,7 @@ export function testBlockView(block: TestBlock): HTMLElement {
   return el(
     "div",
     { class: "certificate__evaluated" },
-    el("p", { class: "certificate__test-title" }, "Test period 2024–2026, unseen by every oracle"),
+    el("p", { class: "certificate__test-title" }, "Test period 2024–2026, evaluated once"),
     dl,
     ...lines.texts.map((t) => el("p", { class: "certificate__text" }, t)),
   );

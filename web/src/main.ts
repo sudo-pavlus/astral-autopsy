@@ -58,6 +58,13 @@ function showFixtureBanner(loader: Loader): void {
   document.documentElement.dataset["fixture"] = m.fixture ? "true" : "false";
 }
 
+/** Static copy written for both states of the test period; the manifest's `test_period` picks one. */
+function applyPeriodState(loader: Loader): void {
+  const state = loader.manifest.test_period.status === "evaluated" ? "evaluated" : "sealed";
+  document.documentElement.dataset["testPeriod"] = state;
+  for (const node of document.querySelectorAll<HTMLElement>("[data-when]")) node.hidden = node.dataset["when"] !== state;
+}
+
 let started = false;
 
 async function boot(): Promise<void> {
@@ -67,6 +74,7 @@ async function boot(): Promise<void> {
   if (res.ok) {
     loader = new Loader(res.value);
     showFixtureBanner(loader);
+    applyPeriodState(loader);
   } else {
     manifestError = res.error;
   }
