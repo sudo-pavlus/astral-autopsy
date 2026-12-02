@@ -27,6 +27,24 @@ Sonra http://localhost:5173/ adresini açın. Ses kapalı başlar; sağ üstteki
 | 6. Ses | b5f56e1 | Web Audio ile sentezlenen alçak bir uğultu: rengi perdeye göre biraz değişiyor, Chance'te daha soğuk, Autopsy'de daha alçak. Seyrek ipuçları da var: sertifikada çan, oynatırken işlemde ince bir tını, tasfiyede boğuk bir vuruş, levhada bir parıltı. Ses varsayılan olarak kapalı ve ilk etkileşimden önce hiçbir şey çalmıyor. Anlatıcı her perdede bir kez konuşuyor; Skip/Replay düğmeleri ve senkron altyazı var, anlatıcı konuşurken uğultu yaklaşık 10 dB kısılıyor. |
 | 7. Canlı gökyüzü haritası | bca8fbf (katalog), 61fb1c1, b5eced3 | Burç çarkının yerinde artık gerçek bir yıldız haritası (planisfer) var: kuzey ekliptik kutbu merkezde, 4.5 kadire kadar yıldızlar, takımyıldız çizgileri, ekliptik halkası, parıltısıyla Güneş, doğru evresinde Ay, gerçek boylam ve enlemlerinde gezegenler ve retro işareti. Konumları Python Skyfield ile hesaplıyor; tarayıcı yalnızca günlük kareler arasında ara değer üretiyor. Harita Act 1'de, Act 2'de fiyatın yanında 12rem'lik bir panel olarak ve "Why did the bot trade?" panelinde kullanılıyor. |
 
+## Aradan sonra: Act 5 line-up ve anlatıcı kutusu (40e179e)
+
+İbrahim'in iki maddesi düzeltildi.
+
+- **Act 5'te dağınık sertifika kartları yerine tek bir "line-up" grafiği var.**
+  - 12 satır: Astrologer'ın kural × coin satırları ve iki Machine satırı.
+  - Her satırda Chance'in orta %90'ı soluk bir bant, ortancası bir çizgi; gerçek skor bir nokta. Astrologer altın,
+    Machine yeşil-mavi.
+  - "Hepsi kalabalığın içinde" ilk bakışta okunuyor.
+  - Bir satıra tıklayınca ya da Enter'a basınca sertifika sağdan açılıyor; telefonda alttan açılıyor. Kapanınca odak
+    satıra dönüyor.
+  - Bant yüzdelikleri export'tan geliyor, tarayıcı hesaplamıyor.
+- **Anlatıcı kutusu:** telefonda artık başlığın ikinci satırı. Ekran görüntüsü betiği, kutu herhangi bir adımın,
+  levhanın, sertifikanın, line-up'ın, panelin ya da sahnenin üstüne binerse başarısız oluyor (genişlik başına 33
+  kaydırma konumu).
+
+![](screenshots/design/05-autopsy-headline-1440.jpg)
+
 ## Önce / sonra
 
 "Önce" görüntüleri bir önceki turdan (`docs/screenshots/`), "sonra" görüntüleri bu turdan (`docs/screenshots/design/`).
@@ -139,10 +157,10 @@ Kredi (oturum dosyalarından, yaklaşık):
 
 | Hat | Çalıştırma | Kredi | Bütçe |
 |---|---|---|---|
-| Tasarım | 7 | ≈ 757 (s01 40, s02 95, s03 126, s04 112, s05 94, s06 246, s07 43) | 15 / 900 |
+| Tasarım | 8 | ≈ 834 (s01 40, s02 95, s03 126, s04 112, s05 94, s06 246, s07 43, d01 77) | 15 / 900 (+ Machine'den ödünç) |
 | Machine | 6 | ≈ 424 (m01 80, m02 11, m03 57, m04 29, m05 187, m06 59) | 10 / 600 |
-| Vigil | 1 (yalnızca spec) | ≈ 36 | 6 / 400 |
-| Toplam | 14 | ≈ 1217 | tavan ≈ 2400 |
+| Vigil | 4 | ≈ 246 (ayrıntılar `docs/VIGIL-REPORT.md`) | 6 / 400 |
+| Toplam | 18 | ≈ 1504 | tavan ≈ 2400 |
 
 ## Açık sorular ve bilinen sınırlar
 
