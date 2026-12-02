@@ -201,6 +201,55 @@ for (const vp of viewports) {
     await spage.screenshot({ path: path.join(dir, "sound-astrologer.png") });
     await spage.close();
   }
+  // "Why did the bot trade?": play act II to its end, click one trade marker and shoot the open
+  // panel twice: at its top, and scrolled to the sky event with its small sky map.
+  if (!only || only.includes("trace")) {
+    const tpage = await browser.newPage({ viewport: vp, deviceScaleFactor: 1 });
+    tpage.on("pageerror", (e) => problems.push(`[${vp.width} trace] pageerror: ${e.message}`));
+    tpage.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`[${vp.width} trace] console ${m.type()}: ${m.text()}`); });
+    await tpage.goto(url, { waitUntil: "networkidle" });
+    const y = await tpage.evaluate(() => {
+      const s = document.querySelectorAll("#astrologer [data-step]");
+      return s[s.length - 1].getBoundingClientRect().top + scrollY - innerHeight * 0.35;
+    });
+    await tpage.mouse.move(vp.width / 2, vp.height / 2);
+    await tpage.mouse.wheel(0, y);
+    await tpage.waitForTimeout(2000);
+    const box = await tpage.evaluate(() => {
+      const ms = [...document.querySelectorAll("#astro-chart .trade-marker:not(.is-future)")];
+      const m = ms[Math.floor(ms.length / 3)];
+      if (!m) return null;
+      const r = m.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    if (!box) problems.push(`[${vp.width} trace] no trade marker to click in act II`);
+    else {
+      await tpage.mouse.click(box.x, box.y);
+      await tpage.waitForTimeout(1200);
+      const state = await tpage.evaluate(() => {
+        const p = document.getElementById("trace");
+        if (!p || p.hidden) return null;
+        const r = p.getBoundingClientRect();
+        const w = p.querySelector(".trace__wheel");
+        const wr = w?.getBoundingClientRect();
+        const svgEl = w?.querySelector(".sky-map__svg");
+        const bodies = w ? [...w.querySelectorAll(".sky-map__body")].filter((b) => b.getAttribute("visibility") !== "hidden").length : 0;
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, map: wr ? { w: wr.width, h: wr.height } : null, svg: !!svgEl, bodies };
+      });
+      if (!state) problems.push(`[${vp.width} trace] the panel did not open`);
+      else {
+        if (state.right > vp.width + 0.5 || state.left < -0.5 || state.bottom > vp.height + 0.5) problems.push(`[${vp.width} trace] the panel leaves the viewport`);
+        if (state.map && (state.map.w < 40 || Math.abs(state.map.w - state.map.h) > 1)) problems.push(`[${vp.width} trace] the small sky map is ${state.map.w}x${state.map.h}`);
+        if (state.map && state.bodies === 0) problems.push(`[${vp.width} trace] the small sky map shows no body`);
+        plateSizes.push(`[${vp.width}] trace: panel open, sky map ${state.map ? `${Math.round(state.map.w)} px, ${state.bodies} bodies` : "absent (no event)"}`);
+      }
+      await tpage.screenshot({ path: path.join(dir, "trace.png") });
+      await tpage.evaluate(() => document.querySelector("#trace .trace__wheel")?.scrollIntoView({ block: "center" }));
+      await tpage.waitForTimeout(500);
+      await tpage.screenshot({ path: path.join(dir, "trace-sky.png") });
+    }
+    await tpage.close();
+  }
 }
 await browser.close();
 console.log(plateSizes.join("\n"));

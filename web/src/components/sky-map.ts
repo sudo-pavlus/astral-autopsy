@@ -163,7 +163,7 @@ export function createSkyMap(mount: HTMLElement, opts: SkyMapOptions): SkyMap {
     const ringG = svg("g", { class: "sky-map__ring-labels" });
     for (let lon = 0; lon < 360; lon += 30) {
       const [x, y] = polar(lon, re + 18 + fs * 0.9);
-      ringG.append(svg("text", { class: "sky-map__deg", x: fx(x), y: fx(y), "text-anchor": "middle", "dominant-baseline": "middle" }, `${lon}°`));
+      ringG.append(svg("text", { class: "sky-map__deg", x: fx(x), y: fx(y), "text-anchor": "middle", "dominant-baseline": "middle", "data-lon": String(lon) }, `${lon}°`));
     }
     signs.forEach((s, i) => {
       const lon = i * 30 + 15;
@@ -195,8 +195,44 @@ export function createSkyMap(mount: HTMLElement, opts: SkyMapOptions): SkyMap {
     hideCrowdedLabels();
   }
 
+  /** Drawn marks of the last render (centre and radius in map units), for the degree labels. */
+  let marks: [number, number, number][] = [];
+
+  /**
+   * A degree label never sits on a body: the body keeps its place and the label steps outward
+   * along its own radius; if every step still touches a mark, that one label is hidden.
+   */
+  function placeDegLabels(): void {
+    const degs = labels.querySelectorAll<SVGTextElement>(".sky-map__deg");
+    if (degs.length === 0) return;
+    const unit = sizePx > 0 ? (2 * HALF) / sizePx : 1;
+    const fs = tokenPx("--t-label") * unit;
+    const base = rEcl() + 18 + fs * 0.9;
+    for (const t of degs) {
+      const lon = Number(t.getAttribute("data-lon"));
+      const w = (t.textContent ?? "").length * fs * 0.62;
+      const h = fs * 1.1;
+      const hits = (x: number, y: number): boolean =>
+        marks.some(([mx, my, mr]) => Math.abs(mx - x) < w / 2 + mr && Math.abs(my - y) < h / 2 + mr);
+      let shown = false;
+      for (const k of [0, 1.3, 2.6]) {
+        const r = base + k * fs;
+        if (r > R_EDGE - fs * 0.6) break;
+        const [x, y] = polar(lon, r);
+        if (!hits(x, y)) {
+          t.setAttribute("x", fx(x));
+          t.setAttribute("y", fx(y));
+          shown = true;
+          break;
+        }
+      }
+      t.setAttribute("visibility", shown ? "visible" : "hidden");
+    }
+  }
+
   /** Constellation names never sit over a body: hide the ones near a body's current place. */
   function hideCrowdedLabels(): void {
+    placeDegLabels();
     if (!frame) return;
     const unit = sizePx > 0 ? (2 * HALF) / sizePx : 1;
     const clear = tokenPx("--t-label") * unit * 2.4;
@@ -317,6 +353,7 @@ export function createSkyMap(mount: HTMLElement, opts: SkyMapOptions): SkyMap {
 
   function render(): void {
     if (!frame) {
+      marks = [];
       bodyLayer.setAttribute("visibility", "hidden");
       sunLayer.setAttribute("visibility", "hidden");
       return;
@@ -332,6 +369,7 @@ export function createSkyMap(mount: HTMLElement, opts: SkyMapOptions): SkyMap {
     // the Sun and the Moon keep their exact places; planet glyphs step aside from each other
     const order = [...frame.bodies].sort((a, b) => rank(a.id) - rank(b.id));
     const seen = new Set<string>();
+    const nextMarks: [number, number, number][] = [];
     for (const b of order) {
       seen.add(b.id);
       const n = nodeFor(b.id);
@@ -354,6 +392,8 @@ export function createSkyMap(mount: HTMLElement, opts: SkyMapOptions): SkyMap {
         }
       }
       placed.push([gx, gy]);
+      const mr = b.id === "sun" ? (small ? 58 : 17 * scaleK()) : b.id === "moon" ? moonR() : dots ? 0 : size * 0.6;
+      if (mr > 0) nextMarks.push([gx, gy, mr]);
       n.dot.setAttribute("cx", fx(x));
       n.dot.setAttribute("cy", fx(y));
       n.mark.setAttribute("transform", `translate(${fx(gx)} ${fx(gy)})`);
@@ -372,6 +412,7 @@ export function createSkyMap(mount: HTMLElement, opts: SkyMapOptions): SkyMap {
       n.g.removeAttribute("visibility");
     }
     for (const [bid, n] of nodes) if (!seen.has(bid)) n.g.setAttribute("visibility", "hidden");
+    marks = nextMarks;
     // the Sun's light: a warm glow and, over the stars, a soft dimming within about 15°
     if (sun) {
       const [sx, sy] = sun;

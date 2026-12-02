@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { linearTicks, logTicks, moonMarkPlan, tickLabel, yearTicks } from "../../src/components/axes";
-import { annulusPath } from "../../src/components/geometry";
 import { mulberry32 } from "../../src/motion";
 
 const logPos = (t: number, lo: number, hi: number, len: number): number => (len * (Math.log(t) - Math.log(lo))) / (Math.log(hi) - Math.log(lo));
@@ -100,14 +99,5 @@ describe("yearTicks", () => {
     expect(y.map((t) => t.year)).toEqual([2020, 2021, 2022, 2023]);
     expect(y[0]).toEqual({ year: 2020, start: 0, end: 366 });
     expect(y[3]).toEqual({ year: 2023, start: 1096, end: 1460 });
-  });
-});
-
-describe("annulusPath", () => {
-  it("draws two closed circles for an even-odd ring", () => {
-    const d = annulusPath(370, 480);
-    expect(d.match(/Z/g)).toHaveLength(2);
-    expect(d.startsWith("M480 0")).toBe(true);
-    expect(d).toContain("M370 0");
   });
 });

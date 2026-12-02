@@ -2,8 +2,8 @@
  * Sound: the header toggle (same look as the Motion toggle, with a drawn speaker) and the
  * narrator's bar with captions, Skip and Replay. Values come from tokens.css only.
  *
- * The bar is fixed at the bottom: on phones under the sticky Stage (full width), on wide screens
- * over the Steps column only, so it never sits over the Stage's charts.
+ * On phones the bar is fixed at the bottom under the sticky Stage (full width); on wide screens it
+ * is docked in the header row between the brand and the menus, so it never covers text or charts.
  */
 
 .no-js .sound-toggle {
@@ -129,9 +129,12 @@
   border-bottom: calc(var(--icon-play) * 0.6) solid transparent;
 }
 
-/* room at the end of the page, so the bar never hides the closing disclaimer */
-:root[data-narrator="on"] body {
-  padding-bottom: var(--narrator-pad-bottom);
+/* room at the end of the page, so the bar never hides the closing disclaimer (phones only:
+   on wide screens the bar is docked in the header row) */
+@media (max-width: 959px) {
+  :root[data-narrator="on"] body {
+    padding-bottom: var(--narrator-pad-bottom);
+  }
 }
 
 @media (max-width: 959px) {
@@ -170,19 +173,57 @@
 }
 
 @media (min-width: 960px) {
+  /* docked in the header row, between the brand and the menus: it covers no text and no chart */
   .narrator {
-    left: max(var(--s-6), calc((100vw - var(--page-max)) / 2 + var(--s-6)));
-    right: auto;
-    bottom: var(--s-4);
-    width: var(--narrator-w);
-    padding: var(--s-3) var(--s-4);
-    border: var(--hair) solid var(--c-gold-hair);
-    flex-wrap: wrap;
-    row-gap: var(--s-2);
+    position: static;
+    z-index: auto;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: calc(var(--header-h) - var(--s-2));
+    margin: 0 var(--s-2);
+    padding: 0 var(--s-2) 0 var(--s-4);
+    border: 0;
+    border-left: var(--hair) solid var(--c-gold-hair-faint);
+    border-right: var(--hair) solid var(--c-gold-hair-faint);
+    background: transparent;
+    box-shadow: none;
   }
 
-  .narrator__who {
-    flex-basis: 100%;
+  .masthead:has(.narrator:not([hidden])) .masthead__brand {
+    margin-right: 0;
+  }
+
+  .narrator__caption {
+    font-size: var(--t-body);
+    line-height: var(--lh-heading);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+/* narrow desktops: the buttons keep their icons only (their words stay for screen readers) */
+@media (min-width: 960px) and (max-width: 1279px) {
+  .narrator__who,
+  .narrator__button-text {
+    position: absolute;
+    width: var(--hair);
+    height: var(--hair);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .narrator:has(.narrator__caption[hidden]) .narrator__who {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .narrator__button {
+    padding: 0;
   }
 }
 

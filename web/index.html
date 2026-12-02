@@ -17,6 +17,14 @@
 
   <header class="masthead" id="top">
     <a class="masthead__brand" href="#opening">Astral Autopsy</a>
+    <div class="narrator" id="narrator" role="group" aria-label="The narrator" hidden>
+      <p class="narrator__who">Narrator</p>
+      <div class="narrator__caption" id="narrator-caption" role="status" aria-live="off" aria-label="Narrator's captions" hidden></div>
+      <div class="narrator__controls">
+        <button class="button narrator__button" id="narrator-skip" type="button" aria-label="Skip the narration" hidden><span class="narrator__icon narrator__icon--skip" aria-hidden="true"></span><span class="narrator__button-text">Skip</span></button>
+        <button class="button narrator__button" id="narrator-replay" type="button" aria-label="Replay the narration of this act"><span class="narrator__icon narrator__icon--replay" aria-hidden="true"></span><span class="narrator__button-text">Replay</span></button>
+      </div>
+    </div>
     <details class="toc">
       <summary class="toc__summary"><span class="toc__icon" aria-hidden="true"></span><span class="toc__summary-text">Contents</span></summary>
       <nav class="toc__panel" aria-label="Table of contents">
@@ -40,15 +48,6 @@
   </header>
 
   <p class="fixture-stamp" id="fixture-banner" hidden>FIXTURE DATA — not results</p>
-
-  <aside class="narrator" id="narrator" aria-label="The narrator" hidden>
-    <p class="narrator__who">Narrator</p>
-    <div class="narrator__caption" id="narrator-caption" role="status" aria-live="off" aria-label="Narrator's captions" hidden></div>
-    <div class="narrator__controls">
-      <button class="button narrator__button" id="narrator-skip" type="button" aria-label="Skip the narration" hidden><span class="narrator__icon narrator__icon--skip" aria-hidden="true"></span><span class="narrator__button-text">Skip</span></button>
-      <button class="button narrator__button" id="narrator-replay" type="button" aria-label="Replay the narration of this act"><span class="narrator__icon narrator__icon--replay" aria-hidden="true"></span><span class="narrator__button-text">Replay</span></button>
-    </div>
-  </aside>
 
   <main id="main" tabindex="-1">
 
@@ -211,8 +210,13 @@
         <div class="stage stage--chart" data-view="chart" id="astro-stage">
           <div class="stage__light" aria-hidden="true"></div>
           <figure class="stage__view stage__view--chart" aria-labelledby="astro-chart-title">
-            <div class="stage__controls" id="astro-controls-stage"></div>
-            <p class="chart-title" id="astro-chart-title">The Astrologer's account</p>
+            <div class="chart-head">
+              <div class="chart-head__main">
+                <div class="stage__controls" id="astro-controls-stage"></div>
+                <p class="chart-title" id="astro-chart-title">The Astrologer's account</p>
+              </div>
+              <div class="chart-head__sky" id="astro-sky-wide"></div>
+            </div>
             <div class="run-chart" id="astro-chart" data-state="loading"></div>
             <figcaption class="stage__caption stage__caption--chart" id="astro-caption">
               <span class="stage__instant" id="astro-caption-title">The Astrologer's account</span>
@@ -223,8 +227,8 @@
               <summary class="stage__note-summary"><span class="stage__note-text">Just holding the coin is shown for comparison only.</span> <span class="stage__note-why">Why?</span></summary>
               <p class="stage__caveat" id="astro-caveat" hidden></p>
             </details>
-            <div class="chart-foot">
-              <div class="sky-now">
+            <div class="chart-foot" id="astro-foot">
+              <div class="sky-now" id="astro-sky-now">
                 <div class="sky-now__wheel" id="astro-sky-wheel"></div>
                 <p class="sky-now__text"><span class="sky-now__day num" id="astro-day">2020-01-01</span> <span class="sky-now__event" id="astro-event">No sky event yet.</span></p>
               </div>
@@ -272,7 +276,7 @@
               <summary class="more__summary">How this works</summary>
               <div class="more__body">
                 <p>A tick rising above the line is a bet on a rise (LONG), a tick hanging below it a bet on a fall (SHORT). A row of the trade list below the chart opens the same explanation.</p>
-                <p>The small sky map beside the day moves with the playhead. The bodies of the latest sky event it has passed are drawn in gold.</p>
+                <p>The sky map beside the chart moves with the playhead. The bodies of the latest sky event it has passed are drawn in gold.</p>
               </div>
             </details>
           </article>

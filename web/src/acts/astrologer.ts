@@ -108,6 +108,14 @@ function mount(ctx: ActContext, shared: Shared): void {
   const place = (): void => byId(wide.matches ? "astro-controls-stage" : "astro-controls-flow").append(controls.root);
   place();
   wide.addEventListener("change", place);
+  // the sky map of the playhead's day: beside the chart's title when wide, in the chart's foot on phones
+  const skyNow = byId("astro-sky-now");
+  const placeSky = (): void => {
+    if (wide.matches) byId("astro-sky-wide").append(skyNow);
+    else byId("astro-foot").prepend(skyNow);
+  };
+  placeSky();
+  wide.addEventListener("change", placeSky);
 
   // ---- the small sky map of the playhead's day (Req 7.4): the sky in motion, the event's bodies in gold
   let follower: SkyFollower | null = null;

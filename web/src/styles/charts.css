@@ -1,6 +1,6 @@
 /*
  * Acts 2 and 4: controls, transport, the run chart, the Chance cloud, the histogram,
- * the small sky wheel, the trade list and the "Why did the bot trade?" panel.
+ * the act-2 sky map, the trade list and the "Why did the bot trade?" panel.
  * Values come from tokens.css only. Chart text sits on a dark halo (paint-order stroke)
  * so that it keeps its contrast over hairlines and the candle light.
  */
@@ -159,7 +159,7 @@
   background: radial-gradient(circle, currentColor 30%, transparent 32%);
 }
 
-/* ---------- chart foot: the day, the small wheel and the transport ---------- */
+/* ---------- chart foot: the transport, and on phones the day and the small sky map ---------- */
 
 .stage__view--chart,
 .stage__view--cloud,
@@ -927,7 +927,9 @@
 
 .trace__dl {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  /* the term column never takes more than about half the panel, so a long term ("Funding fees
+     ...") wraps instead of squeezing its value to one letter per line on phones */
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
   gap: var(--s-1) var(--s-4);
   margin: 0;
   font-size: var(--t-small);
@@ -1022,12 +1024,77 @@
 }
 
 @media (min-width: 960px) {
-  .chart-foot {
-    min-height: calc(var(--sky-now-wheel) + var(--s-2));
+  /* act 2: the controls and the title on the left, the sky map of the playhead's day on the
+     right with its day and last sky event under it; the charts below keep the full width */
+  .chart-head {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s-5);
+  }
+
+  .chart-head__main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+  }
+
+  .chart-head__sky {
+    flex: none;
+    width: var(--sky-now-wheel);
+  }
+
+  .chart-head__sky:empty {
+    display: none;
+  }
+
+  .chart-head .controls__note {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+
+  .chart-head__sky .sky-now {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s-2);
+  }
+
+  .chart-head__sky .sky-now__wheel {
+    width: var(--sky-now-wheel);
+    height: var(--sky-now-wheel);
+  }
+
+  .chart-head__sky .sky-now__text {
+    text-align: center;
+    -webkit-line-clamp: 3;
+  }
+
+  .chart-head__sky .sky-now__day {
+    display: block;
+  }
+
+  .chart-head__sky .sky-now__day::after {
+    content: none;
+  }
+
+  .chart-foot:not(:has(.sky-now)) {
+    justify-content: flex-end;
   }
 }
 
 @media (max-width: 959px) {
+  /* phones: the head's parts are plain items of the chart's column; the map sits in the foot */
+  .chart-head,
+  .chart-head__main {
+    display: contents;
+  }
+
+  .chart-head__sky {
+    display: none;
+  }
+
   .sky-now__wheel {
     width: var(--sky-now-wheel-small);
     height: var(--sky-now-wheel-small);

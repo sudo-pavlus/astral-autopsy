@@ -86,7 +86,6 @@
   --c-gold-hair-faint: rgb(201 168 108 / 0.18);
   --c-gold-wash: rgb(201 168 108 / 0.035);
   --c-hatch: rgb(201 168 108 / 0.22);
-  --c-hatch-dark: rgb(201 168 108 / 0.12);
   /* Candle light: a small warm pool on a cold night. Composite limits in design "Contrast". */
   --c-light: rgb(224 194 120 / 0.08);
   --c-light-edge: rgb(224 194 120 / 0);
@@ -181,13 +180,6 @@
   /* behind the wheel: stars stop well above the caption at the bottom of the Stage */
   --mask-wheel-sky: linear-gradient(to bottom, black, black calc(100% - 9rem), transparent calc(100% - 6rem));
 
-  /* the wheel as an engraved brass plate under candlelight (tonal alternation, not a checkerboard) */
-  --c-plate-a: rgb(201 168 108 / 0.07);
-  --c-plate-b: rgb(201 168 108 / 0.025);
-  --c-brass-hi: rgb(224 194 120 / 0.13);
-  --c-brass-mid: rgb(201 168 108 / 0.05);
-  --c-brass-lo: rgb(201 168 108 / 0.015);
-
   /* charts and verdicts */
   --c-blood-hair: rgb(214 114 94 / 0.7);
   --c-blood-wash: rgb(214 114 94 / 0.08);
@@ -270,11 +262,11 @@
   --select-pad-right: 2.25rem;
   --control-min: 9.5rem;
   --control-select-min: 7.5rem;
-  --sky-now-wheel: 6.5rem;
-  --sky-now-wheel-small: 4.5rem;
+  --sky-now-wheel: 12rem;           /* act 2's sky map beside the chart's title (wide screens) */
+  --sky-now-wheel-small: 4.5rem;    /* the same map in the chart's foot on phones */
   --trace-w: 30rem;
   --trace-max-h: 80vh;
-  --trace-wheel: 10rem;
+  --trace-wheel: 14rem;
   --cert-min: 20rem;
   --caveat-max-h: 5.2em;
   --emblem: 7.5rem;
@@ -282,9 +274,8 @@
   --plate-w: 20rem;                 /* a method plate's drawing: 320 px on desktop, full width on phones */
   --plate-text: 0.875rem;           /* 14 px in the plate's 320-unit drawing */
   --plate-band-hair: 1px;
-  /* sound: the speaker drawn in the header toggle, and the narrator's bar over the Steps column */
+  /* sound: the speaker drawn in the header toggle, and the narrator's bar (docked in the header row when wide) */
   --icon-speaker: 0.875rem;
-  --narrator-w: min(34rem, 37vw);
   --narrator-pad-bottom: 9rem;      /* room at the page end while the narrator's bar is shown */
 
   /* ---------- Lines, radius, elevation ---------- */
@@ -337,7 +328,6 @@
   /* method plates: one timeline per plate; every animation is a share of it (method-plate.ts) */
   --d-plate: 5200ms;
   --flicker-depth: 0.05;            /* opacity of the light varies by at most 5 % */
-  --wheel-turn: 300s;               /* one revolution (Req 6.8: >= 240 s) */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
