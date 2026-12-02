@@ -1,0 +1,62 @@
+{
+ "placeholder": true,
+ "image": "map.jpg",
+ "hotspots": [
+  {
+   "id": "observatory",
+   "label": "The Observatory",
+   "x": 6,
+   "y": 10,
+   "w": 17,
+   "h": 26
+  },
+  {
+   "id": "astrologer",
+   "label": "The Astrologer's House",
+   "x": 29,
+   "y": 18,
+   "w": 16,
+   "h": 24
+  },
+  {
+   "id": "machine",
+   "label": "The Machine's Workshop",
+   "x": 54,
+   "y": 12,
+   "w": 17,
+   "h": 26
+  },
+  {
+   "id": "chance",
+   "label": "The House of Chance",
+   "x": 76,
+   "y": 26,
+   "w": 17,
+   "h": 24
+  },
+  {
+   "id": "theatre",
+   "label": "The Anatomy Theatre",
+   "x": 40,
+   "y": 54,
+   "w": 20,
+   "h": 28
+  },
+  {
+   "id": "belief",
+   "label": "Your Own Belief",
+   "x": 12,
+   "y": 56,
+   "w": 15,
+   "h": 22
+  },
+  {
+   "id": "vigil",
+   "label": "The Watchtower",
+   "x": 78,
+   "y": 60,
+   "w": 13,
+   "h": 28
+  }
+ ]
+}
