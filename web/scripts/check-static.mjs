@@ -113,6 +113,25 @@ function walk(dir, skip = () => false) {
 walk(path.join(WEB, "src"));
 walk(path.join(WEB, "public"));
 scanFile(path.join(WEB, "index.html"));
+
+// Act 6 (vigil Req 15.2, 16.6): its static copy never uses the Vigil's forbidden words. Checked on the
+// #vigil section of index.html and on the act's own sources (whole words, case-insensitive).
+const VIGIL_WORDS = ["winner", "winning", "wins", "leads", "leader", "ahead", "beats", "beating", "outperform", "best", "worst", "alive", j("cause of ", "death")];
+function vigilWords(rel, text) {
+  for (const w of VIGIL_WORDS) {
+    if (new RegExp(`(?<![a-z])${w}(?![a-z])`, "i").test(text)) errors.push(`${rel}: act 6 copy contains "${w}" (vigil Req 15.2)`);
+  }
+}
+{
+  const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+  const m = html.match(/<section[^>]*\bid="vigil"[\s\S]*?<\/section>/);
+  if (!m) errors.push("index.html: the act-6 section #vigil is missing");
+  else vigilWords("index.html#vigil", m[0]);
+  for (const rel of ["src/acts/vigil.ts", "src/styles/vigil.css"]) {
+    const f = path.join(WEB, rel);
+    if (fs.existsSync(f)) vigilWords(rel, fs.readFileSync(f, "utf8").replace(/^.*FORBIDDEN.*$/gm, ""));
+  }
+}
 const distData = path.join(WEB, "dist", "data");
 const hadDist = fs.existsSync(path.join(WEB, "dist"));
 walk(path.join(WEB, "dist"), (p) => p === distData);

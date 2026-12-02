@@ -35,6 +35,7 @@
           <li><a href="#chance"><span class="toc__num">IV</span> Chance enters</a></li>
           <li><a href="#autopsy"><span class="toc__num">V</span> The Autopsy</a></li>
           <li><a href="#belief"><span class="toc__num">V·b</span> Do you have a belief?</a></li>
+          <li><a href="#vigil"><span class="toc__num">VI</span> The Vigil</a></li>
           <li><a href="#closing"><span class="toc__num">·</span> Methods and sources</a></li>
         </ol>
       </nav>
@@ -619,7 +620,7 @@
       <header class="act__head">
         <p class="act__numeral">Act V</p>
         <h2 class="act__title" id="autopsy-title">The Autopsy</h2>
-        <a class="skip-act" href="#closing">Skip this act</a>
+        <a class="skip-act" href="#vigil">Skip this act</a>
       </header>
 
       <div class="autopsy">
@@ -662,6 +663,63 @@
           </ul>
         </aside>
       </section>
+      <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
+    </section>
+
+    <!-- ===================== Act VI ===================== -->
+    <section class="act act--vigil" id="vigil" aria-labelledby="vigil-title" data-act="vigil">
+      <header class="act__head">
+        <p class="act__numeral">Act VI</p>
+        <h2 class="act__title" id="vigil-title">The Vigil</h2>
+        <p class="act__period">New days, on paper, after the sealed years.</p>
+        <a class="skip-act" href="#closing">Skip this act</a>
+      </header>
+
+      <div class="vigil">
+        <p class="vigil__stamp" id="vigil-stamp" hidden>FIXTURE DATA — not results</p>
+
+        <article class="vigil-card" data-step="0" data-vigil-before>
+          <p class="step__eyebrow">What the Vigil will be</p>
+          <p class="step__lead">After the sealed years are opened, the three oracles keep trading on paper, one new day at a time.</p>
+          <details class="more">
+            <summary class="more__summary">Who takes part</summary>
+            <div class="more__body">
+              <p id="vigil-players-text">The Astrologer's rules, the Machine, and Chance with one twin for each of them.</p>
+              <p>A twin is in the market on exactly the same days as its oracle. Each time a window opens, a public coin picks the twin's direction: the first bit of a hash that anyone can recompute.</p>
+              <p>Each decision is written down before the day it trades on, in a ledger whose lines are chained by hashes, so no past day can be changed quietly. Funding is published once a month, so the newest days stay provisional until their month's file appears.</p>
+              <p>The Vigil has no verdict and no ranking. It shows positions, reasons and limits.</p>
+            </div>
+          </details>
+        </article>
+
+        <article class="vigil-card vigil-card--wide" data-step="1" data-vigil-before>
+          <p class="step__eyebrow">How long it would take</p>
+          <p class="step__lead">A few weeks of new days prove nothing. The chart shows how many days it would take to see an effect as large as the studies claim.</p>
+          <div class="vigil__detection" id="vigil-detection" aria-busy="false">
+            <p class="placeholder-note">The detection limits are being read.</p>
+          </div>
+          <details class="more">
+            <summary class="more__summary">How these numbers are made</summary>
+            <div class="more__body" id="vigil-detection-details">
+              <p>The numbers come from the lab, computed from the development years only.</p>
+            </div>
+          </details>
+        </article>
+
+        <article class="vigil-card" data-step="2" data-vigil-before>
+          <p class="step__eyebrow">When it begins</p>
+          <p class="step__lead" id="vigil-not-started">The Vigil begins after the sealed years are opened.</p>
+          <details class="more">
+            <summary class="more__summary">What will appear here</summary>
+            <div class="more__body">
+              <p>Until then this act shows no live number. Once it runs, this place shows each account since the first live day, tomorrow's sky with each decision and its reason, and the detection limit as the days add up.</p>
+            </div>
+          </details>
+        </article>
+
+        <div class="vigil-live" id="vigil-live" hidden></div>
+      </div>
+
       <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
     </section>
 

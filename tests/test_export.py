@@ -1349,8 +1349,9 @@ def test_envelope_and_schema_shapes(synth_files) -> None:
         assert probs == [], path
     assert len(ids) == 1
     assert names == {"astral-autopsy/" + n for n in ("manifest", "sky-index", "sky-year", "events", "market",
-                                                      "astrologer-rules", "run", "chance", "verdicts")}
-    assert len(synth_files) == 1 + 1 + 1 + 1 + 1 + 1 + 12 + 12 + 1
+                                                      "astrologer-rules", "run", "chance", "verdicts",
+                                                      "live-index", "live-detection")}
+    assert len(synth_files) == 1 + 1 + 1 + 1 + 1 + 1 + 12 + 12 + 1 + 2  # + live/index.json, live/detection.json
 
 
 @settings(max_examples=4, deadline=None)
@@ -1707,7 +1708,7 @@ def test_fixture_export_end_to_end(fixture_build) -> None:
     assert fixture_build["problems"] == []
     man = json.loads(files["manifest.json"])
     assert man["fixture"] is True and man["periods"]["dev"]["n_days"] == 91
-    assert len(files) == 1 + 1 + 1 + 1 + 1 + 1 + 20 + 20 + 1 + 2  # + sky/chart.json and its licence
+    assert len(files) == 1 + 1 + 1 + 1 + 1 + 1 + 20 + 20 + 1 + 2 + 2  # + sky/chart.json, its licence, live/ (2)
     assert export.reference_problems(files) == []
     assert export.cloud_gate(files, inputs) == []
     assert export.seal_scan(files, inputs.config) == []
@@ -1839,7 +1840,7 @@ def test_committed_manifest_hashes(committed) -> None:
                                        if export.schema_for(p) not in export.TEXT_SCHEMAS}, probs)
     assert probs == []
     man = json.loads(committed["manifest.json"])
-    assert len(man["files"]) == 64 == len(committed) - 1  # 53 + the sky chart and its licence + 9 Machine files
+    assert len(man["files"]) == 66 == len(committed) - 1  # 53 + the sky chart and its licence + 9 Machine + 2 live
     for f in man["files"]:
         assert hashlib.sha256(committed[f["path"]]).hexdigest() == f["sha256"] and len(committed[f["path"]]) == f["bytes"]
     assert man["inputs"]["rules_sha256"] == hashlib.sha256(RULE_FILE.read_bytes()).hexdigest()
@@ -2602,3 +2603,73 @@ def test_committed_lineup_bands_match_reference(committed) -> None:
         assert c["dev_sharpe_value"] == export.q(sharpe, 3) and export.fmt_sharpe(sharpe) == c["lines"]["dev_sharpe"]
         assert ax["min"] <= b["q05"] <= b["q95"] <= ax["max"] and ax["min"] <= c["dev_sharpe_value"] <= ax["max"]
 
+
+# =============================================================================== R29: act 6 before go-live
+
+
+def _all_strings(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for k, v in node.items():
+            yield k
+            yield from _all_strings(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _all_strings(v)
+
+
+def test_live_files_before_go_live(synth_files) -> None:
+    from astral_autopsy import vigil
+
+    idx = json.loads(synth_files["live/index.json"])
+    det_bytes = synth_files["live/detection.json"]
+    det = json.loads(det_bytes)
+    assert idx["status"] == "not_started" and det["status"] == "not_started"
+    assert idx["text"] == "The Vigil has not begun. It begins after the sealed years are opened."
+    assert idx["files"] == [{"path": "detection.json", "sha256": export.sha256_hex(det_bytes), "size": len(det_bytes)}]
+    man = json.loads(synth_files["manifest.json"])
+    assert {"live/index.json", "live/detection.json"} <= {f["path"] for f in man["files"]}
+    # result-neutral: no winner word (vigil Req 15.2), no test-period date
+    for doc in (idx, det):
+        for s in _all_strings(doc):
+            assert vigil.forbidden_words_in(s) == [], s
+            assert not any(d >= "2024-01-01" for d in re.findall(r"\d{4}-\d{2}-\d{2}", s)), s
+    assert "few weeks" in det["few_weeks_text"] and det["axis"]["scale"] == "log10"
+
+
+def test_committed_live_detection_matches_reference(committed) -> None:
+    """Pre-live days needed from the development report's sigma and the rules' own dev positions (vigil E7)."""
+    import math
+    from fractions import Fraction
+
+    from astral_autopsy import vigil
+
+    det = json.loads(committed["live/detection.json"])
+    ref = {x["test_key"]: x for x in json.loads(REFERENCE.read_bytes())["verdicts"]}
+    claims = {"lunar-new-long-full-short": "0.05", "mercury-retrograde-short": "0.0333"}
+    # the formula itself against design.md E7 (exact values pinned in run 3)
+    assert vigil.days_needed(0.0363, "0.0333") == 591619 and vigil.days_needed(0.0363, "0.05") == 262417
+    sig = {}
+    for r in det["rules"]:
+        rle = json.loads(committed[f"runs/astrologer/{r['rule_id']}/BTCUSDT-futures.json"])["dev"]["rule_positions"]
+        share = Fraction(sum(n for _, n, c in rle if c != 0), sum(n for _, n, _ in rle))
+        assert r["active_share"] == export.q(float(share), 4)
+        if r["rule_id"] not in claims:
+            assert r["claim"] is None and r["assets"] is None and r["text"] == vigil.NO_CLAIM_TEXT
+            continue
+        assert r["claim"]["annual"] == float(claims[r["rule_id"]])
+        for a, blk in r["assets"].items():
+            sigma = ref[f"astrologer|{r['rule_id']}|{a}|futures|1|dev|direction"]["detection"]["sigma_asset"]
+            sig[a] = sigma
+            assert det["sigma"][a]["value"] == export.q(sigma, 6)
+            n_star = vigil.days_needed(sigma, claims[r["rule_id"]])
+            x = (2.8 * sigma * 252 / float(claims[r["rule_id"]])) ** 2  # hand check in floats
+            assert n_star - 1 <= x <= n_star + 1e-6
+            assert blk["n_star"] == n_star and blk["n_star_display"] == f"{n_star:,}"
+            ya = Fraction(n_star, 365)
+            assert blk["years_active_display"] == f"{math.floor(ya + Fraction(1, 2)):,}"
+            assert blk["years_calendar_display"] == f"{math.floor(ya / share + Fraction(1, 2)):,}"
+    assert det["axis"]["max"] >= max(b["n_star"] for r in det["rules"] if r["assets"] for b in r["assets"].values())
+    for a, f in det["few_weeks"].items():
+        assert f["n"] == 28 and f["mde"] == export.q(2.8 * sig[a] / math.sqrt(28), 6)

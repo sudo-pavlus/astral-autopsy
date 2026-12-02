@@ -172,6 +172,32 @@ for (const vp of viewports) {
     for (const c of culprits) problems.push(`[${vp.width}]   overflowing: ${c}`);
   }
   await page.close();
+  // Act 6 in its live state, from the SYNTHETIC live fixtures (dev server only: ?vigil-fixture reads
+  // web/tests/fixtures/live-on/, every file stamped "FIXTURE DATA — not results"). The real site stays
+  // in the before-go-live state; this view exists only for review.
+  if (!only || only.includes("vigil")) {
+    const vpage = await browser.newPage({ viewport: vp, deviceScaleFactor: 1 });
+    vpage.on("pageerror", (e) => problems.push(`[${vp.width} vigil] pageerror: ${e.message}`));
+    vpage.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`[${vp.width} vigil] console ${m.type()}: ${m.text()}`); });
+    const u = new URL(url);
+    u.searchParams.set("vigil-fixture", "1");
+    await vpage.goto(u.toString(), { waitUntil: "networkidle" });
+    const yv = await vpage.evaluate(() => document.getElementById("vigil").getBoundingClientRect().top + scrollY);
+    await vpage.mouse.move(vp.width / 2, vp.height / 2);
+    await vpage.mouse.wheel(0, yv);
+    await vpage.waitForTimeout(1500);
+    const st = await vpage.evaluate(() => ({ state: document.getElementById("vigil").dataset.vigil, stamp: !document.getElementById("vigil-stamp").hidden, cards: document.querySelectorAll("#vigil-live .vigil-card").length }));
+    plateSizes.push(`[${vp.width}] act 6 fixture view: state ${st.state}, stamp ${st.stamp ? "shown" : "hidden"}, ${st.cards} live cards`);
+    if (st.state === "live" && !st.stamp) problems.push(`[${vp.width} vigil] the fixture view has no FIXTURE stamp`);
+    const cards = await vpage.evaluate(() => document.querySelectorAll("#vigil-live .vigil-card").length);
+    await vpage.screenshot({ path: path.join(dir, "vigil-live-top.png") });
+    for (let i = 0; i < cards; i++) {
+      await vpage.evaluate((k) => document.querySelectorAll("#vigil-live .vigil-card")[k].scrollIntoView({ block: "start" }), i);
+      await vpage.waitForTimeout(500);
+      await vpage.screenshot({ path: path.join(dir, `vigil-live-${i}.png`) });
+    }
+    await vpage.close();
+  }
   // The same plates in Reduced-motion mode: final state at once, no "Play again".
   if (!only || only.includes("plates")) {
     const rpage = await browser.newPage({ viewport: vp, deviceScaleFactor: 1, reducedMotion: "reduce" });

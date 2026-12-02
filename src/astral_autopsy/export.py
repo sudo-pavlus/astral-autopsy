@@ -102,6 +102,8 @@ SEALED: Mapping[str, str] = {"status": "sealed"}
 # manifest.json and chance/astrologer/* were raised after the first real export to the measured size
 # plus 25 %, rounded up to the next KB (manifest 10/3 -> 17/6, Chance 100/35 -> 142/55). sky/chart.json
 # (R26) was set the same way from its first real export: 74 160 B raw / 14 894 B gzip -> 91 / 19 KB.
+LIVE_INDEX_BUDGET = (2, 1)  # raw KB, gzip KB; first real export 1 148 / 728 B, plus 25 %, rounded up
+LIVE_DETECTION_BUDGET = (8, 3)  # first real export 6 190 / 2 018 B, plus 25 %, rounded up
 BUDGETS: tuple[tuple[str, int, int], ...] = (
     (r"manifest\.json", 17, 6),
     (r"sky/index\.json", 4, 1),
@@ -119,6 +121,9 @@ BUDGETS: tuple[tuple[str, int, int], ...] = (
     (r"runs/machine/[^/]+\.json", 185, 19),
     (r"chance/machine/[^/]+\.json", 141, 42),
     (r"machine/act3\.json", 135, 27),
+    # Act 6 before go-live (app R29): set from the first real export, measured size plus 25 %, rounded up.
+    (r"live/index\.json", LIVE_INDEX_BUDGET[0], LIVE_INDEX_BUDGET[1]),
+    (r"live/detection\.json", LIVE_DETECTION_BUDGET[0], LIVE_DETECTION_BUDGET[1]),
 )
 GZIP_LEVEL = 6
 
@@ -2623,6 +2628,149 @@ def _act3_payload(inputs: BuildInputs, in_sample_runs: Mapping[str, engine.Engin
     }
 
 
+# =============================================================================== act 6: the Vigil before go-live
+# (vigil Req 13.6, 14.3-14.4 and 16.7; app R29). Until the owner starts the Vigil, the export writes two files into
+# web/data/live/: an index that says "not started" and the pre-live detection limits. Both come from the
+# development period only (the report's sigma and the rules' own positions); no live day and no test-period value
+# exists. After go-live the Vigil's live-update owns web/data/live/ and this export stops writing it (app design,
+# "Act 6"); the hand-over is an owner step, not automated here.
+
+SCHEMA_LIVE_INDEX = "astral-autopsy/live-index"
+SCHEMA_LIVE_DETECTION = "astral-autopsy/live-detection"
+LIVE_INDEX_PATH = "live/index.json"
+LIVE_DETECTION_PATH = "live/detection.json"
+# The Claimed effects pinned in vigil Requirement 14.4 (docs/astrologer-sources.md, the generous reading).
+VIGIL_CLAIMS: Mapping[str, tuple[str, str]] = {
+    "lunar-new-long-full-short": ("0.05", "upper end of the 3\u20135% a year of Yuan, Zheng and Zhu (2006), "
+                                          "docs/astrologer-sources.md"),
+    "mercury-retrograde-short": ("0.0333", "3.33% a year, \"Long Live Hermes\" via AAII, docs/astrologer-sources.md"),
+}
+# Plain words for "days in the rule's window", per rule with a claim (labels of the detection chart).
+VIGIL_WINDOW_WORDS: Mapping[str, str] = {
+    "lunar-new-long-full-short": "of trading every day (this rule is always in the market)",
+    "mercury-retrograde-short": "of Mercury retrogrades",
+}
+VIGIL_FEW_WEEKS_DAYS = 28
+VIGIL_NOT_STARTED_TEXT = "The Vigil has not begun. It begins after the sealed years are opened."
+VIGIL_FEW_WEEKS_TEXT = "A few weeks of new days prove nothing about an effect as small as the studies claim."
+
+
+def _half_up_int(x: Fraction) -> int:
+    return int(math.floor(x + Fraction(1, 2)))
+
+
+def _int_display(n: int) -> str:
+    return f"{int(n):,}"
+
+
+def _live_detection_payload(inputs: BuildInputs) -> dict[str, Any]:
+    """``live/detection.json`` before go-live: days needed per rule and asset (vigil Req 14.3-14.4, E7).
+
+    Uses the Vigil's own pure functions (``vigil.days_needed``, ``vigil.claim_per_day``, ``vigil.mde``,
+    ``vigil.active_share``) on development-period inputs only: sigma is each asset's development-period
+    ``sigma_asset`` from the report (close-to-close simple returns, ddof 1), and the active share is the rule's
+    share of non-FLAT decision days over 2020-2023, from its own positions (the sky only).
+    """
+    from astral_autopsy import vigil
+
+    cfg = inputs.config
+    dev_days = pd.date_range(cfg.start, periods=cfg.n_days, freq="D")
+    sigma = {a: float(inputs.verdict(inputs.rule_set.rules[0].id, a, "futures").detection.sigma_asset)
+             for a in cfg.assets}
+    for r in inputs.rule_set.rules:  # one sigma per asset: every Test of an asset reports the same value
+        for a in cfg.assets:
+            if float(inputs.verdict(r.id, a, "futures").detection.sigma_asset) != sigma[a]:
+                raise ValueError(f"sigma_asset of {r.id} on {a} differs from the asset's")
+    rules_out, bars = [], []
+    for r in inputs.rule_set.rules:
+        shares = {}
+        for a in cfg.assets:
+            frame = inputs.positions[(r.id, a)]
+            if len(frame) != len(dev_days):
+                raise ValueError(f"positions of {r.id} on {a} do not cover the development period")
+            shares[a] = vigil.active_share(lambda days, f=frame: {r.id: f}, dev_days)[r.id]
+        if len(set(shares.values())) != 1:
+            raise ValueError(f"the active share of {r.id} differs between assets; the rule should depend on the sky only")
+        share = shares[cfg.assets[0]]
+        claim = VIGIL_CLAIMS.get(r.id)
+        item: dict[str, Any] = {"rule_id": r.id, "rule_name": rule_name(r.id),
+                                "active_share": q(float(share), 4), "active_share_display": fmt_pct(float(share), 1)}
+        if claim is None:
+            item.update(claim=None, assets=None, text=vigil.NO_CLAIM_TEXT)
+            rules_out.append(item)
+            continue
+        annual, source = claim
+        per_day = vigil.claim_per_day(annual)
+        item["claim"] = {"annual": float(annual), "annual_display": fmt_pct(float(annual), 2) + " a year",
+                         "per_day": q(float(per_day), 8), "per_day_display": fmt_pct(float(per_day), 4) + " a day",
+                         "source_text": source}
+        per_asset = {}
+        for a in cfg.assets:
+            n_star = vigil.days_needed(sigma[a], annual)
+            ya = Fraction(n_star, 365)
+            yc = ya / share if share > 0 else None
+            ya_d = _int_display(_half_up_int(ya))
+            yc_d = None if yc is None else _int_display(_half_up_int(yc))
+            words = VIGIL_WINDOW_WORDS.get(r.id, "in the rule's window")
+            label = f"{_int_display(n_star)} days: about {ya_d} years {words}"
+            if yc is not None and share != 1:
+                label += f", about {yc_d} calendar years"
+            per_asset[a] = {
+                "n_star": int(n_star), "n_star_display": _int_display(n_star),
+                "years_active": q(float(ya), 2), "years_active_display": ya_d,
+                "years_calendar": None if yc is None else q(float(yc), 2), "years_calendar_display": yc_d,
+                "label_text": label,
+                "text": vigil.text_days_needed(r.id, float(annual), n_star, ya, yc if yc is not None else ya),
+            }
+            bars.append({"rule_id": r.id, "asset": a, "n_star": int(n_star)})
+        item["assets"] = per_asset
+        item["text"] = None
+        rules_out.append(item)
+    few = {}
+    for a in cfg.assets:
+        m = vigil.mde(VIGIL_FEW_WEEKS_DAYS, sigma[a])
+        few[a] = {"n": VIGIL_FEW_WEEKS_DAYS, "mde": q(m, 6), "mde_display": fmt_pct(m, 2) + " a day",
+                  "text": (f"After {VIGIL_FEW_WEEKS_DAYS} days with an open position, the smallest edge this kind of "
+                           f"test could see on {ASSET_NAMES.get(a, a)} is about {fmt_pct(m, 2)} a day.")}
+    top = max(b["n_star"] for b in bars) if bars else 10
+    k_max = max(2, math.ceil(math.log10(top)))
+    ticks = [10 ** k for k in range(1, k_max + 1)]
+    return {
+        "status": "not_started",
+        "power_z": vigil.POWER_Z, "trading_days_per_year": vigil.TRADING_DAYS_PER_YEAR,
+        "sigma": {a: {"value": q(sigma[a], 6), "display": fmt_pct(sigma[a], 2) + " a day",
+                      "source_text": "development period 2020\u20132023, close-to-close daily returns (the report's sigma_asset)"}
+                  for a in cfg.assets},
+        "formula_text": ("Days needed = (2.8 \u00d7 the coin's daily spread / the claimed daily edge)\u00b2, counted "
+                         "in days the rule holds a position; 2.8 is the report's power factor, about an 80% chance "
+                         "to see an edge of that size. The claimed edge is the study's yearly figure divided by 252 "
+                         "trading days and read generously, as the rule's own edge, so these are lower bounds."),
+        "few_weeks_text": VIGIL_FEW_WEEKS_TEXT,
+        "few_weeks": few,
+        "axis": {"scale": "log10", "min": 10, "max": 10 ** k_max, "ticks": ticks,
+                 "ticks_display": [_int_display(t) for t in ticks], "label_text": "days needed (log scale)",
+                 "markers": [{"n": VIGIL_FEW_WEEKS_DAYS, "label_text": "four weeks"},
+                             {"n": 365, "label_text": "one year"}]},
+        "rules": rules_out,
+        "machine_text": "The Machine has no published effect size either; the Vigil can only report its detection limit.",
+        "disclaimer": {"full": list(DISCLAIMER_FULL), "short": DISCLAIMER_SHORT},
+    }
+
+
+def _live_index_payload(detection_bytes: bytes) -> dict[str, Any]:
+    """``live/index.json`` before go-live (vigil Req 16.7): the status, a plain sentence, the detection file."""
+    return {
+        "status": "not_started",
+        "text": VIGIL_NOT_STARTED_TEXT,
+        "players_text": ("Three players: the Astrologer's five rules, the Machine, and Chance. Chance gets one twin "
+                         "per player: the twin is in the market on exactly the same days, and a public coin picks "
+                         "its direction each time a window opens."),
+        "files": [{"path": LIVE_DETECTION_PATH.removeprefix("live/"), "sha256": sha256_hex(detection_bytes),
+                   "size": len(detection_bytes)}],
+        "disclaimer": {"full": list(DISCLAIMER_FULL), "short": DISCLAIMER_SHORT},
+    }
+
+
 # =============================================================================== manifest and assembly
 
 
@@ -2765,6 +2913,9 @@ def build_files(inputs: BuildInputs) -> dict[str, bytes]:
     for path in sorted(docs):
         schema, payload = docs[path]
         out[path] = canonical_json(_envelope(schema, bid, payload))
+    # act 6 before go-live (app R29): the detection file first, the index names it by its hash
+    out[LIVE_DETECTION_PATH] = canonical_json(_envelope(SCHEMA_LIVE_DETECTION, bid, _live_detection_payload(inputs)))
+    out[LIVE_INDEX_PATH] = canonical_json(_envelope(SCHEMA_LIVE_INDEX, bid, _live_index_payload(out[LIVE_DETECTION_PATH])))
     entries = [{"path": p, "schema": schema_for(p), "schema_version": SCHEMA_VERSION, "bytes": len(out[p]),
                 "sha256": sha256_hex(out[p])} for p in sorted(out)]
     out["manifest.json"] = canonical_json(_envelope(SCHEMA_MANIFEST, bid, _manifest_payload(inputs, entries)))
@@ -2781,8 +2932,12 @@ _SCHEMA_OF = (
     (r"sky/chart\.json", SCHEMA_SKY_CHART), (r"sky/LICENSE-d3-celestial\.txt", SCHEMA_LICENCE),
     (r"runs/machine/[^/]+\.json", SCHEMA_RUN), (r"chance/machine/[^/]+\.json", SCHEMA_CHANCE),
     (r"machine/act3\.json", SCHEMA_MACHINE_ACT3),
+    (r"live/index\.json", "astral-autopsy/live-index"), (r"live/detection\.json", "astral-autopsy/live-detection"),
 )
 _REQUIRED: Mapping[str, tuple[str, ...]] = {
+    "astral-autopsy/live-index": ("status", "text", "players_text", "files", "disclaimer"),
+    "astral-autopsy/live-detection": ("status", "power_z", "sigma", "formula_text", "few_weeks_text", "few_weeks",
+                                      "axis", "rules", "machine_text", "disclaimer"),
     SCHEMA_MACHINE_ACT3: ("label_text", "search_text", "model_text", "moon_angle_text", "sun_sign_text",
                           "probability_text", "books_text", "assets", "book_reveal", "test"),
     SCHEMA_SKY_CHART: ("frame", "star_epoch", "notes", "source", "limits", "stars", "lines", "labels", "bodies"),

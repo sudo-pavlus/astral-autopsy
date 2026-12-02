@@ -18,6 +18,8 @@ export const SUPPORTED = {
   "astral-autopsy/verdicts": [1],
   "astral-autopsy/sky-chart": [1],
   "astral-autopsy/machine-act3": [1],
+  "astral-autopsy/live-index": [1],
+  "astral-autopsy/live-detection": [1],
 } as const satisfies Record<string, readonly number[]>;
 
 export type SchemaName = keyof typeof SUPPORTED;
@@ -668,4 +670,7 @@ export interface SchemaMap {
   "astral-autopsy/run": RunFile;
   "astral-autopsy/chance": ChanceFile;
   "astral-autopsy/verdicts": VerdictsFile;
+  /** act 6 before go-live (app R29); the act reads them through data/live/index.json, see data/vigil.ts */
+  "astral-autopsy/live-index": Envelope<"astral-autopsy/live-index"> & { status: string; text: string; files: unknown[] };
+  "astral-autopsy/live-detection": Envelope<"astral-autopsy/live-detection"> & { status: string; rules: unknown[] };
 }

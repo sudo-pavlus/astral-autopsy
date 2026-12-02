@@ -1,0 +1,318 @@
+/* Act 6, the Vigil (app R29): flow layout (no sticky Stage), one card per Step, tokens only. */
+
+.vigil {
+  max-width: var(--plate-max);
+  margin: 0 auto;
+  padding: 0 var(--s-4) var(--s-7);
+  display: grid;
+  gap: var(--s-6);
+}
+
+.vigil__stamp {
+  justify-self: start;
+  margin: 0;
+  padding: var(--s-1) var(--s-3);
+  border: var(--rule) solid var(--c-blood);
+  color: var(--c-blood);
+  font-family: var(--f-display);
+  font-size: var(--t-small);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.vigil-card {
+  padding: var(--s-5);
+  background: var(--c-raised);
+  border: var(--hair) solid var(--c-gold-hair-faint);
+  border-radius: var(--r-1);
+  min-width: 0;
+}
+
+.vigil-card .step__lead {
+  max-width: var(--measure);
+}
+
+.vigil-live {
+  display: grid;
+  gap: var(--s-6);
+}
+
+.vigil-live[hidden] {
+  display: none;
+}
+
+.vigil-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+
+/* ---- before go-live: days needed, on a log axis */
+.vigil__detection {
+  margin: var(--s-4) 0;
+}
+
+.vigil-detect__frame,
+.vigil-equity__frame,
+.vigil-mde__frame {
+  width: 100%;
+  overflow: hidden;
+}
+
+.vigil-detect__svg,
+.vigil-equity__svg,
+.vigil-mde__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.vigil-equity__svg {
+  aspect-ratio: 64 / 26;
+}
+
+.vigil-mde__svg {
+  aspect-ratio: 64 / 16;
+}
+
+.vigil-detect__chart {
+  margin: 0;
+}
+
+.vigil-detect__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-3);
+}
+
+.vigil-detect__row p {
+  margin: 0;
+}
+
+.vigil-detect__track {
+  display: block;
+  width: 100%;
+  height: var(--s-4);
+  margin: var(--s-1) 0;
+}
+
+.vigil-detect__scale {
+  position: relative;
+  height: calc(var(--t-label) * var(--lh-body));
+  margin: var(--s-1) 0;
+}
+
+.vigil-detect__pos {
+  position: absolute;
+  top: 0;
+  left: calc(var(--x, 0) * 100%);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.vigil-detect__scale--markers .vigil-detect__pos {
+  transform: none;
+  padding-left: var(--s-1);
+}
+
+/* two marker labels sit close on phones: the second one goes on its own line */
+.vigil-detect__scale--markers {
+  height: calc(2 * var(--t-label) * var(--lh-body));
+}
+
+.vigil-detect__scale--markers .is-low {
+  top: calc(var(--t-label) * var(--lh-body));
+}
+
+.vigil-detect__tick.is-first { transform: none; }
+.vigil-detect__tick.is-last { transform: translateX(-100%); }
+
+.vigil-detect__grid {
+  stroke: var(--c-grid);
+  stroke-width: var(--hair);
+  vector-effect: non-scaling-stroke;
+}
+
+.vigil-detect__tick,
+.vigil-detect__axis-label,
+.vigil-detect__marker-label {
+  color: var(--c-muted);
+  font-size: var(--t-label);
+}
+
+.vigil-detect__axis-label {
+  margin: 0;
+  text-align: center;
+}
+
+.vigil-detect__marker {
+  stroke: var(--c-text);
+  stroke-width: var(--hair);
+  stroke-dasharray: var(--dash-insample);
+  vector-effect: non-scaling-stroke;
+}
+
+.vigil-detect__name {
+  color: var(--c-text-bright);
+  font-size: var(--t-small);
+}
+
+.vigil-detect__label {
+  color: var(--c-text);
+  font-size: var(--t-small);
+}
+
+.vigil-detect__bar--a {
+  fill: var(--c-gold-hair);
+}
+
+.vigil-detect__bar--b {
+  fill: var(--c-hatch-muted);
+}
+
+.vigil-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--t-small);
+}
+
+.vigil-table th,
+.vigil-table td {
+  padding: var(--s-1) var(--s-2);
+  border-bottom: var(--hair) solid var(--c-grid);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* ---- live: the accounts, tomorrow, the detection line, the ledger */
+.vigil-equity,
+.vigil-mde {
+  margin: var(--s-4) 0;
+}
+
+.vigil-equity__line {
+  fill: none;
+  stroke-width: var(--line-price);
+  vector-effect: non-scaling-stroke;
+}
+
+.vigil-equity__line--astrologer { stroke: var(--c-gold); }
+.vigil-equity__line--machine { stroke: var(--c-verdigris); }
+.vigil-equity__line--chance { stroke: var(--c-bruise); }
+.vigil-equity__line--chance-m { stroke: var(--c-muted); }
+.vigil-equity__line--reference { stroke: var(--c-reference); }
+
+.vigil-equity__line--provisional {
+  stroke-dasharray: var(--dash-insample);
+}
+
+.vigil-equity__split {
+  stroke: var(--c-grid);
+  stroke-width: var(--hair);
+  vector-effect: non-scaling-stroke;
+}
+
+.vigil-equity__split-label {
+  margin: 0 0 var(--s-2);
+  color: var(--c-muted);
+  font-size: var(--t-small);
+}
+
+.vigil-equity__caption,
+.vigil-mde figcaption {
+  color: var(--c-muted);
+  font-size: var(--t-small);
+}
+
+.vigil-legend {
+  list-style: none;
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-1);
+  font-size: var(--t-small);
+}
+
+.vigil-legend__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.vigil-legend__swatch {
+  display: inline-block;
+  width: var(--s-5);
+  height: var(--rule);
+  background: currentColor;
+}
+
+.vigil-legend__item--astrologer .vigil-legend__swatch { color: var(--c-gold); }
+.vigil-legend__item--machine .vigil-legend__swatch { color: var(--c-verdigris); }
+.vigil-legend__item--chance .vigil-legend__swatch { color: var(--c-bruise); }
+.vigil-legend__item--chance-m .vigil-legend__swatch { color: var(--c-muted); }
+.vigil-legend__item--reference .vigil-legend__swatch { color: var(--c-reference); }
+
+.vigil-equity__liq {
+  color: var(--c-blood);
+  font-size: var(--t-small);
+}
+
+.vigil-mde__line {
+  fill: none;
+  stroke: var(--c-text);
+  stroke-width: var(--line-price);
+  vector-effect: non-scaling-stroke;
+}
+
+.vigil-sky {
+  display: grid;
+  gap: var(--s-4);
+  margin: var(--s-4) 0;
+}
+
+.vigil-sky__map {
+  width: var(--trace-wheel);
+  max-width: 100%;
+  aspect-ratio: 1;
+}
+
+.vigil-decisions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-3);
+}
+
+.vigil-decision {
+  overflow-wrap: anywhere;
+  font-size: var(--t-small);
+}
+
+.vigil-decision__who {
+  color: var(--c-text-bright);
+  font-weight: 600;
+}
+
+.vigil-decision__pos {
+  font-family: var(--f-display);
+  letter-spacing: var(--tracking-label);
+}
+
+.vigil-ledger__tip {
+  overflow-wrap: anywhere;
+  font-size: var(--t-label);
+}
+
+@media (min-width: 960px) {
+  .vigil {
+    max-width: var(--closing-max);
+  }
+
+  .vigil-sky {
+    grid-template-columns: var(--trace-wheel) 1fr;
+    align-items: start;
+  }
+}

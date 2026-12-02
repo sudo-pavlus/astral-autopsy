@@ -4,6 +4,8 @@ Entertainment and educational project. **Not financial advice.** There is no sci
 
 Requirements: `.kiro/specs/export/requirements.md` ("Req N.M"). Data contract: `.kiro/specs/app/design.md`, "Data contract (`web/data/`)" ("app design") and `.kiro/specs/app/requirements.md` ("app Req N.M"). This design mirrors that contract and lists every place where it had to resolve an ambiguity. No value in this document is a result; examples use placeholders or synthetic numbers.
 
+**R29, act 6 before go-live (run 4, 2026-12-02).** `build_files` also writes `live/detection.json` and then `live/index.json` (which names the detection file by sha256), both in the manifest, schemas `astral-autopsy/live-detection` and `astral-autopsy/live-index`, budgets 8/3 KB and 2/1 KB. Days needed use `vigil.days_needed`, `vigil.claim_per_day`, `vigil.mde` and `vigil.active_share` on development inputs only: sigma is each coin's `detection.sigma_asset` from the Dev report (checked equal across the coin's Tests), the active share is the rule's non-FLAT share of 2020–2023 decision days from its own Positions frame (checked equal across coins), the claims are vigil Req 14.4's (`VIGIL_CLAIMS`, generous reading, annual / 252). Years are `n*/365` and `n*/(365·a)`, rounded half up. The files carry no date, no live value and no test-period value, and pass the seal scan. At go-live the export must stop writing `live/` (app design, "Act 6", hand-over). Tests: `test_live_files_before_go_live`, `test_committed_live_detection_matches_reference`.
+
 ## What makes this hard
 
 Written before the design, as `working-style.md` requires.

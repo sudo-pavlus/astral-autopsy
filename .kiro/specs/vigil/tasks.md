@@ -129,12 +129,18 @@ created. design.md, "Changes in run 2", records what differs from the design and
   - `test_no_secrets_or_order_endpoints` over the repository's text files with the patterns and the reviewed allowlist of design.md.
   - _Requirements: 17.1, 17.3, 19.5_
 
-- [ ] 15. App spec revision for act 6 (after the parallel app/export run is merged)
+- [x] 15. App spec revision for act 6 (run 4, 2026-12-02): app requirements R29 and app design "Act 6"; export
+  writes `live/index.json` (not started) and `live/detection.json` (pre-live days needed). Owner review still open.
+  Deviation: vigil Req 13.6 said `web/data/live/` is absent before the first run; the orchestrator asked for the
+  not-started index and the detection file now, so the export writes them until go-live (hand-over in app design).
+  - Original text:
   - Revise `.kiro/specs/app/` requirements, design and tasks: act 6 in the acts list and table of contents (`#vigil`), the live files outside the main manifest (`no-cache` index, hashed files), size budgets, the static phrase check extended with the Vigil's forbidden words, fixtures for "not begun", Provisional tail, pending Decision and a liquidated 3x live run.
   - Owner review of the revised app spec before task 16.
   - _Requirements: 16.1–16.9_
 
-- [ ] 16. Act 6 in `web/`
+- [x] 16. Act 6 in `web/` (run 4): before-go-live state on real data; live state on stamped synthetic fixtures
+  (unit tests and the dev-only `?vigil-fixture` view). Not done: narration (owner's files), live budgets and the
+  manifest hand-over at go-live.
   - Implement act 6 per the revised app spec with fixture data only. No new npm package. Build and tests with `npm --prefix web run build` and `npm --prefix web test`.
   - _Requirements: 16.1–16.8_
 

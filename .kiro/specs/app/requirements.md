@@ -437,6 +437,21 @@ Out of scope:
 6. Charts in act 3 SHALL have a table view. Colours: verdigris for the Machine; gold SHALL NOT mark the Machine; benefic cells gold, malefic blood red, silent muted (Book tables only, as the tradition's words).
 7. Act 4's Step "The Machine's fakes" SHALL show the Machine's own Chance histogram (from `chance/machine/<asset>-<mode>.json`) with the Machine's marker and caption for the selected coin and market, and SHALL switch back to the Astrologer's histogram when the visitor scrolls back up.
 
+### Requirement 29: Act 6, "The Vigil" (added 2026-12-02, Vigil track run 4; vigil Requirement 16)
+
+**User Story:** As a visitor, I want a last act that shows the oracles still at work on new days, honestly labelled, and that tells me plainly how little a few weeks can prove.
+
+#### Acceptance Criteria
+
+1. THE Site SHALL show act 6 after act 5 (and its "Do you have a belief?" section) and before the closing, with the anchor `#vigil` and an entry "VI The Vigil" in the table of contents. Act 5's "Skip this act" SHALL lead to `#vigil`.
+2. THE Site SHALL fetch `data/live/index.json` with `cache: "no-cache"` and every other live file by the `files` entry listed in it, as `data/live/<path>?v=<sha256[0:12]>`, from its own origin only. A path with `..`, a leading `/` or a scheme SHALL be refused.
+3. THE act SHALL choose its state from `index.json` only: `"not_started"` WHEN the schema is `astral-autopsy/live-index` with `status: "not_started"` (written by the export); `"live"` WHEN the schema is the Vigil's `live-index` with no status or `status: "live"`; otherwise it SHALL show the not-begun copy with no number.
+4. Before go-live, THE act SHALL show three Steps, each with one or two plain sentences and one styled expand: what the Vigil will be (the three players, each from the live start on paper; Chance's twins in the market on the same days, a public coin for the direction); how long it would take (a chart of days needed per rule and coin, from `live/detection.json`, on the exported log axis with its exported tick and marker labels, each bar with its exported `label_text`, and a table view); and "The Vigil begins after the sealed years are opened." It SHALL show no live number and no winner language.
+5. WHILE live, THE act SHALL show, for the selected coin, rule (file order) and leverage (display option): the five accounts of vigil Requirement 16.2 in a fixed order (rule, its twin, the Machine, the Machine's twin, just holding the coin), Final days solid and the Provisional tail dashed with the label "provisional: funding not yet published"; any liquidation text; the next decision day with the sky on the small sky map and each decision with its exported reason (the coin message for a twin; "not decided yet" and the awaited file for a pending decision); the running detection-limit line with its exported text; and each coin's last candle day, last final day, entry count, chain tip and a link to its ledger.
+6. THE act SHALL contain no ranking, no ordering by result and no colour for a leading account. Its static copy (the `#vigil` section of `index.html` and `src/acts/vigil.ts`) and every string of the act-6 data SHALL contain none of the Vigil's forbidden words (vigil Requirement 15.2), checked by `check-static` and by unit tests.
+7. Synthetic live fixtures SHALL exist only under `web/tests/fixtures/live-on/`, written by `make-fixtures.mjs`, each with `fixture: true` and `fixture_text: "FIXTURE DATA — not results"`; WHEN any loaded live file says `fixture: true`, the act SHALL show that stamp. The dev server MAY show them with `?vigil-fixture`; a production build never reads them.
+8. Act 6 has no narration until the owner adds one to `narration/` (the narration files are not part of this spec's runs).
+
 ## Resolved decisions
 
 These follow directly from the steering files and the brief, so they are fixed here.

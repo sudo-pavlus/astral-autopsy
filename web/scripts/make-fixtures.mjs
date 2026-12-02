@@ -959,6 +959,162 @@ write("verdicts.json", "astral-autopsy/verdicts", {
   });
 }
 
+// ---------------------------------------------------------------- act 6: the Vigil (app R29)
+
+// Before go-live (what the real export writes now): live/index.json says not_started and names
+// live/detection.json by its hash; the detection numbers below are PLACEHOLDERS shaped like the export's.
+{
+  const claimRule = (id, name, share, annual, perDay, assets) => ({
+    rule_id: id, rule_name: name, active_share: share, active_share_display: `${(share * 100).toFixed(1)}%`,
+    claim: { annual, annual_display: `${(annual * 100).toFixed(2)}% a year`, per_day: perDay, per_day_display: `${(perDay * 100).toFixed(4)}% a day`, source_text: "FIXTURE: placeholder source" },
+    assets: Object.fromEntries(Object.entries(assets).map(([a, [n, ya, yc]]) => [a, {
+      n_star: n, n_star_display: n.toLocaleString("en-US"), years_active: ya, years_active_display: Math.round(ya).toLocaleString("en-US"),
+      years_calendar: yc, years_calendar_display: Math.round(yc).toLocaleString("en-US"),
+      label_text: `${n.toLocaleString("en-US")} days: about ${Math.round(ya).toLocaleString("en-US")} years in the fixture rule's window` + (yc !== ya ? `, about ${Math.round(yc).toLocaleString("en-US")} calendar years` : ""),
+      text: `FIXTURE: the placeholder claim for ${id} would need at least ${n.toLocaleString("en-US")} days in the rule's window.`,
+    }])),
+    text: null,
+  });
+  const NO_CLAIM = "No published effect size exists for this rule; the vigil can only report its detection limit.";
+  const det = {
+    status: "not_started", power_z: 2.8, trading_days_per_year: 252,
+    sigma: { BTCUSDT: { value: 0.036, display: "3.60% a day", source_text: "FIXTURE: placeholder spread" }, ETHUSDT: { value: 0.047, display: "4.70% a day", source_text: "FIXTURE: placeholder spread" } },
+    formula_text: "FIXTURE: Days needed = (2.8 × the coin's daily spread / the claimed daily edge)², counted in days the rule holds a position.",
+    few_weeks_text: "A few weeks of new days prove nothing about an effect as small as the studies claim.",
+    few_weeks: {
+      BTCUSDT: { n: 28, mde: 0.019, mde_display: "1.90% a day", text: "FIXTURE: after 28 days with an open position, the smallest edge this kind of test could see on Bitcoin is about 1.90% a day." },
+      ETHUSDT: { n: 28, mde: 0.0249, mde_display: "2.49% a day", text: "FIXTURE: after 28 days with an open position, the smallest edge this kind of test could see on Ether is about 2.49% a day." },
+    },
+    axis: { scale: "log10", min: 10, max: 1000000, ticks: [10, 100, 1000, 10000, 100000, 1000000], ticks_display: ["10", "100", "1,000", "10,000", "100,000", "1,000,000"], label_text: "days needed (log scale)",
+      markers: [{ n: 28, label_text: "four weeks" }, { n: 365, label_text: "one year" }] },
+    rules: [
+      claimRule("fixture-waxing-moon-long", RULE_NAME["fixture-waxing-moon-long"], 0.5, 0.05, 0.00019841, { BTCUSDT: [258000, 706.85, 1413.7], ETHUSDT: [440000, 1205.48, 2410.96] }),
+      claimRule("fixture-mercury-retrograde-short", RULE_NAME["fixture-mercury-retrograde-short"], 0.2, 0.0333, 0.00013214, { BTCUSDT: [580000, 1589.04, 7945.2], ETHUSDT: [990000, 2712.33, 13561.64] }),
+      { rule_id: "fixture-jupiter-saturn-trine-long", rule_name: RULE_NAME["fixture-jupiter-saturn-trine-long"], active_share: 0.0233, active_share_display: "2.3%", claim: null, assets: null, text: NO_CLAIM },
+    ],
+    machine_text: "The Machine has no published effect size either; the Vigil can only report its detection limit.",
+    disclaimer: { full: DISCLAIMER, short: "Entertainment only. Not financial advice. Paper trading only." },
+  };
+  write("live/detection.json", "astral-autopsy/live-detection", det);
+  const detEntry = written.find((w) => w.path === "live/detection.json");
+  write("live/index.json", "astral-autopsy/live-index", {
+    status: "not_started", text: "The Vigil has not begun. It begins after the sealed years are opened.",
+    players_text: "FIXTURE: three players, the Astrologer's rules, the Machine, and Chance with one twin each.",
+    files: [{ path: "detection.json", sha256: detEntry.sha256, size: detEntry.bytes }],
+    disclaimer: { full: DISCLAIMER, short: "Entertainment only. Not financial advice. Paper trading only." },
+  });
+}
+
+// Live (only for tests and the dev-server fixture view, ?vigil-fixture): SYNTHETIC files shaped like
+// src/astral_autopsy/vigil.py's exports, every one stamped fixture: true. Days are made-up dates after
+// 2026-11-01; equity is a seeded walk, not a result. Covers: a Provisional tail, a pending Machine
+// decision on one coin, a liquidated 3x account, a Twin with its coin message, and the detection line.
+{
+  const LIVE_OUT = path.join(WEB, "tests/fixtures/live-on");
+  fs.rmSync(LIVE_OUT, { recursive: true, force: true });
+  fs.mkdirSync(LIVE_OUT, { recursive: true });
+  const lrand = mulberry32(20261205);
+  const lg = () => {
+    const u = Math.max(lrand(), 1e-12);
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * lrand());
+  };
+  const G = "2026-12-05";
+  const N = 41; // Day G (Day 0) .. G + 40
+  const days = Array.from({ length: N }, (_, i) => dayStr(dayNum(G) + i));
+  const nFinal = 27; // Days 1..26 Final, 27..40 Provisional (their funding month is not published)
+  const provisional = days.map((_, i) => i > 0 && i >= nFinal);
+  const STAMP = "FIXTURE DATA — not results";
+  const ids = ["astrologer|fixture-waxing-moon-long", "astrologer|fixture-mercury-retrograde-short", "machine|machine",
+    "chance|fixture-waxing-moon-long", "chance|fixture-mercury-retrograde-short", "chance|machine", "reference|buy-and-hold"];
+  const kindOf = (id) => {
+    const [o, r] = id.split("|");
+    return { kind: o, twin_of: o === "chance" ? (r === "machine" ? "machine|machine" : `astrologer|${r}`) : null };
+  };
+  const common = { schema_version: 1, live_build_id: crypto.createHash("sha256").update("fixture live build").digest("hex"), fixture: true, fixture_text: STAMP, disclaimer: DISCLAIMER.join(" ") };
+  const files = [];
+  const writeLive = (rel, obj) => {
+    const text = canonical(obj) + "\n";
+    fs.mkdirSync(path.dirname(path.join(LIVE_OUT, rel)), { recursive: true });
+    fs.writeFileSync(path.join(LIVE_OUT, rel), text);
+    const buf = Buffer.from(text, "utf8");
+    return { path: rel, sha256: crypto.createHash("sha256").update(buf).digest("hex"), size: buf.length };
+  };
+  const assetsIdx = {};
+  const det = { ...common, schema: "live-detection", power_z: 2.8, trading_days_per_year: 252,
+    sigma: { BTCUSDT: { value: 0.036, source: "fixture" }, ETHUSDT: { value: 0.047, source: "fixture" } }, assets: {}, claims: [] };
+  const tom = { ...common, schema: "live-tomorrow", assets: {} };
+  for (const a of ["BTCUSDT", "ETHUSDT"]) {
+    const players = ids.map((id) => {
+      const held = days.map((_, i) => (i === 0 ? "FLAT" : id.includes("mercury") ? (i % 13 < 4 ? (id.startsWith("chance") ? "LONG" : "SHORT") : "FLAT") : (Math.floor(i / 7) % 2 ? "SHORT" : "LONG")));
+      if (id === "reference|buy-and-hold") held.fill("LONG", 1);
+      const equity = {}, liquidation = {}, latest = {}, trades = {};
+      for (const L of ["1", "2", "3"]) {
+        const eq = [10000];
+        let dead = -1;
+        for (let i = 1; i < N; i++) {
+          const r = held[i] === "FLAT" ? 0 : (held[i] === "LONG" ? 1 : -1) * +L * 0.03 * lg();
+          let v = dead >= 0 ? 0 : eq[i - 1] * (1 + r);
+          // one liquidated 3x account on BTCUSDT (the Machine), on Day 18
+          if (a === "BTCUSDT" && id === "machine|machine" && L === "3" && i >= 18) { v = 0; if (dead < 0) dead = i; }
+          eq.push(round(Math.max(0, v), 4));
+        }
+        equity[L] = eq;
+        liquidation[L] = dead >= 0 ? { day_utc: days[dead], position: held[dead], text: `FIXTURE: liquidated on ${days[dead]} at 3x; the account stays at zero.` } : null;
+        latest[L] = { equity: eq[N - 1], display: `${(eq[N - 1] / 10000).toFixed(3)}x` };
+        trades[L] = [];
+      }
+      return { id, ...kindOf(id), equity, liquidation, latest, trades, held };
+    });
+    const doc = { ...common, schema: "live-asset", asset: a, days, provisional, last_candle_day: days[N - 1], last_final_day: days[nFinal - 1],
+      equity_unit: "account equity in USDT-equivalent paper units; starting stake 10000", players };
+    files.push(writeLive(`${a}.json`, doc));
+    const tip = crypto.createHash("sha256").update(`fixture tip ${a}`).digest("hex");
+    assetsIdx[a] = { entries: 400 + (a === "BTCUSDT" ? 1 : 0), chain_tip: tip, last_candle_day: days[N - 1], last_final_day: days[nFinal - 1],
+      ledger: { path: `ledger/${a}.jsonl`, sha256: tip, size: 123456 } };
+    const finalDays = days.slice(1, nFinal);
+    det.assets[a] = { players: ids.filter((id) => id !== "reference|buy-and-hold").map((id) => {
+      const n = finalDays.map((_, i) => (id.includes("mercury") ? Math.floor((i + 1) * 0.3) : i + 1));
+      const sig = a === "BTCUSDT" ? 0.036 : 0.047;
+      const mde = n.map((k) => (k === 0 ? null : round((2.8 * sig * 100) / Math.sqrt(k), 6)));
+      const last = mde[mde.length - 1];
+      return { id, days: finalDays, n, mde_pct: mde, current: { n: n[n.length - 1], mde_pct: last, display: last == null ? "none yet" : `${last.toFixed(2)}%`,
+        text: `FIXTURE: after ${n[n.length - 1]} final days with an open position, this vigil cannot see an edge smaller than ${last == null ? "any" : last.toFixed(2) + "%"} per day for this account. A few weeks of trading cannot show an effect of the size claimed in the literature.` } };
+    }) };
+    const next = dayStr(dayNum(days[N - 1]) + 1);
+    const sky = { day_utc: next, sign: {}, deg10: {}, retro: {}, moon_phase_deg: Math.round(elong(dayNum(next) - T0)) % 360 };
+    for (const [id] of BODIES) {
+      const l = lon10(id, dayNum(next) - T0);
+      sky.sign[id] = Math.floor(l / 300);
+      sky.deg10[id] = l % 300;
+      if (id !== "sun" && id !== "moon") sky.retro[id] = isRetro(id, dayNum(next) - T0) ? 1 : 0;
+    }
+    sky.moon_phase_name = Math.floor((2 * sky.moon_phase_deg + 45) / 90) % 8;
+    tom.assets[a] = { decision_day_utc: next, decision_instant_utc: `${dayStr(dayNum(next) + 1)}T00:00:00Z`, fill: `open of ${dayStr(dayNum(next) + 1)}`, sky,
+      players: ids.filter((id) => id !== "reference|buy-and-hold").map((id) => {
+        if (id.includes("machine") && a === "ETHUSDT") return { id, status: "pending", waits_for: `${a}-1d-2027-01-01.zip` };
+        if (id === "chance|fixture-mercury-retrograde-short") {
+          const message = `fixture-salt|${a}|fixture-mercury-retrograde-short|${next}`;
+          const digest = crypto.createHash("sha256").update(message).digest("hex");
+          const pos = digest.slice(0, 2) >= "80" ? "LONG" : "SHORT";
+          return { id, status: "decided", position: pos, source: "astrologer|fixture-mercury-retrograde-short", coin: { message, digest },
+            text: `FIXTURE: for ${next} a window of astrologer|fixture-mercury-retrograde-short opens; the coin decides the twin's side: sha256 of "${message}" is ${digest}, so the twin holds ${pos}.` };
+        }
+        const pos = id.includes("mercury") ? "SHORT" : id.startsWith("chance") ? "SHORT" : "LONG";
+        return { id, status: "decided", position: pos, text: `FIXTURE: for ${next} ${id} holds ${pos}, a placeholder reason.` };
+      }) };
+  }
+  det.claims = [
+    { rule_id: "fixture-waxing-moon-long", claim: { annual: 0.05, source: "fixture", per_day: 0.00019841, per_day_display: "0.0198%" }, active_share: 0.5, assets: {} },
+    { rule_id: "fixture-mercury-retrograde-short", claim: null, text: "No published effect size exists for this rule; the vigil can only report its detection limit." },
+  ];
+  files.push(writeLive("tomorrow.json", tom));
+  files.push(writeLive("detection.json", det));
+  files.sort((x, y) => (x.path < y.path ? -1 : 1));
+  writeLive("index.json", { ...common, schema: "live-index", status: "live", goes_live_on: G, live_start: days[1], ends_on: null,
+    prereg: { path: "rules/vigil.yaml", sha256: crypto.createHash("sha256").update("fixture prereg").digest("hex") }, assets: assetsIdx, files });
+  console.log(`make-fixtures: wrote ${files.length + 1} live fixture files to tests/fixtures/live-on (fixture: true)`);
+}
+
 // ---------------------------------------------------------------- manifest.json (last)
 
 written.sort((a, b) => (a.path < b.path ? -1 : 1));

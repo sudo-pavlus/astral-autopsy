@@ -11,6 +11,7 @@ import "./styles/plates.css";
 import "./styles/sound.css";
 import "./styles/sky-map.css";
 import "./styles/machine.css";
+import "./styles/vigil.css";
 
 import { byId } from "./el";
 import type { DataError } from "./data/guards";
@@ -24,6 +25,7 @@ import { initChance } from "./acts/chance";
 import { initClosing } from "./acts/closing";
 import { initMachine } from "./acts/machine";
 import { initSummoning } from "./acts/summoning";
+import { initVigil } from "./acts/vigil";
 import { errorBlock } from "./components/status";
 
 const store = createStore();
@@ -83,6 +85,7 @@ async function boot(): Promise<void> {
   initMachine(loader, store);
   initChance({ loader, store });
   initAutopsy(loader, store);
+  initVigil();
   initClosing(loader);
 }
 

@@ -26,20 +26,20 @@ describe("static shell (index.html)", () => {
 
   it("has one h1, one h2 per act, the act anchors and a noscript block", () => {
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
-    for (const id of ["summoning", "astrologer", "machine", "chance", "autopsy", "belief", "closing"]) {
+    for (const id of ["summoning", "astrologer", "machine", "chance", "autopsy", "belief", "vigil", "closing"]) {
       expect(html).toContain(`id="${id}"`);
       expect(html).toContain(`href="#${id}"`);
     }
-    for (const id of ["summoning-title", "astrologer-title", "machine-title", "chance-title", "autopsy-title"]) {
+    for (const id of ["summoning-title", "astrologer-title", "machine-title", "chance-title", "autopsy-title", "vigil-title"]) {
       expect(html).toMatch(new RegExp(`<h2 class="act__title" id="${id}"`));
     }
     expect(html).toContain("<noscript>");
     expect(html).toContain("Skip to content");
-    expect(html.match(/Skip this act/g)?.length).toBe(5);
+    expect(html.match(/Skip this act/g)?.length).toBe(6);
   });
 
   it("shows the short disclaimer at the end of every act", () => {
-    expect(html.match(/<footer class="act__foot"><p>Entertainment only\. Not financial advice\. Paper trading only\./g)?.length).toBe(5);
+    expect(html.match(/<footer class="act__foot"><p>Entertainment only\. Not financial advice\. Paper trading only\./g)?.length).toBe(6);
   });
 
   it("stages act 3 as five Steps on one Stage, labels the in-sample plates and links the Machine's certificates", () => {

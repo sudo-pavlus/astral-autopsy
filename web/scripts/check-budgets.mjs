@@ -84,6 +84,10 @@ if (fs.existsSync(manifestPath)) {
     [/^machine\/act3\.json$/, 135, 27, true],
     [/^menu\/index\.json$/, 40, 8, false],
     [/^menu\/combos\/[^/]+\.json$/, 80, 25, true],
+    // act 6 before go-live (export R29 / app R29: first real export + 25 %, rounded up). The live
+    // state's files get their budgets from the Vigil's first real export (app design, "Act 6").
+    [/^live\/index\.json$/, 2, 1, false],
+    [/^live\/detection\.json$/, 8, 3, false],
   ];
   const dataFiles = all.filter((r) => r.startsWith("data/")).map((r) => r.slice(5));
   let totalRaw = 0, totalGz = 0;
