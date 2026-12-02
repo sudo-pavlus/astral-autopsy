@@ -9,6 +9,11 @@ on:
     paths:
       - "web/**"
       - ".github/workflows/pages.yml"
+  # A push made with the default GITHUB_TOKEN (the Vigil's daily commit) does not start other workflows, so the
+  # site is rebuilt when the vigil workflow completes.
+  workflow_run:
+    workflows: [vigil]
+    types: [completed]
   workflow_dispatch:
 
 permissions:

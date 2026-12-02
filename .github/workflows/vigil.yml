@@ -1,0 +1,60 @@
+# The Vigil (act 6): one paper-trading day at a time, after the single final evaluation.
+# NOT LIVE YET. Manual start only. The daily schedule below stays commented out until the owner has committed
+# rules/vigil.yaml (see docs/VIGIL-GO-LIVE.md) and approved the go-live.
+#
+# Data: data.binance.vision only (spot daily klines with .CHECKSUM, futures/um monthly funding with .CHECKSUM),
+# plus the JPL de421 ephemeris. api.binance.com and fapi.binance.com answer 451 on GitHub runners and are not used.
+# Funding is monthly: every day of the current month stays provisional (dashed on the site, never in the ledger)
+# until that month's funding file lands. No secrets, no keys, no order endpoints. The default GITHUB_TOKEN commits
+# only the ledger and the live exports.
+name: vigil
+
+on:
+  workflow_dispatch:
+  # Enable only after the owner approves the go-live (docs/VIGIL-GO-LIVE.md). Daily candles are published about
+  # two hours after the UTC day closes, so the job runs at 03:30 UTC; a missing file is a no-op and is retried the
+  # next day.
+  # schedule:
+  #   - cron: "30 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vigil
+  cancel-in-progress: false
+
+jobs:
+  live-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.12"
+      - name: Refuse to run before go-live
+        run: |
+          test -f rules/vigil.yaml || { echo "rules/vigil.yaml is missing: the Vigil has not gone live."; exit 1; }
+      - name: Install the locked environment
+        run: uv sync --frozen
+      - name: Restore the download cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            data/live-cache
+            ~/.cache/astral_autopsy
+          key: vigil-cache-${{ github.run_id }}
+          restore-keys: vigil-cache-
+      - name: Append the new day(s)
+        run: uv run python -m astral_autopsy live-update
+      - name: Commit the ledger and the live exports
+        run: |
+          git config user.name "vigil-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/data/live
+          if git diff --cached --quiet; then echo "No new day."; exit 0; fi
+          git commit -m "Vigil: append $(date -u +%F) run"
+          git push
