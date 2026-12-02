@@ -358,7 +358,9 @@ class NullResult:
     n_admissible: int
     n_liquidated: int
     min_shift_days: int = MIN_SHIFT_DAYS
-    max_shift_correlation: float = MAX_SHIFT_CORRELATION
+    max_shift_correlation: float | None = MAX_SHIFT_CORRELATION  # None for a label null (machine A10)
+    details: Mapping[str, Any] | None = None  # optional method details (label null: scheme, sklearn version)
+    cloud_codes: np.ndarray | None = None  # label null: codes of the first CLOUD_SAMPLE_SIZE draws; not exported here
 
     @property
     def n_null(self) -> int:
@@ -382,10 +384,12 @@ class NullResult:
             "n_admissible": int(self.n_admissible),
             "n_liquidated": int(self.n_liquidated),
             "min_shift_days": int(self.min_shift_days),
-            "max_shift_correlation": float(self.max_shift_correlation),
+            "max_shift_correlation": None if self.max_shift_correlation is None else float(self.max_shift_correlation),
             "offsets": [int(x) for x in self.offsets.tolist()],
             "sharpes": [_f(x) for x in self.sharpes.tolist()],
         }
+        if self.details is not None:  # absent for the circular-shift null: its output is unchanged
+            out["details"] = _plain(dict(self.details))
         out.update(_plain(self.summary()))
         return out
 
@@ -422,6 +426,57 @@ def null_equity_curves(
     out[:, 0] = e0
     out[:, 1:] = e0 * np.cumprod(1.0 + R, axis=1)
     return out
+
+
+def label_shuffle_null(X: pd.DataFrame, y: pd.Series, *, real_codes: np.ndarray, plan: Any = None,
+                       min_rows: int | None = None) -> NullFn:
+    """Chance for the Machine (machine Req 10.8): label-rotated walk-forward retrainings.
+
+    Returns ``null_fn(codes, market, cfg, test_key, *, n_null=N_NULL) -> NullResult``. The numerators
+    are drawn from the report's per-Test Generator; every draw retrains the complete walk-forward on
+    the same Feature matrix with each Training window's Labels rotated, and all draws go through one
+    batched ``engine.returns_fast``. ``plan`` and ``min_rows`` exist for short synthetic tests only.
+    """
+    from astral_autopsy import machine  # report depends on machine (structure steering); lazy: sklearn is heavy
+
+    real = np.asarray(real_codes)
+    if real.ndim != 1 or not np.issubdtype(real.dtype, np.integer) or (real.size and (real.min() < -1 or real.max() > 1)):
+        raise ValueError("real_codes must be a 1D integer array in {-1, 0, 1}")
+    real = _ro(real.astype(np.int8))
+    kw: dict[str, Any] = {}
+    if plan is not None:
+        kw["plan"] = plan
+    if min_rows is not None:
+        kw["min_rows"] = min_rows
+
+    def null_fn(codes: np.ndarray, market: MarketArrays, cfg: EngineConfig, key: str, *,
+                n_null: int = N_NULL) -> NullResult:
+        expected = np.maximum(real, 0).astype(np.int8) if cfg.mode == "spot" else real
+        c = np.asarray(codes)
+        if c.shape != expected.shape or not np.array_equal(c, expected):
+            diff = np.flatnonzero(c != expected) if c.shape == expected.shape else np.array([0])
+            raise ValueError(
+                f"{key}: codes differ from the Machine's real_codes after the {cfg.mode} mapping "
+                f"(first difference at Day {int(diff[0])})"
+            )
+        rng = np.random.default_rng(test_seed_sequence(key))
+        U = machine.rotation_numerators(rng, n_null)
+        null, _ = machine.null_codes(X, y, U, **kw)
+        R = engine.returns_fast(market, null, cfg)
+        S = sharpe(R)
+        details = MappingProxyType({
+            "scheme": machine.NULL_SCHEME,
+            "rotation_denominator": machine.ROTATION_DENOMINATOR,
+            "sklearn_version": machine.SKLEARN_VERSION,
+        })
+        return NullResult(
+            method=machine.NULL_METHOD, sharpes=_ro(S), offsets=_ro(U),
+            n_admissible=machine.ROTATION_U_MAX - machine.ROTATION_U_MIN + 1, n_liquidated=_liquidated_rows(R),
+            min_shift_days=machine.MIN_ROTATION_DAYS, max_shift_correlation=None, details=details,
+            cloud_codes=_ro(null[:CLOUD_SAMPLE_SIZE]),
+        )
+
+    return null_fn
 
 
 # ---------------------------------------------------------------------------- detection limits (Req 9)

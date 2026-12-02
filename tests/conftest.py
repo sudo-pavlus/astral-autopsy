@@ -40,17 +40,30 @@ def _network_disabled(*args, **kwargs):
     raise RuntimeError("network disabled in tests")
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "calibration: long null-calibration runs on synthetic data; collected only with -m calibration",
+    )
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Mark every test that needs the real ephemeris, and every integration test, as ``slow``.
 
     The on-save hook runs ``pytest -q -m "not slow"``; the full ``pytest -q`` still runs everything.
     Tests that do not use the fixture but are slow for other reasons carry an explicit
-    ``@pytest.mark.slow`` in their module.
+    ``@pytest.mark.slow`` in their module. Calibration tests (minutes long) are deselected, not
+    skipped, unless the ``-m`` expression names ``calibration``.
     """
     slow = pytest.mark.slow
     for item in items:
         if "ephemeris" in getattr(item, "fixturenames", ()) or item.get_closest_marker("integration"):
             item.add_marker(slow)
+    if "calibration" not in (config.getoption("markexpr", "") or ""):
+        dropped = [i for i in items if i.get_closest_marker("calibration")]
+        if dropped:
+            config.hook.pytest_deselected(items=dropped)
+            items[:] = [i for i in items if not i.get_closest_marker("calibration")]
 
 
 @pytest.fixture(autouse=True)

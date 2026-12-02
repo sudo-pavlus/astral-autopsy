@@ -1141,7 +1141,8 @@ def test_report_module_purity() -> None:
         elif isinstance(node, ast.ImportFrom):
             mod = node.module or ""
             if mod == "astral_autopsy":
-                assert {a.name for a in node.names} <= {"engine", "market"}, mod
+                # machine: for label_shuffle_null only (report depends on machine, machine Req 1.1)
+                assert {a.name for a in node.names} <= {"engine", "market", "machine"}, mod
             else:
                 assert mod.split(".")[0] in stdlib | {"numpy", "pandas"} or mod in allowed_pkg, mod
     assert _forbidden_names(tree) == []
@@ -1354,3 +1355,92 @@ def test_iid_null_too_narrow_under_regimes() -> None:
     print(f"\ndrift regimes (300 rules): share p < 0.05 circular = {c_share:.4f}, i.i.d. = {i_share:.4f}")
     assert i_share > c_share
     assert 0.02 <= c_share <= 0.09
+
+
+# ============================================================================ machine: label_shuffle_null (machine Req 10.8, A10)
+# Synthetic data only; short test-only plan (first Model month 2020-07, 150-row minimum) passed explicitly.
+
+import machine_synth as ms  # noqa: E402
+from astral_autopsy import machine as M  # noqa: E402
+
+MKEY = "machine|machine|BTCUSDT|futures|1|dev|direction"
+
+
+def _machine_case(seed: int = 1, T: int = 500):
+    rng = np.random.default_rng(seed)
+    X = ms.synthetic_features(rng, T)
+    o = ms.synthetic_ohlcv(rng, T)
+    y = M.labels(o)
+    f = rs.make_funding(o.index, rng.normal(0.0003, 0.0002, T))
+    plan = M.refit_plan(X.index, first_month="2020-07", min_rows=150)
+    wf = M.walk_forward(X, y, plan=plan, min_rows=150)
+    return X, o, y, f, plan, wf
+
+
+def test_label_shuffle_null_fields() -> None:
+    X, o, y, f, plan, wf = _machine_case()
+    mkt = engine.prepare_market(o, f, FUT)
+    fn = R.label_shuffle_null(X, y, real_codes=wf.codes, plan=plan, min_rows=150)
+    null = fn(wf.codes, mkt, FUT, MKEY, n_null=12)
+    U = M.rotation_numerators(np.random.default_rng(R.test_seed_sequence(MKEY)), 12)
+    assert null.method == "label_shuffle" and null.n_null == 12
+    assert null.offsets.tolist() == U.tolist()
+    assert null.n_admissible == M.ROTATION_U_MAX - M.ROTATION_U_MIN + 1 == 835_617
+    assert null.min_shift_days == 30 and null.max_shift_correlation is None
+    assert dict(null.details) == {"scheme": "window_rotation", "rotation_denominator": 1_000_000,
+                                  "sklearn_version": M.SKLEARN_VERSION}
+    codes, _ = M.null_codes(X, y, U, plan=plan, min_rows=150)
+    Rm = engine.returns_fast(mkt, codes, FUT)
+    assert null.sharpes.tolist() == R.sharpe(Rm).tolist()
+    assert null.n_liquidated == int(np.count_nonzero((Rm == -1.0).any(axis=1)))
+    assert null.cloud_codes.shape == (12, 500) and null.cloud_codes.tolist() == codes.tolist()
+    assert not null.cloud_codes.flags.writeable and not null.sharpes.flags.writeable
+    d = null.to_dict()
+    assert json.loads(json.dumps(d, allow_nan=False)) == d
+    assert d["max_shift_correlation"] is None and d["details"]["scheme"] == "window_rotation"
+    assert "cloud_codes" not in d and d["offsets"] == U.tolist()
+    # determinism: a second evaluation with the same key gives the same values
+    assert fn(wf.codes, mkt, FUT, MKEY, n_null=12).sharpes.tolist() == null.sharpes.tolist()
+
+
+def test_label_shuffle_null_spot_mapping_and_mismatch() -> None:
+    X, o, y, f, plan, wf = _machine_case(seed=2)
+    fn = R.label_shuffle_null(X, y, real_codes=wf.codes, plan=plan, min_rows=150)
+    mkt = engine.prepare_market(o, f, SPOT)
+    key = MKEY.replace("futures", "spot")
+    null = fn(np.maximum(wf.codes, 0).astype(np.int8), mkt, SPOT, key, n_null=5)
+    assert null.n_null == 5 and null.offsets.tolist() != M.rotation_numerators(
+        np.random.default_rng(R.test_seed_sequence(MKEY)), 5).tolist()
+    bad = wf.codes.copy()
+    bad[300] = 1 if bad[300] != 1 else -1
+    with pytest.raises(ValueError, match="real_codes"):
+        fn(bad, engine.prepare_market(o, f, FUT), FUT, MKEY, n_null=5)
+    with pytest.raises(ValueError, match="real_codes"):
+        R.label_shuffle_null(X, y, real_codes=np.full(500, 2, np.int8))
+
+
+def test_machine_verdict_through_evaluate_rule() -> None:
+    X, o, y, f, plan, wf = _machine_case(seed=3)
+    fn = R.label_shuffle_null(X, y, real_codes=wf.codes, plan=plan, min_rows=150)
+    v = R.evaluate_rule(oracle="machine", rule_id="machine", asset="BTCUSDT", positions=M.to_signal(wf, X.index),
+                        ohlcv=o, funding=f, cfg=FUT, period="dev", null_fn=fn, n_null=8)
+    assert v.test_key == MKEY and v.null.method == "label_shuffle" and v.n_null == 8
+    (v2,), summ = R.apply_family([v])
+    assert v2.in_family and summ.m == 12 and MKEY not in summ.pending
+    d = v2.to_dict()
+    assert json.loads(json.dumps(d, allow_nan=False, sort_keys=True)) == d
+    assert d["null"]["max_shift_correlation"] is None
+
+
+def test_circular_null_dict_unchanged_by_machine_fields() -> None:
+    _, _, mkt = _market(300, seed=3)
+    codes = rs.random_run_codes(np.random.default_rng(3), 300, 5, 30)
+    d = R.circular_shift_null(codes, mkt, FUT, "k", n_null=20).to_dict()
+    assert "details" not in d and "cloud_codes" not in d and d["max_shift_correlation"] == 0.5
+
+
+def test_book_and_prophecy_keys_never_enter_the_family() -> None:
+    """Pre-registration C6: the Book and prophecy tests are a separate family; m stays 12."""
+    assert len(R.DEFAULT_FAMILY) == 12
+    for k in R.DEFAULT_FAMILY:
+        assert not k.startswith("book|") and "prophecy" not in k and "dev2223" not in k
