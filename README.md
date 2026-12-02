@@ -79,17 +79,7 @@ rules nobody can touch.
 
 ## How the autopsy works
 
-```mermaid
-flowchart LR
-    A["JPL ephemeris<br/>(Skyfield)"] --> B["Sky events<br/>phases, stations,<br/>aspects, eclipses"]
-    B --> C["Pre-registered rules<br/>→ daily LONG / FLAT / SHORT"]
-    D["Binance Vision<br/>daily candles + funding"] --> E["Paper engine<br/>next-open fills, costs,<br/>funding, liquidation"]
-    C --> E
-    E --> F["Chance<br/>1,000 shifted calendars"]
-    F --> G["Holm correction<br/>m = 12"]
-    G --> H["Death certificates<br/>+ detection limits"]
-    H --> I["Static JSON → web theatre"]
-```
+<p align="center"><img src="docs/readme/pipeline.svg" alt="The sky (JPL ephemeris, sky events, pre-registered rules) and the market (Binance Vision candles and funding) feed a paper engine; results face 1,000 Chance calendars and a Holm correction over 12 tests, become death certificates and are exported to the web theatre." width="100%"></p>
 
 - **No look-ahead.** The decision is taken at the day's close and filled at the next day's open, with 0.1%
   commission and 5 bps slippage per fill.

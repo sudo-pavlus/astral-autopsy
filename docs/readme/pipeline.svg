@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 360" width="920" height="360" role="img" aria-labelledby="t d">
+  <title id="t">How the autopsy works</title>
+  <desc id="d">The sky (JPL ephemeris to sky events to pre-registered rules) and the market (Binance Vision candles and funding) feed a paper engine. Its results are compared with 1,000 Chance calendars, corrected with Holm across 12 tests, written as death certificates and exported as static JSON to the web theatre.</desc>
+  <defs>
+    <radialGradient id="bg" cx="30%" cy="20%" r="90%">
+      <stop offset="0" stop-color="#1d1840"/>
+      <stop offset="1" stop-color="#0b0a1a"/>
+    </radialGradient>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#a89fc0"/>
+    </marker>
+    <style>
+      .box{fill:#15132b;stroke-width:1.6}
+      .h{font:600 15px Georgia,'Times New Roman',serif;fill:#f3ecff}
+      .s{font:12.5px Georgia,'Times New Roman',serif;fill:#a89fc0}
+      .lane{font:600 11px Georgia,serif;letter-spacing:.18em;fill:#6f6890}
+      .ln{stroke:#a89fc0;stroke-width:1.5;fill:none;marker-end:url(#a)}
+      .star{fill:#f3ecff}
+    </style>
+  </defs>
+  <rect width="920" height="360" rx="16" fill="url(#bg)"/>
+  <g class="star" opacity=".55">
+    <circle cx="70" cy="22" r="1"/><circle cx="210" cy="112" r=".8"/><circle cx="415" cy="18" r="1.1"/><circle cx="560" cy="120" r=".8"/>
+    <circle cx="795" cy="24" r="1"/><circle cx="880" cy="200" r=".9"/><circle cx="330" cy="215" r=".8"/><circle cx="610" cy="335" r="1"/>
+    <circle cx="140" cy="340" r=".8"/><circle cx="860" cy="330" r="1.1"/><circle cx="25" cy="200" r=".9"/><circle cx="455" cy="200" r=".7"/>
+  </g>
+
+  <text class="lane" x="36" y="42">THE SKY</text>
+  <text class="lane" x="36" y="158">THE MARKET</text>
+  <text class="lane" x="36" y="262">THE AUTOPSY</text>
+
+  <!-- sky lane -->
+  <rect class="box" x="36" y="52" width="180" height="62" rx="10" stroke="#e0c278"/>
+  <text class="h" x="126" y="78" text-anchor="middle">JPL ephemeris</text>
+  <text class="s" x="126" y="98" text-anchor="middle">real planet positions</text>
+
+  <rect class="box" x="256" y="52" width="180" height="62" rx="10" stroke="#e0c278"/>
+  <text class="h" x="346" y="78" text-anchor="middle">Sky events</text>
+  <text class="s" x="346" y="98" text-anchor="middle">phases, retrogrades, aspects</text>
+
+  <rect class="box" x="476" y="52" width="180" height="62" rx="10" stroke="#e0c278"/>
+  <text class="h" x="566" y="78" text-anchor="middle">Pre-registered rules</text>
+  <text class="s" x="566" y="98" text-anchor="middle">daily LONG / FLAT / SHORT</text>
+
+  <!-- market lane -->
+  <rect class="box" x="36" y="168" width="400" height="62" rx="10" stroke="#86a79e"/>
+  <text class="h" x="236" y="194" text-anchor="middle">Binance Vision, BTC and ETH</text>
+  <text class="s" x="236" y="214" text-anchor="middle">daily candles + historical funding, public files, no keys</text>
+
+  <!-- engine -->
+  <rect class="box" x="704" y="104" width="180" height="78" rx="10" stroke="#f3ecff"/>
+  <text class="h" x="794" y="134" text-anchor="middle">Paper engine</text>
+  <text class="s" x="794" y="154" text-anchor="middle">next-open fills, costs,</text>
+  <text class="s" x="794" y="171" text-anchor="middle">funding, liquidation</text>
+
+  <path class="ln" d="M216 83 H250"/>
+  <path class="ln" d="M436 83 H470"/>
+  <path class="ln" d="M656 83 C685 83 685 118 698 124"/>
+  <path class="ln" d="M436 199 H600 C680 199 685 170 698 164"/>
+
+  <!-- autopsy lane -->
+  <rect class="box" x="36" y="272" width="180" height="62" rx="10" stroke="#c9c3d6"/>
+  <text class="h" x="126" y="298" text-anchor="middle">Chance</text>
+  <text class="s" x="126" y="318" text-anchor="middle">1,000 shifted calendars</text>
+
+  <rect class="box" x="256" y="272" width="180" height="62" rx="10" stroke="#c9c3d6"/>
+  <text class="h" x="346" y="298" text-anchor="middle">Holm correction</text>
+  <text class="s" x="346" y="318" text-anchor="middle">12 tests, one family</text>
+
+  <rect class="box" x="476" y="272" width="180" height="62" rx="10" stroke="#c76552"/>
+  <text class="h" x="566" y="298" text-anchor="middle">Death certificates</text>
+  <text class="s" x="566" y="318" text-anchor="middle">cause + detection limit</text>
+
+  <rect class="box" x="704" y="272" width="180" height="62" rx="10" stroke="#9b86d9"/>
+  <text class="h" x="794" y="298" text-anchor="middle">Web theatre</text>
+  <text class="s" x="794" y="318" text-anchor="middle">static JSON, no live maths</text>
+
+  <path class="ln" d="M760 182 C760 262 300 246 204 268"/>
+  <path class="ln" d="M216 303 H250"/>
+  <path class="ln" d="M436 303 H470"/>
+  <path class="ln" d="M656 303 H698"/>
+</svg>
