@@ -63,6 +63,8 @@ export const ACT_COLOURS: Record<string, ActColour> = {
   chance: { cutoff: 300, voices: [0.22, 0.3, 0.12], air: 0.045 },
   // the lowest: the A1 voice, almost nothing above it
   autopsy: { cutoff: 220, voices: [0.62, 0.26, 0.06], air: 0.014 },
+  // a long night watch: low and still, a little air
+  vigil: { cutoff: 260, voices: [0.52, 0.28, 0.1], air: 0.03 },
   closing: { cutoff: 330, voices: [0.48, 0.28, 0.14], air: 0.02 },
 };
 export const DEFAULT_ACT = "opening";

@@ -5,7 +5,7 @@
  "lang": "en-gb",
  "model": "Kokoro-82M v1.0 (ONNX, kokoro-onnx model-files-v1.0)",
  "licence": "Apache-2.0",
- "script_sha256": "d5806d98d8ff469a0b6a09e808fa04090ca2af65f114f58c235a5c5ea11f09b9",
+ "script_sha256": "2dfd25c22732771c4d9e52cebb93eb65300e55067c37a19a6ae0c304e8b1aeb9",
  "sections": {
   "opening": {
    "src": "opening.mp3",
@@ -42,6 +42,12 @@
    "captions": "autopsy.json",
    "duration": 29.84,
    "bytes": 150236
+  },
+  "vigil": {
+   "src": "vigil.mp3",
+   "captions": "vigil.json",
+   "duration": 33.74,
+   "bytes": 169676
   },
   "closing": {
    "src": "closing.mp3",

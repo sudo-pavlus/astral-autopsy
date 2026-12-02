@@ -1,0 +1,31 @@
+{
+ "id": "vigil",
+ "duration": 33.74,
+ "cues": [
+  {
+   "start": 0.37,
+   "end": 4.66,
+   "text": "When the sealed years have spoken, the watch does not end."
+  },
+  {
+   "start": 5.25,
+   "end": 12.15,
+   "text": "Each night the oracles will place their bets again, on paper, for a day that has not yet come."
+  },
+  {
+   "start": 12.73,
+   "end": 20.61,
+   "text": "Chance keeps a twin beside each of them, and a public coin decides which way the twin will lean."
+  },
+  {
+   "start": 21.19,
+   "end": 27.84,
+   "text": "A few weeks prove nothing; a small effect would need more days than any of us will live."
+  },
+  {
+   "start": 28.43,
+   "end": 32.47,
+   "text": "So we keep the vigil, and let the days speak slowly."
+  }
+ ]
+}

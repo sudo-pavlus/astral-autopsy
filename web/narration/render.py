@@ -135,6 +135,13 @@ def main() -> None:
             (OUT / f"{sid}.json").write_text(json.dumps({"id": sid, "duration": duration, "cues": cues}, indent=1) + "\n")
             index["sections"][sid] = {"src": f"{sid}.mp3", "captions": f"{sid}.json", "duration": duration, "bytes": size}
     if not a.sample_dir:
+        if a.only and (OUT / "index.json").exists():
+            # keep the sections that were not re-rendered; their files are unchanged
+            old = json.loads((OUT / "index.json").read_text())
+            if (old.get("voice"), old.get("treatment"), old.get("speed")) == (a.voice, a.treatment, a.speed):
+                merged = {**old.get("sections", {}), **index["sections"]}
+                order = list(sections)
+                index["sections"] = {k: merged[k] for k in order if k in merged}
         (OUT / "index.json").write_text(json.dumps(index, indent=1) + "\n")
 
 

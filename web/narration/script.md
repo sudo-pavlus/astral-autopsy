@@ -40,6 +40,13 @@ Every oracle must clear the same bar: beat Chance clearly on the years it was te
 Then the sealed years, which no oracle has ever seen, are opened once, and only once.
 Whatever they hold, the verdict is written by the numbers, never by us.
 
+## vigil
+When the sealed years have spoken, the watch does not end.
+Each night the oracles will place their bets again, on paper, for a day that has not yet come.
+Chance keeps a twin beside each of them, and a public coin decides which way the twin will lean.
+A few weeks prove nothing; a small effect would need more days than any of us will live.
+So we keep the vigil, and let the days speak slowly.
+
 ## closing
 The candles burn low.
 Everything you saw was computed in advance, from public prices and the true positions of the planets.

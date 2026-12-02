@@ -12,7 +12,7 @@ import { createPrefs } from "./prefs";
 import type { ContextLike, Timers } from "./types";
 
 /** The sections that have a narration and a drone colour, in page order. */
-const SECTIONS = ["opening", "summoning", "astrologer", "machine", "chance", "autopsy", "closing"];
+const SECTIONS = ["opening", "summoning", "astrologer", "machine", "chance", "autopsy", "vigil", "closing"];
 
 const timers: Timers = {
   set: (fn, ms) => window.setTimeout(fn, ms),
