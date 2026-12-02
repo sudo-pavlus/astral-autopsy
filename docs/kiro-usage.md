@@ -121,3 +121,20 @@ Machine track's unused credits (owner, via the main session).
 **Totals after the pause:** design 8 invocations / about 834 credits (borrowing from the Machine's unused credits, as
 the owner allowed); Machine 6 / about 424; Vigil 4 / about 246; together 18 invocations, about 1504 credits
 (ceiling about 2400).
+
+### Final-run round (2026-12-02 evening; budget 6 invocations / about 500 credits)
+
+The orchestrator wrote the GitHub Pages workflow itself (Kiro's agent cannot write `.github/`): every action
+pinned to a full commit SHA (actions/setup-node v7.1.0 rather than v7.2.0, released the same day), contents read for
+the build, pages and id-token write for the deploy job only, no secrets, `ASTRAL_REQUIRE_DATA=1`. The build was
+served under `/astral-autopsy/` and the screenshot script ran against it: no 404, every data, live and narration
+request under the subpath (`docs/screenshots/design/08-pages-subpath-*.jpg`). The act-6 narration was rendered by
+the orchestrator in the chosen voice (bm_george, candle); `render.py --only` now keeps the other sections.
+
+| # | Run | Kiro feature | Prompt gist | What Kiro got wrong / how it was caught |
+|---|---|---|---|---|
+| k02 | the final evaluation command, built and never run | Spec (report Requirement 12.4–12.6, machine A3, vigil record), custom agent | `final` refuses without the full owner flag, with an existing final file, with a dirty tree or changed rules; one function with `unseal_test=True`; only the pinned statistics; writes the results and a record with its sha256; tests on synthetic data only. | Kiro turned off argparse's prefix matching so an abbreviated owner flag is refused, and added a drift guard: the continued Machine walk-forward must reproduce the committed development codes or the run stops. It edited the Vigil's seal test to exempt `final.py` and said so; the round-1 market test that forbade the opt-in anywhere then failed in the orchestrator's full run, and the orchestrator narrowed it to exactly `final.py`'s two loader calls (report Requirement 12.4 anticipated this one exception). |
+| k03 | final hardening + the export's pickup | Spec (report final section), custom agent | Market-file checksums in the record, an Astrologer drift guard, 2x/3x test-period equity as display only, the export fills the sealed blocks from a checked final file and stays byte-identical without one. | Kiro chose the guard's source honestly (the published run files, because no `results/` file holds daily positions) and said the evaluated-state size budget is an estimate to be reset from the first real export. It did not update the export spec, and the run/Chance charts do not yet draw test-period curves (the data is exported). The orchestrator re-checked: the build is byte-identical to `web/data`, `unseal_test=True` appears only in `final.py`, full suite 1032 passed, web 205 passed. |
+
+**This round:** 2 invocations, about 106 credits. **All rounds since round 3 began:** design about 834, Machine
+about 424, Vigil about 246, final round about 106: about 1610 credits in 20 invocations (ceiling about 2400).
