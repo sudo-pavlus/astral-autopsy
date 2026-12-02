@@ -64,13 +64,42 @@ SCHEMA_RULES = "astral-autopsy/astrologer-rules"
 SCHEMA_RUN = "astral-autopsy/run"
 SCHEMA_CHANCE = "astral-autopsy/chance"
 SCHEMA_VERDICTS = "astral-autopsy/verdicts"
+SCHEMA_SKY_CHART = "astral-autopsy/sky-chart"
+# The d3-celestial licence travels as plain text next to the chart (BSD-3-Clause, clause 2). It is the
+# only Data file that is not JSON: it has no envelope, and its bytes are the catalogue's LICENSE file.
+SCHEMA_LICENCE = "astral-autopsy/licence-text"
+CHART_PATH = "sky/chart.json"
+LICENCE_PATH = "sky/LICENSE-d3-celestial.txt"
+TEXT_SCHEMAS = frozenset({SCHEMA_LICENCE})
+
+# Sky chart (design R26): fixed before any chart was drawn; astronomy only, never tuned on a result.
+# Kept out of BuildConfig on purpose: adding them there would change config_sha256 and therefore the
+# build_id of every existing Data file.
+CATALOGUE_DIR = "data/catalogue/d3-celestial"
+CATALOGUE_FILES = ("stars.6.json", "constellations.lines.json", "constellations.json", "LICENSE")
+CHART_FRAME = "geocentric apparent ecliptic of date"
+CHART_STAR_EPOCH = "2022-01-01T00:00:00Z"
+CHART_MAG_MAX = 4.5
+CHART_LAT_MIN_DEG = -40.0
+CHART_BODIES = ("moon", "mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto")
+CHART_NOTES = (
+    "Stars and constellation lines come from d3-celestial (BSD-3-Clause, see sky/LICENSE-d3-celestial.txt), "
+    "whose star data derive from XHIP (Anderson and Francis 2012). Their J2000 positions were converted once, "
+    "at star_epoch, to the ecliptic of date with Skyfield's ecliptic_frame (precession and nutation), the frame "
+    "of the planets in the sky-year files. Proper motion, annual aberration and parallax are ignored; each "
+    "moves a bright star by less than 0.02 degrees here. Values are tenths of a degree (lon10, lat10), tenths "
+    "of a magnitude (mag10) and the B-V colour index times 100 (bv100, null when unknown). bodies.lat10 holds "
+    "the ecliptic latitudes of the Moon and the planets at 00:00 UTC of each development-period day; their "
+    "longitudes, retrograde flags and the Moon's phase are in the sky-year files."
+)
 
 SEALED: Mapping[str, str] = {"status": "sealed"}
 
 # Per-file Budgets (raw KB, gzip KB), sealed state; 1 KB = 1024 bytes (design R21). Mirrors the app
 # design's budget table; a change here must be made there in the same change (owner decision 1).
 # manifest.json and chance/astrologer/* were raised after the first real export to the measured size
-# plus 25 %, rounded up to the next KB (manifest 10/3 -> 17/6, Chance 100/35 -> 142/55).
+# plus 25 %, rounded up to the next KB (manifest 10/3 -> 17/6, Chance 100/35 -> 142/55). sky/chart.json
+# (R26) was set the same way from its first real export: 74 160 B raw / 14 894 B gzip -> 91 / 19 KB.
 BUDGETS: tuple[tuple[str, int, int], ...] = (
     (r"manifest\.json", 17, 6),
     (r"sky/index\.json", 4, 1),
@@ -81,6 +110,8 @@ BUDGETS: tuple[tuple[str, int, int], ...] = (
     (r"runs/astrologer/[^/]+/[^/]+\.json", 120, 35),
     (r"chance/astrologer/[^/]+/[^/]+\.json", 142, 55),
     (r"verdicts\.json", 80, 20),
+    (r"sky/chart\.json", 91, 19),
+    (r"sky/LICENSE-d3-celestial\.txt", 2, 1),
 )
 GZIP_LEVEL = 6
 
@@ -197,6 +228,23 @@ def _parse_day(s: str) -> datetime:
 
 
 @dataclass(frozen=True)
+class SkyChartInputs:
+    """Inputs of ``sky/chart.json`` (design R26): the parsed catalogue and the bodies' latitudes.
+
+    ``stars``, ``lines`` and ``names`` are the parsed d3-celestial GeoJSON documents; ``licence`` the
+    exact bytes of its LICENSE; ``body_lats`` maps each of ``CHART_BODIES`` to its ecliptic latitudes
+    (degrees) at 00:00 UTC of each day of the export period, from ``sky.ecliptic_latitudes``.
+    """
+
+    stars: Mapping[str, Any]
+    lines: Mapping[str, Any]
+    names: Mapping[str, Any]
+    licence: bytes
+    catalogue_sha256: str
+    body_lats: Mapping[str, np.ndarray]
+
+
+@dataclass(frozen=True)
 class BuildInputs:
     """Everything ``build_files`` needs; no ephemeris and no file handles (design "Public API")."""
 
@@ -218,6 +266,7 @@ class BuildInputs:
     market_files: tuple[tuple[str, str], ...]
     ephemeris_sha256: str
     versions: Mapping[str, str]
+    sky_chart: SkyChartInputs | None = None
 
     @property
     def stake(self) -> float:
@@ -910,6 +959,115 @@ def _sky_index_payload(cfg: BuildConfig) -> dict[str, Any]:
              "n_days": 366 if calendar.isleap(y) else 365}
             for y in cfg.sky_years
         ],
+    }
+
+
+# ------------------------------------------------------------------ sky chart (sky/chart.json, R26)
+
+
+def lat10_array(lats: np.ndarray) -> np.ndarray:
+    """``floor(lat × 10 + 0.5)`` as integers (tenths of a degree), the rounding of :func:`lon10_array`."""
+    return np.floor(np.asarray(lats, dtype=np.float64) * 10.0 + 0.5).astype(np.int64)
+
+
+def _tenths(x: Any) -> int:
+    """Decimal half-up of the shortest repr (or of the string itself) to tenths, as an integer."""
+    d = Decimal(x) if isinstance(x, str) else _dec(float(x))
+    with localcontext() as ctx:
+        ctx.prec = 60
+        return int((d * 10).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _hundredths(s: Any) -> int | None:
+    """B−V as integer hundredths, or None when the catalogue has no number."""
+    if s is None or isinstance(s, bool):
+        return None
+    try:
+        d = Decimal(str(s).strip())
+    except ArithmeticError:
+        return None
+    if not d.is_finite():
+        return None
+    with localcontext() as ctx:
+        ctx.prec = 60
+        return int((d * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _features(doc: Mapping[str, Any], name: str) -> list[Mapping[str, Any]]:
+    feats = doc.get("features") if isinstance(doc, Mapping) else None
+    if not isinstance(feats, list):
+        raise ValueError(f"{name}: not a GeoJSON FeatureCollection")
+    return feats
+
+
+def _convert(points: Sequence[Sequence[float]]) -> tuple[np.ndarray, np.ndarray]:
+    if not points:
+        return np.empty(0), np.empty(0)
+    a = np.asarray(points, dtype=np.float64)
+    return sky.j2000_to_ecliptic_of_date(a[:, 0], a[:, 1], _parse_instant(CHART_STAR_EPOCH))
+
+
+def _parse_instant(s: str) -> datetime:
+    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+def _sky_chart_payload(cfg: BuildConfig, chart: SkyChartInputs) -> dict[str, Any]:
+    """sky/chart.json: bright stars, constellation lines and labels on the ecliptic of date, plus the bodies'
+    daily ecliptic latitudes over the export period (development period only)."""
+    # ---- stars: magnitude limit first (on the catalogue value), then the latitude limit (unrounded)
+    rows = []
+    for f in _features(chart.stars, "stars.6.json"):
+        mag = f["properties"]["mag"]
+        if float(mag) <= CHART_MAG_MAX:
+            ra, dec = f["geometry"]["coordinates"][:2]
+            rows.append((float(mag), int(f["id"]), float(ra), float(dec), f["properties"].get("bv")))
+    rows.sort(key=lambda r: (r[0], r[1]))  # brightest first; ties by Hipparcos number
+    lon, lat = _convert([(r[2], r[3]) for r in rows])
+    l10, b10 = lon10_array(lon), lat10_array(lat)
+    stars = [
+        [int(l10[i]), int(b10[i]), _tenths(r[0]), _hundredths(r[4])]
+        for i, r in enumerate(rows) if lat[i] >= CHART_LAT_MIN_DEG
+    ]
+    # ---- constellation names and label points
+    names: dict[str, str] = {}
+    labels = []
+    feats = _features(chart.names, "constellations.json")
+    lon_l, lat_l = _convert([tuple(f["geometry"]["coordinates"][:2]) for f in feats])
+    for i, f in enumerate(feats):
+        cid, nm = str(f["id"]), str(f["properties"]["name"])
+        names[cid] = nm
+        if lat_l[i] >= CHART_LAT_MIN_DEG:
+            labels.append({"id": cid, "name": nm, "lon10": int(lon10_array(lon_l[i:i + 1])[0]),
+                           "lat10": int(lat10_array(lat_l[i:i + 1])[0]),
+                           "rank": int(f["properties"].get("rank", 3))})
+    # ---- stick figures: keep a line when one of its vertices reaches the map (lat >= the edge)
+    lines = []
+    for f in _features(chart.lines, "constellations.lines.json"):
+        geom = f["geometry"]
+        parts = geom["coordinates"] if geom["type"] == "MultiLineString" else [geom["coordinates"]]
+        segs = []
+        for part in parts:
+            lo, la = _convert([tuple(p[:2]) for p in part])
+            if lo.size >= 2 and (la >= CHART_LAT_MIN_DEG).any():
+                segs.append([[int(a), int(b)] for a, b in zip(lon10_array(lo), lat10_array(la))])
+        if segs:
+            cid = str(f["id"])
+            lines.append({"id": cid, "name": names.get(cid, cid), "segments": segs})
+    # ---- bodies: daily latitudes, export period only
+    lat10 = {}
+    for b in CHART_BODIES:
+        a = np.asarray(chart.body_lats[b], dtype=np.float64)
+        if a.shape != (cfg.n_days,):
+            raise ValueError(f"sky chart: {b} needs {cfg.n_days} daily latitudes, got {a.shape}")
+        lat10[b] = [int(v) for v in lat10_array(a)]
+    return {
+        "frame": CHART_FRAME, "star_epoch": CHART_STAR_EPOCH, "notes": CHART_NOTES,
+        "source": {"name": "d3-celestial by Olaf Frohn", "licence": "BSD-3-Clause", "licence_path": LICENCE_PATH,
+                   "catalogue_sha256": chart.catalogue_sha256},
+        "limits": {"mag_max": CHART_MAG_MAX, "lat_min_deg": CHART_LAT_MIN_DEG},
+        "stars": stars, "lines": lines, "labels": labels,
+        "bodies": {"start_day": cfg.period_start, "n_days": cfg.n_days, "instant_utc": cfg.sky_instant_utc,
+                   "lat10": lat10},
     }
 
 
@@ -1753,6 +1911,8 @@ def _manifest_payload(inputs: BuildInputs, files: Sequence[dict[str, Any]]) -> d
             "reference_report_sha256": inputs.reference_sha256, "ephemeris_sha256": inputs.ephemeris_sha256,
             "market_inputs_sha256": market_inputs_sha256(sorted(inputs.market_files)),
             "n_market_files": len(inputs.market_files), **{k: str(v) for k, v in inputs.versions.items()},
+            **({"catalogue_path": CATALOGUE_DIR, "catalogue_sha256": inputs.sky_chart.catalogue_sha256}
+               if inputs.sky_chart is not None else {}),
         },
         "disclaimer": {"full": list(DISCLAIMER_FULL), "short": DISCLAIMER_SHORT},
         "periods": {
@@ -1820,14 +1980,16 @@ def build_files(inputs: BuildInputs) -> dict[str, bytes]:
     docs["events/dev.json"] = (SCHEMA_EVENTS, _events_payload(
         cfg, inputs.events, inputs.rule_pairs, inputs.pair_orbs(), referenced_event_ids(run_docs), inputs.event_lons))
     docs["verdicts.json"] = (SCHEMA_VERDICTS, _verdicts_payload(inputs))
+    if inputs.sky_chart is not None:
+        docs[CHART_PATH] = (SCHEMA_SKY_CHART, _sky_chart_payload(cfg, inputs.sky_chart))
     out: dict[str, bytes] = {}
-    entries = []
+    if inputs.sky_chart is not None:
+        out[LICENCE_PATH] = bytes(inputs.sky_chart.licence)
     for path in sorted(docs):
         schema, payload = docs[path]
-        b = canonical_json(_envelope(schema, bid, payload))
-        out[path] = b
-        entries.append({"path": path, "schema": schema, "schema_version": SCHEMA_VERSION,
-                        "bytes": len(b), "sha256": sha256_hex(b)})
+        out[path] = canonical_json(_envelope(schema, bid, payload))
+    entries = [{"path": p, "schema": schema_for(p), "schema_version": SCHEMA_VERSION, "bytes": len(out[p]),
+                "sha256": sha256_hex(out[p])} for p in sorted(out)]
     out["manifest.json"] = canonical_json(_envelope(SCHEMA_MANIFEST, bid, _manifest_payload(inputs, entries)))
     return out
 
@@ -1839,8 +2001,10 @@ _SCHEMA_OF = (
     (r"events/dev\.json", SCHEMA_EVENTS), (r"market/dev\.json", SCHEMA_MARKET),
     (r"astrologer/rules\.json", SCHEMA_RULES), (r"runs/astrologer/[^/]+/[^/]+\.json", SCHEMA_RUN),
     (r"chance/astrologer/[^/]+/[^/]+\.json", SCHEMA_CHANCE), (r"verdicts\.json", SCHEMA_VERDICTS),
+    (r"sky/chart\.json", SCHEMA_SKY_CHART), (r"sky/LICENSE-d3-celestial\.txt", SCHEMA_LICENCE),
 )
 _REQUIRED: Mapping[str, tuple[str, ...]] = {
+    SCHEMA_SKY_CHART: ("frame", "star_epoch", "notes", "source", "limits", "stars", "lines", "labels", "bodies"),
     SCHEMA_MANIFEST: ("contract_version", "package_version", "fixture", "inputs", "disclaimer", "periods",
                       "test_period", "stake", "costs", "sky", "availability", "methods", "files"),
     SCHEMA_SKY_INDEX: ("bodies", "signs", "moon_phase_names", "years"),
@@ -1942,6 +2106,19 @@ def _check_shapes(path: str, doc: Any, problems: list[Problem]) -> None:
                 for x in arr] + doc["moon_phase_deg"] + doc["moon_phase_name"]
         if not all(type(x) is int for x in vals):
             bad("sky values must be integers")
+    elif schema == SCHEMA_SKY_CHART:
+        ints = [x for s in doc["stars"] for x in s[:3]] + [x for ln in doc["lines"] for seg in ln["segments"]
+                                                           for p in seg for x in p]
+        ints += [x for arr in doc["bodies"]["lat10"].values() for x in arr]
+        if not all(type(x) is int for x in ints) or not all(len(s) == 4 and (s[3] is None or type(s[3]) is int)
+                                                             for s in doc["stars"]):
+            bad("chart values must be integers ([lon10, lat10, mag10, bv100 or null])")
+        if [s[2] for s in doc["stars"]] != sorted(s[2] for s in doc["stars"]):
+            bad("stars must be sorted by magnitude, brightest first")
+        if any(not 0 <= s[0] < 3600 or not -400 <= s[1] <= 900 for s in doc["stars"]):
+            bad("a star lies outside the map (lon10 0..3599, lat10 -400..900)")
+        if set(doc["bodies"]["lat10"]) != set(CHART_BODIES):
+            bad(f"bodies.lat10 must hold exactly {list(CHART_BODIES)}")
 
 
 def _check_manifest(files: Mapping[str, bytes], docs: Mapping[str, Any], problems: list[Problem]) -> None:
@@ -2004,6 +2181,11 @@ def seal_scan(files: Mapping[str, bytes], cfg: BuildConfig) -> list[Problem]:
         problems.append(Problem("seal", file, f"{_jpath(path) or '<root>'}: {detail}"))
 
     for file, b in files.items():
+        if schema_for(file) in TEXT_SCHEMAS:
+            for d in DAY_RE.findall(b.decode("utf-8", errors="replace")):
+                if d >= cfg.test_start:
+                    bad(file, (), "a test-period date appears in a text file")
+            continue
         doc = json.loads(b)
         in_sky = file.startswith("sky/")
         test_labels = file == "manifest.json"
@@ -2038,6 +2220,13 @@ def seal_scan(files: Mapping[str, bytes], cfg: BuildConfig) -> list[Problem]:
         schema = schema_for(file)
         if file == "manifest.json" and doc.get("test_period") != SEALED:
             bad(file, ("test_period",), "the manifest test_period must be sealed")
+        if schema == SCHEMA_SKY_CHART:
+            bod = doc.get("bodies") or {}
+            if bod.get("start_day") != cfg.period_start or bod.get("n_days") != T:
+                bad(file, ("bodies",), f"the bodies' latitudes must cover [{cfg.period_start}, +{T} days) only")
+            for b, arr in (bod.get("lat10") or {}).items():
+                if len(arr) != T:
+                    bad(file, ("bodies", "lat10", b), f"must have {T} values (no day after the period)")
         if schema == SCHEMA_RUN:
             d = doc.get("dev", {})
             for key in ("rule_positions", "held"):
@@ -2256,7 +2445,7 @@ def text_problems(files: Mapping[str, bytes], rule_set: rules.RuleSet | None) ->
     """text_numbers (Req 14.2) and text_forbidden (Req 14.3) over every Generated text."""
     problems = []
     for path in sorted(files):
-        if path.startswith("sky/"):
+        if path.startswith("sky/") or schema_for(path) in TEXT_SCHEMAS:
             continue
         for jp, text, allowed, days, constants in text_scopes(path, json.loads(files[path]), rule_set):
             ok = allowed | TEXT_CONSTANTS if constants else allowed
@@ -2307,6 +2496,13 @@ def validate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]:
     problems: list[Problem] = []
     docs = {}
     for p, b in files.items():
+        if schema_for(p) in TEXT_SCHEMAS:
+            try:
+                if not b.decode("utf-8").strip():
+                    problems.append(Problem("schema", p, "the text file is empty"))
+            except UnicodeDecodeError:
+                problems.append(Problem("schema", p, "the text file is not UTF-8"))
+            continue
         try:
             docs[p] = json.loads(b)
         except ValueError:
@@ -2516,6 +2712,14 @@ def collect_inputs(
                                      rules_sha256=sha256_hex(raw)))
     with stage("sky snapshots"):
         sky_years = {y: sky_year_lons(eph, y) for y in cfg.sky_years}
+    with stage("sky chart"):
+        try:
+            cat = read_catalogue(repo_root / CATALOGUE_DIR)
+        except (OSError, ValueError) as exc:
+            raise ExportError(4, f"the star catalogue {CATALOGUE_DIR} could not be read: {exc}") from exc
+        instants = [d.to_pydatetime() for d in days]
+        sky_chart = SkyChartInputs(
+            **cat, body_lats={b: np.asarray(sky.ecliptic_latitudes(eph, b, instants)) for b in CHART_BODIES})
     with stage("event longitudes"):
         ids: dict[str, tuple[datetime, tuple[str, ...]]] = {}
         for e in _selected_events(cfg, ctx.events, ctx.pairs):
@@ -2531,8 +2735,24 @@ def collect_inputs(
         sources_sha256=sha256_hex(src_bytes), ohlcv=ohlcv, funding=funding, positions=positions,
         events=tuple(ctx.events), rule_pairs=tuple(ctx.pairs), event_lons=lons, sky_years=sky_years,
         dev_report=dev, reference=reference, reference_sha256=ref_sha, market_files=files,
-        ephemeris_sha256=eph_sha, versions=_versions(),
+        ephemeris_sha256=eph_sha, versions=_versions(), sky_chart=sky_chart,
     )
+
+
+def read_catalogue(folder: Path) -> dict[str, Any]:
+    """The vendored d3-celestial files (``SkyChartInputs`` fields except ``body_lats``).
+
+    ``catalogue_sha256`` is the sha256 of the canonical JSON of ``[[file name, sha256 of its bytes], ...]``
+    in ``CATALOGUE_FILES`` order.
+    """
+    folder = Path(folder)
+    raw = {name: (folder / name).read_bytes() for name in CATALOGUE_FILES}
+    docs = {name: json.loads(raw[name]) for name in CATALOGUE_FILES if name.endswith(".json")}
+    return {
+        "stars": docs["stars.6.json"], "lines": docs["constellations.lines.json"], "names": docs["constellations.json"],
+        "licence": raw["LICENSE"],
+        "catalogue_sha256": sha256_hex(canonical_json([[n, sha256_hex(raw[n])] for n in CATALOGUE_FILES])),
+    }
 
 
 FORBIDDEN_OUT_DIRS = ("data/sample", ".kiro", "results", "rules", "src", "tests", "docs")

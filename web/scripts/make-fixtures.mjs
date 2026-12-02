@@ -201,6 +201,51 @@ write("sky/index.json", "astral-autopsy/sky-index", {
   years,
 });
 
+// ---------------------------------------------------------------- sky/chart.json (a small toy chart)
+
+// Synthetic: a few seeded stars, three made-up stick figures and labels; NOT the d3-celestial catalogue.
+// Latitudes of the bodies are toy sine waves (the Moon within ±5.1°, the planets within ±3°) over the
+// development period only, as in the export.
+{
+  const crand = mulberry32(20221231); // its own stream: the rest of the fixtures keep their values
+  const lon10Of = (x) => ((Math.round(x * 10) % 3600) + 3600) % 3600;
+  const stars = [];
+  for (let i = 0; i < 160; i++) {
+    const lon = crand() * 360;
+    const lat = -40 + 130 * Math.sqrt(crand());
+    const mag = round(-1 + 5.5 * crand() ** 0.6, 1);
+    const bv = crand() < 0.1 ? null : Math.round(-30 + 200 * crand());
+    stars.push([lon10Of(lon), Math.round(Math.min(lat, 89.9) * 10), Math.round(mag * 10), bv]);
+  }
+  stars.sort((a, b) => a[2] - b[2] || a[0] - b[0] || a[1] - b[1]);
+  const fig = (id, name, lon0, lat0) => ({
+    id, name,
+    segments: [[0, 1, 2, 3].map((k) => [lon10Of(lon0 + 6 * k), Math.round((lat0 + (k % 2 ? 4 : -3)) * 10)])],
+  });
+  const lines = [fig("Fxa", "Fixture Lantern", 20, 12), fig("Fxb", "Fixture Scalpel", 150, -20), fig("Fxc", "Fixture Crow", 260, 45)];
+  const labels = lines.map((l, i) => ({ id: l.id, name: l.name, lon10: l.segments[0][1][0], lat10: l.segments[0][1][1] + 40, rank: i === 2 ? 2 : 1 }));
+  const lat10 = {};
+  const amp = { moon: 5.1, mercury: 3, venus: 3, mars: 1.8, jupiter: 1.3, saturn: 2.5, uranus: 0.8, neptune: 1.8, pluto: 3 };
+  for (const [b, a] of Object.entries(amp)) {
+    const ph = crand() * 2 * Math.PI;
+    const period = b === "moon" ? 27.2122 : 400 + 300 * crand();
+    lat10[b] = Array.from({ length: T }, (_, t) => Math.round(10 * a * Math.sin(ph + (2 * Math.PI * t) / period)));
+  }
+  write("sky/chart.json", "astral-autopsy/sky-chart", {
+    frame: "geocentric apparent ecliptic of date", star_epoch: "2022-01-01T00:00:00Z",
+    notes: "FIXTURE: synthetic stars and lines, not the d3-celestial catalogue; toy latitudes.",
+    source: { name: "fixture", licence: "fixture", licence_path: "sky/LICENSE-d3-celestial.txt" },
+    limits: { mag_max: 4.5, lat_min_deg: -40 },
+    stars, lines, labels,
+    bodies: { start_day: DEV.start_day, n_days: T, instant_utc: "00:00:00Z", lat10 },
+  });
+  const text = "FIXTURE: the real build copies the d3-celestial BSD-3-Clause licence here.\n";
+  const rel = "sky/LICENSE-d3-celestial.txt";
+  fs.writeFileSync(path.join(OUT, rel), text);
+  const buf = Buffer.from(text, "utf8");
+  written.push({ path: rel, schema: "astral-autopsy/licence-text", schema_version: 1, bytes: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") });
+}
+
 // ---------------------------------------------------------------- events/dev.json
 
 const PHASE_LABEL = { new: "New Moon", first_quarter: "First-quarter Moon", full: "Full Moon", last_quarter: "Last-quarter Moon" };

@@ -19,6 +19,7 @@ if (!fs.existsSync(manifestPath)) {
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
 if (manifest.schema !== "astral-autopsy/manifest") errors.push(`manifest.json: schema is ${manifest.schema}`);
 const sealed = manifest.test_period?.status === "sealed";
+const TEXT_SCHEMAS = new Set(["astral-autopsy/licence-text"]);
 
 function isExactlySealed(b) {
   return b && typeof b === "object" && !Array.isArray(b) && Object.keys(b).length === 1 && b.status === "sealed";
@@ -43,6 +44,8 @@ for (const f of manifest.files ?? []) {
   if (buf.length !== f.bytes) errors.push(`${f.path}: ${buf.length} bytes, manifest says ${f.bytes}`);
   const sha = crypto.createHash("sha256").update(buf).digest("hex");
   if (sha !== f.sha256) errors.push(`${f.path}: sha256 ${sha.slice(0, 12)}…, manifest says ${String(f.sha256).slice(0, 12)}…`);
+  // The licence of the star data is plain text (export R26): size and sha256 only, no envelope.
+  if (TEXT_SCHEMAS.has(f.schema)) continue;
   let data;
   try { data = JSON.parse(buf.toString("utf8")); } catch { errors.push(`${f.path}: not valid JSON`); continue; }
   if (data.schema !== f.schema) errors.push(`${f.path}: schema ${data.schema}, manifest says ${f.schema}`);

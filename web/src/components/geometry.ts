@@ -12,6 +12,21 @@ export function polar(lonDeg: number, r: number): [number, number] {
   return [-r * Math.cos(lonDeg * RAD), r * Math.sin(lonDeg * RAD)];
 }
 
+/**
+ * The sky map's projection (a planisphere): azimuthal equidistant, centred on the north pole of the
+ * ecliptic. The radius grows linearly from the pole (latitude 90°) to the map edge (latitude latMin);
+ * the ecliptic (latitude 0) is a circle. Longitude runs as on the wheel: 0° at the left,
+ * counter-clockwise, which is the sky seen from inside, looking up at the pole.
+ */
+export function planisphere(lonDeg: number, latDeg: number, rEdge: number, latMin: number): [number, number] {
+  return polar(lonDeg, (rEdge * (90 - latDeg)) / (90 - latMin));
+}
+
+/** Radius of a latitude circle on the planisphere. */
+export function latRadius(latDeg: number, rEdge: number, latMin: number): number {
+  return (rEdge * (90 - latDeg)) / (90 - latMin);
+}
+
 const f = (n: number): string => (Math.round(n * 100) / 100).toString();
 
 /** Annular sector from longitude a to b (a < b), between radii r1 < r2. */

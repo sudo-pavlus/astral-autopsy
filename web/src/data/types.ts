@@ -16,9 +16,12 @@ export const SUPPORTED = {
   "astral-autopsy/run": [1],
   "astral-autopsy/chance": [1],
   "astral-autopsy/verdicts": [1],
+  "astral-autopsy/sky-chart": [1],
 } as const satisfies Record<string, readonly number[]>;
 
 export type SchemaName = keyof typeof SUPPORTED;
+/** The d3-celestial licence travels as plain text next to the chart; it is listed, never loaded as JSON. */
+export type TextSchemaName = "astral-autopsy/licence-text";
 
 /** A calendar day in UTC, "YYYY-MM-DD". */
 export type DayString = string;
@@ -54,7 +57,7 @@ export type TestBlock = Sealed | EvaluatedBlock;
 
 export interface ManifestFile {
   path: string;
-  schema: SchemaName;
+  schema: SchemaName | TextSchemaName;
   schema_version: number;
   bytes: number;
   sha256: string;
@@ -418,7 +421,40 @@ export interface VerdictsFile extends Envelope<"astral-autopsy/verdicts"> {
   conviction_certificates?: Certificate[];
 }
 
+// ---------- sky/chart.json (astral-autopsy/sky-chart, export R26) ----------
+
+/** [lon10 0..3599, lat10 -400..900, mag10, bv100 or null] on the ecliptic of date at star_epoch. */
+export type ChartStar = [number, number, number, number | null];
+export interface ChartLine {
+  id: string;
+  name: string;
+  /** polylines of [lon10, lat10] vertices */
+  segments: [number, number][][];
+}
+export interface ChartLabel {
+  id: string;
+  name: string;
+  lon10: number;
+  lat10: number;
+  /** d3-celestial rank: 1 the best-known constellations, 3 the faintest */
+  rank: number;
+}
+export interface SkyChart extends Envelope<"astral-autopsy/sky-chart"> {
+  frame: string;
+  star_epoch: string;
+  notes: string;
+  source: { name: string; licence: string; licence_path: string; catalogue_sha256?: string };
+  limits: { mag_max: number; lat_min_deg: number };
+  /** brightest first */
+  stars: ChartStar[];
+  lines: ChartLine[];
+  labels: ChartLabel[];
+  /** daily ecliptic latitudes (tenths of a degree) of the Moon and the planets, development period only */
+  bodies: { start_day: DayString; n_days: number; instant_utc: string; lat10: Record<string, number[]> };
+}
+
 export interface SchemaMap {
+  "astral-autopsy/sky-chart": SkyChart;
   "astral-autopsy/manifest": Manifest;
   "astral-autopsy/sky-index": SkyIndex;
   "astral-autopsy/sky-year": SkyYear;

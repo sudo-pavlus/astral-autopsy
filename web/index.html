@@ -101,7 +101,7 @@
             </figcaption>
             <button class="pause-control" id="wheel-pause" type="button" aria-pressed="false">
               <span class="pause-control__icon" aria-hidden="true"></span>
-              <span class="pause-control__label">Pause the turning sky</span>
+              <span class="pause-control__label">Pause the moving sky</span>
             </button>
           </figure>
 
@@ -116,21 +116,22 @@
 
         <div class="steps">
           <article class="step" data-step="0">
-            <p class="step__eyebrow">The circle</p>
-            <p class="step__lead">The ring is the zodiac: twelve signs of thirty degrees each, turning slowly while you read.</p>
+            <p class="step__eyebrow">The map</p>
+            <p class="step__lead">This is the real sky, seen from Earth. The gold circle is the path of the Sun through the year (the ecliptic), where the Moon and the planets wander.</p>
             <details class="more">
               <summary class="more__summary">How this works</summary>
               <div class="more__body">
                 <p>Draw the curtains. Light the candle. Before any oracle speaks, we look at the sky itself.</p>
-                <p>The signs are laid along the path the Sun appears to take through the year. Zero degrees of Aries sits at the left, and the degrees climb counter-clockwise.</p>
-                <p>The planets turn with the wheel and keep their places among the signs.</p>
+                <p>The map is a planisphere: the sky folded flat around the north pole of the ecliptic, which sits at the centre. The edge is forty degrees south of the ecliptic. Zero degrees sits at the left, where the Sun stands at the March equinox, and the degrees climb counter-clockwise, ten degrees per tick.</p>
+                <p>The zodiac signs are twelve slices of thirty degrees along that circle, named on its rim. The constellations behind them are the real star patterns; they do not line up with the signs.</p>
+                <p>Stars and constellation lines come from the d3-celestial catalogue by Olaf Frohn (stars brighter than magnitude 4.5). The map moves on one day every few seconds; use the pause control to stop it.</p>
               </div>
             </details>
           </article>
 
           <article class="step" data-step="1">
             <p class="step__eyebrow">Your sky</p>
-            <p class="step__lead">These are the positions of the Sun, the Moon and the planets for the day you arrived.</p>
+            <p class="step__lead">The map opens on the day you arrived and then moves on, day by day. The list gives your day in words.</p>
             <div class="date-control">
               <label class="date-control__label" for="sky-date">Day of the sky (UTC)</label>
               <input class="date-control__input" id="sky-date" name="sky-date" type="date" disabled>
@@ -142,19 +143,19 @@
                 <ul class="body-list" id="body-list" aria-labelledby="bodies-title" aria-busy="true">
                   <li class="body-list__placeholder">The sky is being summoned.</li>
                 </ul>
-                <p class="step__note">Positions are computed offline from NASA JPL's DE421 ephemeris, once per day at midnight UTC, and only looked up here. They are measured as seen from the centre of the Earth, along the zodiac of the seasons (<span id="sky-frame-detail">geocentric, tropical</span>). The Moon moves about thirteen degrees a day, so it can stand a little away from where it is tonight.</p>
+                <p class="step__note">Positions are computed offline from NASA JPL's DE421 ephemeris, once per day at midnight UTC, and only looked up here; between two midnights the map glides in a straight line from one to the next. They are measured as seen from the centre of the Earth, along the zodiac of the seasons (<span id="sky-frame-detail">geocentric, tropical</span>). How far a planet stands above or below the path of the Sun (its latitude) is in the data for 2020 to 2023 only; on other days the planets are drawn on the path itself. The Moon moves about thirteen degrees a day.</p>
               </div>
             </details>
           </article>
 
           <article class="step" data-step="2">
             <p class="step__eyebrow">The Moon</p>
-            <p class="step__lead">At the centre hangs the Moon, lit from the side the Sun stands on.</p>
+            <p class="step__lead">The Moon is drawn with its real phase, lit on the side that faces the Sun.</p>
             <p class="moon-line" id="moon-line" aria-live="off">The Moon's phase is being read.</p>
             <details class="more">
               <summary class="more__summary">How this works</summary>
               <div class="more__body">
-                <p>Its phase is the angle between the Moon and the Sun along the zodiac: new at zero degrees, full at one hundred and eighty. Many of the rules you will meet are built on this angle.</p>
+                <p>Its phase is the angle between the Moon and the Sun along the path of the Sun: new at zero degrees, full at one hundred and eighty. Many of the rules you will meet are built on this angle.</p>
               </div>
             </details>
           </article>
@@ -271,7 +272,7 @@
               <summary class="more__summary">How this works</summary>
               <div class="more__body">
                 <p>A tick rising above the line is a bet on a rise (LONG), a tick hanging below it a bet on a fall (SHORT). A row of the trade list below the chart opens the same explanation.</p>
-                <p>The small wheel shows the latest sky event the playhead has passed, at its own instant.</p>
+                <p>The small sky map beside the day moves with the playhead. The bodies of the latest sky event it has passed are drawn in gold.</p>
               </div>
             </details>
           </article>
@@ -544,6 +545,7 @@
           <h3>Sources</h3>
           <ul class="source-list">
             <li>Planetary positions: NASA JPL's DE421 ephemeris, read with the Skyfield library.</li>
+            <li>Stars and constellation lines: the d3-celestial catalogue by Olaf Frohn (BSD 3-Clause licence), whose star data derive from XHIP, an extended Hipparcos compilation (Anderson and Francis, 2012). The lab converted them once to the frame of the planets; the licence is copied next to the data as data/sky/LICENSE-d3-celestial.txt.</li>
             <li>Prices: Binance spot daily candles for BTCUSDT and ETHUSDT. Funding: the historical funding rates of Binance's USDT-margined (USD-M) perpetuals. Both come from Binance's public data archive: read-only files, no account, no key.</li>
             <li>Rules: each rule's source is quoted in act II; the full table is in docs/astrologer-sources.md in the repository.</li>
           </ul>
@@ -555,6 +557,17 @@
             <li>Glyphs, emblem, favicon and textures: made for the project, MIT.</li>
             <li>axe-core (MPL-2.0) is approved for accessibility tests only and is not part of the site.</li>
           </ul>
+          <details class="licence-text" id="licence-d3-celestial">
+            <summary>The d3-celestial licence (BSD 3-Clause), in full</summary>
+            <div class="licence-text__body">
+              <p>Copyright (c) 2015, Olaf Frohn<br>All rights reserved.</p>
+              <p>Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:</p>
+              <p>1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.</p>
+              <p>2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.</p>
+              <p>3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.</p>
+              <p>THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</p>
+            </div>
+          </details>
           <h3>This build</h3>
           <dl class="build-info">
             <dt>Build</dt><dd id="build-id">not loaded</dd>

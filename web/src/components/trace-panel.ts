@@ -1,7 +1,7 @@
 /**
  * "Why did the bot trade?" (Req 12). A non-modal region: a side sheet at >= 960 px, a bottom
- * sheet below. Content in order: the trade, the rule, the sky event (with a small wheel at the
- * event's own exported longitudes), the séance text. Every value is looked up; nothing is derived.
+ * sheet below. Content in order: the trade, the rule, the sky event (with a small sky map of the
+ * event's day), the séance text. Every value is looked up; nothing is derived.
  *
  * Focus (Req 12.6): the heading receives focus on open; Escape and the close button close the
  * panel; focus returns to the element that opened it (or, if that element was redrawn, to the
@@ -10,7 +10,9 @@
 import { el } from "../el";
 import { assetPlain, exitReasonText, modePlain, positionPlain, tradeAt } from "../data/lookup";
 import type { LeverageKey, RuleEntry, RunFile, SkyEventEntry, SkyIndex, Trade } from "../data/types";
-import { createWheel } from "./wheel";
+import { skyLabel } from "../data/sky-frames";
+import type { SkySource } from "../data/sky-source";
+import { createSkyMap } from "./sky-map";
 
 export interface TraceContext {
   run: RunFile;
@@ -18,6 +20,8 @@ export interface TraceContext {
   rule: RuleEntry | undefined;
   eventsById: ReadonlyMap<string, SkyEventEntry>;
   sky: SkyIndex | null;
+  /** the sky map's data; null draws no map */
+  skySource?: SkySource | null;
   /** Called after closing when the opener is gone, to refocus the same trade elsewhere. */
   refocus: (tradeId: number) => void;
 }
@@ -74,7 +78,7 @@ const KIND_TEXT: Record<string, string> = {
   sun_ingress: "Sun enters a sign",
 };
 
-function eventSection(ev: SkyEventEntry | undefined, eventId: string | null, sky: SkyIndex | null): HTMLElement {
+function eventSection(ev: SkyEventEntry | undefined, eventId: string | null, sky: SkyIndex | null, source: SkySource | null): HTMLElement {
   if (!eventId) {
     return section("The sky event", el("p", { class: "trace__note" }, "No sky event is recorded as the reason for this trade."));
   }
@@ -83,7 +87,8 @@ function eventSection(ev: SkyEventEntry | undefined, eventId: string | null, sky
   }
   const names = new Map((sky?.bodies ?? []).map((b) => [b.id, b.name]));
   const bodies = ev.bodies.map((b) => names.get(b) ?? b).join(", ");
-  const wheelMount = el("div", { class: "trace__wheel" });
+  const mapMount = el("div", { class: "trace__wheel" });
+  const day = ev.ts_utc.slice(0, 10);
   const out = section(
     "The sky event",
     el("p", { class: "trace__event-label" }, ev.label_text),
@@ -95,23 +100,18 @@ function eventSection(ev: SkyEventEntry | undefined, eventId: string | null, sky
       ...row("Instant (UTC)", ev.ts_utc, "num"),
       ...row("Bodies", bodies),
     ),
-    wheelMount,
+    source ? mapMount : null,
+    source ? el("p", { class: "trace__note" }, `The small map shows the sky at 00:00 UTC on ${day}, the event's day; the event's bodies are in gold.`) : null,
   );
-  if (sky) {
-    const wheel = createWheel(wheelMount, { titleId: "trace-wheel-title", small: true });
-    wheel.setSigns(sky.signs);
-    wheel.setSnapshot(
-      {
-        day: ev.ts_utc.slice(0, 10),
-        // value -> screen angle only; the exported tenths of a degree, drawn at the event instant
-        bodies: ev.bodies
-          .filter((b) => ev.lon10[b] !== undefined)
-          .map((b) => ({ id: b, name: names.get(b) ?? b, lon: (ev.lon10[b] ?? 0) / 10, retro: false })),
-        moonPhaseDeg: null,
-        sunLon: null,
-      },
-      `Small zodiac wheel at ${ev.ts_utc}: ${bodies}`,
-    );
+  if (source) {
+    const map = createSkyMap(mapMount, { titleId: "trace-sky-title", small: true });
+    map.setHighlight(ev.bodies);
+    void source.ensure(day).then(() => {
+      map.setChart(source.chart);
+      const snap = source.snapshot(day);
+      // the exported midnight of the event's day (positions at the event's own instant are in the dl above)
+      map.setFrame(snap ? { ...snap, f: 0, latKnown: snap.bodies.every((b) => b.lat !== null) } : null, snap ? `Small sky map, ${skyLabel(snap, ev.label_text)}` : "Small sky map: no snapshot for this day");
+    });
   }
   return out;
 }
@@ -159,7 +159,7 @@ export function openTrace(trade: Trade, ctx: TraceContext, from: HTMLElement): v
   d.body.replaceChildren(
     section(`The trade, ${assetPlain(ctx.run.asset)}, ${modePlain(ctx.run.mode)}`, tradeDl, liquidated),
     ruleSection,
-    eventSection(trade.reason_event_id ? ctx.eventsById.get(trade.reason_event_id) : undefined, trade.reason_event_id, ctx.sky),
+    eventSection(trade.reason_event_id ? ctx.eventsById.get(trade.reason_event_id) : undefined, trade.reason_event_id, ctx.sky, ctx.skySource ?? null),
     section("The séance", el("blockquote", { class: "trace__seance" }, el("p", {}, trade.seance_text))),
   );
   d.root.hidden = false;

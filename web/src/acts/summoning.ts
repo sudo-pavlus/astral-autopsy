@@ -1,23 +1,30 @@
 /**
  * Act 1, The Summoning (Req 6).
  *
- * Steps: 0 the circle, 1 your sky (date input, body list), 2 the Moon, 3 the oracles,
- * 4 the sky over the price. Everything shown is looked up from sky/index.json,
+ * Steps: 0 the map, 1 your sky (date input, body list), 2 the Moon, 3 the oracles,
+ * 4 the sky over the price. Everything shown is looked up from sky/index.json, sky/chart.json,
  * sky/<year>.json, market/dev.json and events/dev.json.
+ *
+ * The sky map starts at the chosen day and, while motion is on and the visitor has not paused it,
+ * moves on one day per --d-sky-day, gliding between the exported midnights (data/sky-frames.ts).
+ * In Reduced-motion mode it stays on the chosen day and jumps only when the day is changed.
  */
 import { byId, el, glyph } from "../el";
-import { clampDay, dayIndex, isDay, todayUtc, yearOf } from "../data/dates";
+import { addDays, clampDay, dayIndex, dayNumber, isDay, todayUtc, yearOf } from "../data/dates";
 import type { DataError } from "../data/guards";
 import type { Loader } from "../data/loader";
 import { whenNear } from "../data/loader";
 import { marketExtent, phaseLabel } from "../data/lookup";
+import { skyLabel } from "../data/sky-frames";
+import { SkySource } from "../data/sky-source";
 import type { SkyIndex, SkyYear } from "../data/types";
 import { formatBodyLine } from "../format";
 import type { Store } from "../state";
 import { observeSteps } from "../story/scroller";
 import { createSkyPrice, buildPriceTable } from "../components/sky-price";
+import { createSkyMap, type SkyFocus, type SkyMap } from "../components/sky-map";
 import { errorBlock } from "../components/status";
-import { createWheel, type Wheel, type WheelBody } from "../components/wheel";
+import { tokenMs } from "../components/tokens";
 
 const PRICE_ASSET = "BTCUSDT";
 
@@ -67,18 +74,32 @@ function dom(): Dom {
   };
 }
 
-let wheel: Wheel | null = null;
+let skyMap: SkyMap | null = null;
 let stepsBound = false;
 let showDay: ((requested: string) => void) | null = null;
 
+/** The moving sky: the fractional day shown, the last covered day, and the animation loop. */
+interface Clock {
+  source: SkySource | null;
+  t: number;
+  end: number;
+  shownDay: string;
+  label: string;
+  raf: number;
+  last: number;
+  visible: boolean;
+}
+const clock: Clock = { source: null, t: 0, end: 0, shownDay: "", label: "Sky map", raf: 0, last: 0, visible: true };
+
 export function initSummoning(ctx: SummoningContext): void {
   const d = dom();
-  if (!wheel) wheel = createWheel(d.wheelMount, { titleId: "wheel-title", describedBy: "body-list" });
-  const w = wheel;
+  if (!skyMap) skyMap = createSkyMap(d.wheelMount, { titleId: "sky-map-title", describedBy: "body-list" });
+  const map = skyMap;
 
   initPause(d, ctx.store);
   if (!stepsBound) {
-    bindSteps(d, w);
+    bindSteps(d, map);
+    bindVisibility(d, ctx.store);
     stepsBound = true;
   }
 
@@ -100,20 +121,30 @@ export function initSummoning(ctx: SummoningContext): void {
   const last = m.sky.covered_end_day;
   d.date.min = first;
   d.date.max = last;
+  clock.end = dayNumber(last);
 
-  void loader.load("sky/index.json", "astral-autopsy/sky-index").then((res) => {
-    if (!res.ok) {
-      showSkyError(d, res.error, () => initSummoning(ctx));
+  const source = new SkySource(loader);
+  clock.source = source;
+  void source.init().then((err) => {
+    if (err || !source.index) {
+      showSkyError(d, err ?? { kind: "missing", path: "sky/index.json", message: "sky/index.json could not be read." }, () => initSummoning(ctx));
       return;
     }
-    const index = res.value;
-    w.setSigns(index.signs);
+    const index = source.index;
+    map.setChart(source.chart, index.signs);
     showDay = (requested: string): void => {
       const c = clampDay(requested, first, last);
       d.date.value = c.day;
       ctx.store.set({ visitorDay: requested });
       showNotice(d, c.requested, c.day, c.clamped, first, last);
-      void renderDay(d, w, loader, index, c.day, () => showDay?.(requested));
+      void renderDay(d, loader, index, c.day, () => showDay?.(requested));
+      // the map starts again at the chosen day
+      clock.t = dayNumber(c.day);
+      clock.shownDay = "";
+      void source.ensure(c.day, c.day < last ? addDays(c.day, 1) : c.day).then(() => {
+        drawSky(d, map);
+        syncLoop(d, ctx.store);
+      });
     };
     d.date.disabled = false;
     if (!d.date.dataset["bound"]) {
@@ -131,6 +162,78 @@ export function initSummoning(ctx: SummoningContext): void {
   if (priceStep) whenNear(priceStep, () => loadPrice(d, loader));
 }
 
+/** Draw the frame at clock.t; the readout and the accessible name change once per day. */
+function drawSky(d: Dom, map: SkyMap): void {
+  const source = clock.source;
+  if (!source) return;
+  const frame = source.frameAt(clock.t);
+  if (!frame) return; // the next year is still loading: keep the last frame
+  const day = frame.day;
+  if (day !== clock.shownDay) {
+    clock.shownDay = day;
+    d.instant.textContent = `Sky on ${day} (UTC)`;
+    d.frame.textContent = frame.latKnown ? "as seen from Earth" : "as seen from Earth; planets drawn on the Sun's path";
+    clock.label = `Sky map, ${skyLabel(source.snapshot(day) ?? frame)}`;
+    // prefetch the coming days' year file
+    if (dayNumber(day) < clock.end) void source.ensure(addDays(day, 1), addDays(day, Math.min(2, clock.end - dayNumber(day))));
+  }
+  map.setFrame(frame, clock.label);
+}
+
+function moving(d: Dom, store: Store): boolean {
+  return store.get().motion !== "reduced" && d.stage.dataset["wheel"] !== "paused" && clock.visible && !document.hidden;
+}
+
+/** Start or stop the animation loop to match the motion setting, the pause control and visibility. */
+function syncLoop(d: Dom, store: Store): void {
+  const map = skyMap;
+  if (!map) return;
+  const want = moving(d, store) && clock.t < clock.end;
+  if (want && !clock.raf) {
+    clock.last = performance.now();
+    const tick = (now: number): void => {
+      const dayMs = Math.max(1, tokenMs("--d-sky-day"));
+      clock.t = Math.min(clock.end, clock.t + (now - clock.last) / dayMs);
+      clock.last = now;
+      drawSky(d, map);
+      if (!moving(d, store) || clock.t >= clock.end) {
+        clock.raf = 0;
+        return;
+      }
+      clock.raf = requestAnimationFrame(tick);
+    };
+    clock.raf = requestAnimationFrame(tick);
+  } else if (!want && clock.raf) {
+    cancelAnimationFrame(clock.raf);
+    clock.raf = 0;
+  }
+}
+
+function bindVisibility(d: Dom, store: Store): void {
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((entries) => {
+      clock.visible = entries.some((e) => e.isIntersecting);
+      syncLoop(d, store);
+    });
+    io.observe(d.stage);
+  }
+  document.addEventListener("visibilitychange", () => syncLoop(d, store));
+  store.subscribe((n, p) => {
+    if (n.motion !== p.motion) {
+      // Reduced motion: back to the chosen day, no continuous motion
+      if (n.motion === "reduced" && skyMap && clock.source) {
+        const v = d.date.value;
+        if (isDay(v)) {
+          clock.t = dayNumber(v);
+          clock.shownDay = "";
+          drawSky(d, skyMap);
+        }
+      }
+      syncLoop(d, store);
+    }
+  });
+}
+
 function initPause(d: Dom, store: Store): void {
   const label = d.pause.querySelector(".pause-control__label");
   const sync = (): void => {
@@ -138,13 +241,14 @@ function initPause(d: Dom, store: Store): void {
     const paused = d.stage.dataset["wheel"] === "paused";
     d.pause.disabled = reduced;
     d.pause.setAttribute("aria-pressed", paused || reduced ? "true" : "false");
-    if (label) label.textContent = reduced ? "Motion is off" : paused ? "Let the sky turn" : "Pause the turning sky";
+    if (label) label.textContent = reduced ? "Motion is off" : paused ? "Let the sky move on" : "Pause the moving sky";
   };
   if (!d.pause.dataset["bound"]) {
     d.pause.dataset["bound"] = "1";
     d.pause.addEventListener("click", () => {
       d.stage.dataset["wheel"] = d.stage.dataset["wheel"] === "paused" ? "turning" : "paused";
       sync();
+      syncLoop(d, store);
     });
     store.subscribe((n, p) => {
       if (n.motion !== p.motion) sync();
@@ -153,12 +257,12 @@ function initPause(d: Dom, store: Store): void {
   sync();
 }
 
-function bindSteps(d: Dom, w: Wheel): void {
-  const focus = ["signs", "bodies", "moon", "dim", "dim"] as const;
+function bindSteps(d: Dom, map: SkyMap): void {
+  const focus: SkyFocus[] = ["signs", "bodies", "moon", "dim", "dim"];
   const apply = (i: number): void => {
     d.stage.dataset["view"] = i >= 4 ? "price" : "wheel";
     d.stage.dataset["step"] = String(i);
-    w.setFocus(focus[i] ?? "none");
+    map.setFocus(focus[i] ?? "none");
   };
   // First Step state at once, so an anchor link lands on a defined Stage (Req 5.5).
   d.priceFigure.hidden = false;
@@ -182,8 +286,8 @@ function showNotice(d: Dom, requested: string, shown: string, side: "before" | "
   d.notice.hidden = false;
   d.notice.textContent =
     side === "before"
-      ? `You asked for the sky of ${requested}. The snapshots begin on ${first}, so the wheel shows ${shown}.`
-      : `You asked for the sky of ${requested}. The snapshots end on ${last}, so the wheel shows ${shown}.`;
+      ? `You asked for the sky of ${requested}. The snapshots begin on ${first}, so the map shows ${shown}.`
+      : `You asked for the sky of ${requested}. The snapshots end on ${last}, so the map shows ${shown}.`;
 }
 
 function showSkyError(d: Dom, error: DataError, retry: () => void): void {
@@ -194,7 +298,8 @@ function showSkyError(d: Dom, error: DataError, retry: () => void): void {
 
 let renderToken = 0;
 
-async function renderDay(d: Dom, w: Wheel, loader: Loader, index: SkyIndex, day: string, retry: () => void): Promise<void> {
+/** The words for the chosen day: the body list and the Moon's line (the map moves on; these stay). */
+async function renderDay(d: Dom, loader: Loader, index: SkyIndex, day: string, retry: () => void): Promise<void> {
   const token = ++renderToken;
   const year = yearOf(day);
   const entry = index.years.find((y) => y.year === year);
@@ -222,29 +327,22 @@ async function renderDay(d: Dom, w: Wheel, loader: Loader, index: SkyIndex, day:
     return;
   }
 
-  const instant = `Sky at ${sky.instant_utc.slice(0, 5)} UTC on ${day}`;
-  d.instant.textContent = instant;
   // Announce date changes made with the control (Req 19.7); not the first, automatic render.
   if (token > 1) {
     const live = document.getElementById("live");
-    if (live) live.textContent = `${instant}, ${loader.manifest.sky.frame}.`;
+    if (live) live.textContent = `Sky at ${sky.instant_utc.slice(0, 5)} UTC on ${day}, ${loader.manifest.sky.frame}.`;
   }
-  const sun = bodies.find((b) => b.wheel.id === "sun");
   const phaseDeg = sky.moon_phase_deg[i];
   const phaseName = phaseLabel(index.moon_phase_names[sky.moon_phase_name[i] ?? -1]);
-  w.setSnapshot(
-    { day, bodies: bodies.map((b) => b.wheel), moonPhaseDeg: phaseDeg ?? null, sunLon: sun ? sun.wheel.lon : null },
-    `Zodiac wheel, ${instant.toLowerCase()}, ${loader.manifest.sky.frame}`,
-  );
 
   // Text equivalents (Req 6.10, 19.9)
   d.bodyList.replaceChildren(
     ...bodies.map((b) =>
       el(
         "li",
-        { class: `body-list__item${b.wheel.retro ? " is-retro" : ""}` },
-        glyph(`body-${b.wheel.id}`, { class: "glyph glyph--inline" }),
-        el("span", { class: "body-list__text" }, formatBodyLine(b.wheel.name, b.wheel.retro, b.sign, b.deg10, signNames)),
+        { class: `body-list__item${b.retro ? " is-retro" : ""}` },
+        glyph(`body-${b.id}`, { class: "glyph glyph--inline" }),
+        el("span", { class: "body-list__text" }, formatBodyLine(b.name, b.retro, b.sign, b.deg10, signNames)),
       ),
     ),
   );
@@ -257,7 +355,9 @@ async function renderDay(d: Dom, w: Wheel, loader: Loader, index: SkyIndex, day:
 }
 
 interface ReadBody {
-  wheel: WheelBody;
+  id: string;
+  name: string;
+  retro: boolean;
   sign: number;
   deg10: number;
 }
@@ -271,9 +371,7 @@ function readBodies(index: SkyIndex, sky: SkyYear, i: number): ReadBody[] | null
     if (sign === undefined && deg10 === undefined) continue; // body not exported (Req 6.2 "where the data contains them")
     if (sign === undefined || deg10 === undefined) return null;
     if (!Number.isInteger(sign) || sign < 0 || sign > 11 || !Number.isInteger(deg10) || deg10 < 0 || deg10 > 299) return null;
-    const retro = sky.retro[b.id]?.[i] === 1;
-    // Value -> screen angle (Rendering operation); the text uses the integers directly.
-    out.push({ wheel: { id: b.id, name: b.name, lon: sign * 30 + deg10 / 10, retro }, sign, deg10 });
+    out.push({ id: b.id, name: b.name, retro: sky.retro[b.id]?.[i] === 1, sign, deg10 });
   }
   return out;
 }
@@ -322,4 +420,3 @@ function loadPrice(d: Dom, loader: Loader): void {
     );
   });
 }
-

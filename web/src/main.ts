@@ -9,6 +9,7 @@ import "./styles/charts.css";
 import "./styles/autopsy.css";
 import "./styles/plates.css";
 import "./styles/sound.css";
+import "./styles/sky-map.css";
 
 import { byId } from "./el";
 import type { DataError } from "./data/guards";

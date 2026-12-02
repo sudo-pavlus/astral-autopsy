@@ -93,3 +93,8 @@ Rules for every task:
   - Add the committed-data tests: `test_committed_matches_reference_report` (every certificate, Chance and run 1x field of design "Reference gate" against `reference_view(results/dev-report-2026-12-01.json)`, plus `cloud.offsets` equal to the first `n_curves` offsets), `test_committed_seal_scan`, `test_committed_budgets`, `test_committed_manifest_hashes`, `test_committed_texts_numbers_and_phrases`.
   - Report in the summary: runtime, file sizes against Budgets, the count of trades per run, and any astronomy reference still unconfirmed. Do not print or inspect any test-period value (none exists).
   - _Requirements: 3.5, 4.5, 15.3, 17.3, 18.4, 18.5_
+
+- [x] 15. Sky chart (`sky/chart.json`, R26, Req 20)
+  - `sky.ecliptic_latitudes` and `sky.j2000_to_ecliptic_of_date` (additive helpers); `export.SkyChartInputs`, `read_catalogue`, `_sky_chart_payload`, the licence text file, shape and seal checks for both, budgets 91/19 KB and 2/1 KB.
+  - Tests: `test_j2000_to_ecliptic_of_date_reference_stars`, `test_star_frame_matches_planet_frame`, `test_ecliptic_latitudes_bounds`, `test_ecliptic_latitude_at_total_lunar_eclipse` (test_sky.py); `test_sky_chart_payload_synthetic`, `test_sky_chart_rounding_helpers`, `test_sky_chart_build_validate_and_seal`, `test_read_catalogue_hashes`, `test_committed_sky_chart` (test_export.py).
+  - _Requirements: 20.1–20.7_

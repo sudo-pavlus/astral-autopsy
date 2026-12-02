@@ -1,0 +1,227 @@
+/*
+ * The sky map (components/sky-map.ts): an engraved star-atlas plate on the night theme.
+ * Hairlines, no neon: the stars are drawn on a Canvas under this SVG; everything here is
+ * the plate's furniture and the bodies. Values come from tokens.css only.
+ */
+
+.sky-map {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side, var(--c-sky-plate) var(--sky-plate-r), transparent var(--sky-plate-edge));
+}
+
+/* act 1: the map fills the Stage's square, as the wheel did */
+.wheel-frame .sky-map {
+  width: min(94cqw, 100cqh);
+  height: min(94cqw, 100cqh);
+  max-width: var(--wheel-max);
+  max-height: var(--wheel-max);
+}
+
+.sky-now__wheel .sky-map,
+.trace__wheel .sky-map {
+  width: 100%;
+  height: 100%;
+}
+
+.sky-map__canvas,
+.sky-map__svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sky-map__svg {
+  overflow: visible;
+}
+
+.sky-map__edge,
+.sky-map__ecl-line,
+.sky-map__ecl-ticks,
+.sky-map__leader,
+.sky-map__ground,
+.sky-map__sun-ring,
+.sky-map__moon-rim {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-width: var(--hair);
+}
+
+.sky-map__edge {
+  stroke: var(--c-gold-hair);
+}
+
+.sky-map__edge--outer {
+  stroke: var(--c-gold-hair-faint);
+}
+
+/* the ecliptic: the path of the Sun, engraved and graduated every 10° */
+.sky-map__ecl-line {
+  stroke: var(--c-gold);
+}
+
+.sky-map__ecl-line--faint,
+.sky-map__ecl-ticks {
+  stroke: var(--c-gold-hair);
+}
+
+.sky-map__ecl-ticks--major {
+  stroke: var(--c-gold);
+}
+
+.sky-map__labels text {
+  font-family: var(--f-text);
+  paint-order: stroke;
+  stroke: var(--c-bg-darker);
+  stroke-width: var(--label-halo);
+  stroke-linejoin: round;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.sky-map__deg {
+  fill: var(--c-gold);
+}
+
+.sky-map__sign {
+  fill: var(--c-gold);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.sky-map__con {
+  fill: var(--c-muted);
+  font-style: italic;
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+/* the Sun: warm, with a soft light that dims the stars near it */
+.sky-map__dim-stop {
+  stop-color: var(--c-sky-dim);
+}
+
+.sky-map__dim-stop--mid {
+  stop-color: var(--c-sky-dim-mid);
+}
+
+.sky-map__dim-stop--edge {
+  stop-color: var(--c-sky-dim-edge);
+}
+
+.sky-map__glow-stop {
+  stop-color: var(--c-sun-glow);
+}
+
+.sky-map__glow-stop--edge {
+  stop-color: var(--c-sun-glow-edge);
+}
+
+.sky-map__sun-disc {
+  fill: var(--c-gold-bright);
+}
+
+.sky-map__sun-ring {
+  stroke: var(--c-gold-bright);
+}
+
+/* the Moon: its real phase, lit on the side of the Sun */
+.sky-map__moon-dark {
+  fill: var(--c-bg-darker);
+}
+
+.sky-map__moon-lit {
+  fill: var(--c-moon-lit);
+}
+
+.sky-map__moon-rim {
+  stroke: var(--c-text);
+}
+
+/* the planets: a dot at the exact place, the glyph on a small dark ground */
+.sky-map__body {
+  color: var(--c-text-bright);
+  transition: opacity var(--d-long) var(--ease-out);
+}
+
+.sky-map__dot {
+  fill: var(--c-text-bright);
+}
+
+.sky-map__ground {
+  fill: var(--c-bg-darker);
+  stroke: var(--c-gold-hair-faint);
+}
+
+.sky-map__glyph {
+  stroke-width: var(--glyph-stroke-inline);
+}
+
+.sky-map__retro {
+  color: var(--c-bruise);
+  stroke-width: var(--glyph-stroke-inline);
+}
+
+.sky-map__leader {
+  stroke: var(--c-gold-hair);
+}
+
+/* the Astrologer's event: its bodies in gold */
+.sky-map__body.is-event {
+  color: var(--c-gold-bright);
+}
+
+.sky-map__body.is-event .sky-map__dot {
+  fill: var(--c-gold-bright);
+}
+
+.sky-map__body.is-event .sky-map__ground,
+.sky-map__body.is-event .sky-map__moon-rim {
+  stroke: var(--c-gold-bright);
+}
+
+/* the smallest maps: planets as dots */
+.sky-map--dots .sky-map__dot {
+  r: var(--sky-dot-r);
+}
+
+.sky-map--dots .sky-map__body:not(.sky-map__body--sun):not(.sky-map__body--moon) .sky-map__mark {
+  display: none;
+}
+
+/* Step focus in act 1 (graphics only; text never dims) */
+.sky-map[data-focus="signs"] .sky-map__ecl-line,
+.sky-map[data-focus="signs"] .sky-map__ecl-ticks {
+  stroke: var(--c-gold-bright);
+}
+
+.sky-map[data-focus="signs"] .sky-map__body,
+.sky-map[data-focus="moon"] .sky-map__body:not([data-body="moon"]) {
+  opacity: 0.5;
+}
+
+.sky-map[data-focus="dim"] .sky-map__body {
+  opacity: 0.6;
+}
+
+/* ---------- the d3-celestial licence in the closing ---------- */
+
+.licence-text {
+  margin: var(--s-4) 0;
+  font-size: var(--t-small);
+  color: var(--c-text);
+}
+
+.licence-text summary {
+  display: list-item;
+  padding: var(--s-2) 0;
+  color: var(--c-gold-bright);
+  cursor: pointer;
+}
+
+.licence-text__body p {
+  margin: 0 0 var(--s-3);
+  overflow-wrap: anywhere;
+}

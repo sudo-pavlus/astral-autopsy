@@ -58,6 +58,16 @@ const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | 
     ["buy_and_hold", "object"],
   ],
   "astral-autopsy/astrologer-rules": [["rules", "array"]],
+  "astral-autopsy/sky-chart": [
+    ["frame", "string"],
+    ["star_epoch", "string"],
+    ["stars", "array"],
+    ["lines", "array"],
+    ["labels", "array"],
+    ["bodies.start_day", "string"],
+    ["bodies.n_days", "number"],
+    ["bodies.lat10", "object"],
+  ],
   "astral-autopsy/run": [
     ["rule_id", "string"],
     ["rule_name", "string"],

@@ -75,6 +75,9 @@ if (fs.existsSync(manifestPath)) {
     [/^runs\/astrologer\/[^/]+\/[^/]+\.json$/, 120, 35, true],
     [/^chance\/astrologer\/[^/]+\/[^/]+\.json$/, 142, 55, true],
     [/^verdicts\.json$/, 80, 20, true],
+    // the sky map's stars, lines and the bodies' latitudes (export R26: first real export + 25 %)
+    [/^sky\/chart\.json$/, 91, 19, false],
+    [/^sky\/LICENSE-d3-celestial\.txt$/, 2, 1, false],
     [/^machine\/[^/]+\.json$/, 200, 60, true],
     [/^chance\/machine\/[^/]+\.json$/, 100, 35, true],
     [/^menu\/index\.json$/, 40, 8, false],
@@ -99,9 +102,10 @@ if (fs.existsSync(manifestPath)) {
   if (!ok) failures.push("data total");
   rows.push(`${ok ? "  " : "✗ "}${"Data total".padEnd(40)} raw ${kb(totalRaw)} / ${kb(maxTotalRaw)}  gz ${kb(totalGz)}`);
 
-  // First-view data: manifest + sky index + the largest sky year (the visitor's year is one of them).
+  // First-view data: manifest + sky index + the sky chart + the largest sky year (the visitor's year is one of them).
   const skyYears = dataFiles.filter((r) => /^sky\/\d{4}\.json$/.test(r)).map((r) => gz(read(`data/${r}`)));
-  firstViewData = gz(read("data/manifest.json")) + (dataFiles.includes("sky/index.json") ? gz(read("data/sky/index.json")) : 0) + Math.max(0, ...skyYears);
+  firstViewData = gz(read("data/manifest.json")) + (dataFiles.includes("sky/index.json") ? gz(read("data/sky/index.json")) : 0)
+    + (dataFiles.includes("sky/chart.json") ? gz(read("data/sky/chart.json")) : 0) + Math.max(0, ...skyYears);
 }
 
 // ---- first view (Req 22.2): HTML + CSS + JS + fonts + textures + act-1 data, compressed.

@@ -1706,7 +1706,7 @@ def test_fixture_export_end_to_end(fixture_build) -> None:
     assert fixture_build["problems"] == []
     man = json.loads(files["manifest.json"])
     assert man["fixture"] is True and man["periods"]["dev"]["n_days"] == 91
-    assert len(files) == 1 + 1 + 1 + 1 + 1 + 1 + 20 + 20 + 1
+    assert len(files) == 1 + 1 + 1 + 1 + 1 + 1 + 20 + 20 + 1 + 2  # + sky/chart.json and its licence
     assert export.reference_problems(files) == []
     assert export.cloud_gate(files, inputs) == []
     assert export.seal_scan(files, inputs.config) == []
@@ -1807,6 +1807,8 @@ def test_committed_matches_reference_report(committed, ref_view) -> None:
 def test_committed_seal_scan(committed) -> None:
     assert export.seal_scan(committed, export.DEFAULT_BUILD_CONFIG) == []
     for path, b in committed.items():
+        if export.schema_for(path) in export.TEXT_SCHEMAS:
+            continue
         doc = json.loads(b)
         if "test" in doc:
             assert doc["test"] == {"status": "sealed"}, path
@@ -1823,16 +1825,19 @@ def test_committed_manifest_hashes(committed) -> None:
     import hashlib
 
     probs: list = []
-    export._check_manifest(committed, {p: json.loads(b) for p, b in committed.items()}, probs)
+    export._check_manifest(committed, {p: json.loads(b) for p, b in committed.items()
+                                       if export.schema_for(p) not in export.TEXT_SCHEMAS}, probs)
     assert probs == []
     man = json.loads(committed["manifest.json"])
-    assert len(man["files"]) == 53 == len(committed) - 1
+    assert len(man["files"]) == 55 == len(committed) - 1  # 53 + sky/chart.json + its licence text
     for f in man["files"]:
         assert hashlib.sha256(committed[f["path"]]).hexdigest() == f["sha256"] and len(committed[f["path"]]) == f["bytes"]
     assert man["inputs"]["rules_sha256"] == hashlib.sha256(RULE_FILE.read_bytes()).hexdigest()
     assert man["inputs"]["reference_report_sha256"] == hashlib.sha256(REFERENCE.read_bytes()).hexdigest()
     assert man["inputs"]["sources_sha256"] == hashlib.sha256(SOURCES_DOC.read_bytes()).hexdigest()
-    for b in committed.values():
+    for p, b in committed.items():
+        if export.schema_for(p) in export.TEXT_SCHEMAS:
+            continue
         assert b == export.canonical_json(json.loads(b))
 
 
@@ -2023,3 +2028,142 @@ def test_committed_holm_steps_and_bars(committed) -> None:
         # the exported (3-decimal) null: at most kmax - 1 values lie strictly above the bar, and one sits at it
         assert sum(1 for x in ch["sharpes"] if x > bar) <= kmax - 1
         assert any(x == bar for x in ch["sharpes"])
+
+
+# =============================================================================== R26: sky/chart.json
+
+CATALOGUE = REPO / export.CATALOGUE_DIR
+
+
+def _star(hip: int, ra: float, dec: float, mag: float, bv) -> dict:
+    return {"type": "Feature", "id": hip, "properties": {"mag": mag, "bv": bv},
+            "geometry": {"type": "Point", "coordinates": [ra, dec]}}
+
+
+def _synth_chart(n_days: int) -> export.SkyChartInputs:
+    stars = {"type": "FeatureCollection", "features": [
+        _star(49669, 152.09296, 11.96721, 1.4, "-0.087"),   # Regulus
+        _star(65474, -158.70175, -11.16132, 0.98, "-0.235"),  # Spica (RA in -180..180, as in d3-celestial)
+        _star(11767, 37.95456, 89.26411, 1.97, "0.636"),     # Polaris
+        _star(1, 10.0, 10.0, 4.6, "0.5"),                    # fainter than the limit
+        _star(2, 95.98, -52.70, -0.62, "0.164"),             # Canopus: below the map edge (lat about -75.8)
+        _star(3, 20.0, 5.0, 1.4, ""),                        # no B-V; same magnitude as Regulus, sorts by HIP
+    ]}
+    lines = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": "Leo", "geometry": {"type": "MultiLineString", "coordinates": [
+            [[152.09, 11.97], [154.99, 19.84]], [[95.98, -52.70], [100.0, -60.0]]]}},
+        {"type": "Feature", "id": "Car", "geometry": {"type": "MultiLineString", "coordinates": [
+            [[95.98, -52.70], [100.0, -60.0]]]}},
+    ]}
+    names = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": "Leo", "properties": {"name": "Leo", "rank": "1"},
+         "geometry": {"type": "Point", "coordinates": [159, 15]}},
+        {"type": "Feature", "id": "Car", "properties": {"name": "Carina", "rank": "1"},
+         "geometry": {"type": "Point", "coordinates": [144, -66]}},
+    ]}
+    lats = {b: np.linspace(-5.2, 5.2, n_days) if b == "moon" else np.full(n_days, 0.04) for b in export.CHART_BODIES}
+    return export.SkyChartInputs(stars=stars, lines=lines, names=names, licence=b"Copyright (c) 2015, Olaf Frohn\n",
+                                 catalogue_sha256="e" * 64, body_lats=lats)
+
+
+def test_sky_chart_payload_synthetic(synth) -> None:
+    cfg = synth.config
+    p = export._sky_chart_payload(cfg, _synth_chart(cfg.n_days))
+    assert p["frame"] == "geocentric apparent ecliptic of date" and p["star_epoch"] == "2022-01-01T00:00:00Z"
+    assert "proper motion" in p["notes"].lower() and "ignored" in p["notes"].lower()
+    stars = p["stars"]
+    # mag <= 4.5 and lat >= -40 only; brightest first; ties by Hipparcos number (Regulus 49669 after HIP 3)
+    assert [s[2] for s in stars] == [10, 14, 14, 20]
+    spica, hip3, regulus, polaris = stars
+    assert hip3[3] is None and regulus[3] == -9 and spica[3] == -24 and polaris[3] == 64
+    assert abs(regulus[1] - 5) <= 1 and abs(regulus[0] - 1501) <= 1      # beta +0.46, lambda 150.14
+    assert abs(spica[1] + 20) <= 1 and abs(spica[0] - 2042) <= 1         # beta -2.05, lambda 204.15
+    assert abs(polaris[1] - 661) <= 1
+    # Leo keeps only its northern line; Carina has no vertex on the map, so it is dropped
+    assert [ln["id"] for ln in p["lines"]] == ["Leo"] and len(p["lines"][0]["segments"]) == 1
+    assert p["lines"][0]["name"] == "Leo"
+    assert [lb["id"] for lb in p["labels"]] == ["Leo"] and p["labels"][0]["rank"] == 1
+    b = p["bodies"]
+    assert b["start_day"] == cfg.period_start and b["n_days"] == cfg.n_days and set(b["lat10"]) == set(export.CHART_BODIES)
+    assert b["lat10"]["moon"][0] == -52 and b["lat10"]["moon"][-1] == 52 and b["lat10"]["mars"][0] == 0
+    with pytest.raises(ValueError, match="daily latitudes"):
+        export._sky_chart_payload(cfg, dataclasses.replace(_synth_chart(cfg.n_days + 1)))
+
+
+def test_sky_chart_rounding_helpers() -> None:
+    assert export.lat10_array(np.array([0.04, 0.05, -0.05, -0.06, 89.99])).tolist() == [0, 1, 0, -1, 900]
+    assert export._tenths(1.45) == 15 and export._tenths(-1.46) == -15 and export._tenths(4.5) == 45
+    assert export._hundredths("0.911") == 91 and export._hundredths("-0.235") == -24
+    assert export._hundredths("") is None and export._hundredths(None) is None and export._hundredths("nan") is None
+
+
+def test_sky_chart_build_validate_and_seal(synth) -> None:
+    inputs = dataclasses.replace(synth, sky_chart=_synth_chart(synth.config.n_days))
+    files = export.build_files(inputs)
+    assert export.build_files(inputs) == files
+    assert export.CHART_PATH in files and files[export.LICENCE_PATH] == inputs.sky_chart.licence
+    man = json.loads(files["manifest.json"])
+    ent = {f["path"]: f for f in man["files"]}
+    assert ent[export.LICENCE_PATH]["schema"] == export.SCHEMA_LICENCE
+    assert ent[export.CHART_PATH]["schema"] == export.SCHEMA_SKY_CHART
+    assert man["inputs"]["catalogue_sha256"] == "e" * 64
+    # the build_id of the other files does not depend on the chart (owner rule: existing files unchanged)
+    base = export.build_files(synth)
+    for path in base:
+        if path != "manifest.json":
+            assert files[path] == base[path], path
+    assert export.validate(files, inputs) == []
+    # a latitude series reaching past the period is caught by the seal scan
+    doc = json.loads(files[export.CHART_PATH])
+    doc["bodies"]["lat10"]["moon"].append(0)
+    bad = {**files, export.CHART_PATH: export.canonical_json(doc)}
+    assert any(p.kind == "seal" and "lat10" in p.detail for p in export.seal_scan(bad, inputs.config))
+    doc = json.loads(files[export.CHART_PATH])
+    doc["stars"] = list(reversed(doc["stars"]))
+    probs: list = []
+    export._check_shapes(export.CHART_PATH, doc, probs)
+    assert any("sorted by magnitude" in p.detail for p in probs)
+
+
+def test_read_catalogue_hashes() -> None:
+    import hashlib
+
+    cat = export.read_catalogue(CATALOGUE)
+    assert cat["licence"] == (CATALOGUE / "LICENSE").read_bytes()
+    assert b"Olaf Frohn" in cat["licence"]
+    want = export.sha256_hex(export.canonical_json(
+        [[n, hashlib.sha256((CATALOGUE / n).read_bytes()).hexdigest()] for n in export.CATALOGUE_FILES]))
+    assert cat["catalogue_sha256"] == want
+
+
+def _nearest(stars: list, lon10: int, lat10: int) -> list:
+    return min(stars, key=lambda s: (min(abs(s[0] - lon10), 3600 - abs(s[0] - lon10)) ** 2 + (s[1] - lat10) ** 2))
+
+
+def test_committed_sky_chart(committed) -> None:
+    doc = json.loads(committed[export.CHART_PATH])
+    assert doc["schema"] == export.SCHEMA_SKY_CHART and doc["frame"] == export.CHART_FRAME
+    assert doc["star_epoch"] == "2022-01-01T00:00:00Z"
+    stars = doc["stars"]
+    assert 500 < len(stars) < 1200
+    assert [s[2] for s in stars] == sorted(s[2] for s in stars) and stars[0][2] < 0  # Sirius first
+    assert all(s[2] <= 45 and -400 <= s[1] <= 900 and 0 <= s[0] < 3600 for s in stars)
+    # frame sanity (references in tests/test_sky.py): Regulus +0.46, Spica -2.05, Polaris +66.10 ecliptic latitude
+    for lon10, lat10, mag10 in ((1501, 5, 14), (2042, -20, 10), (886, 661, 20)):
+        s = _nearest(stars, lon10, lat10)
+        assert abs(s[1] - lat10) <= 2 and abs(s[2] - mag10) <= 1, s
+    ids = {ln["id"] for ln in doc["lines"]}
+    assert {"Ori", "Sco", "UMa", "Leo", "Gem", "Tau"} <= ids
+    assert len(doc["labels"]) > 60 and all(lb["lat10"] >= -400 for lb in doc["labels"])
+    b = doc["bodies"]
+    assert b["start_day"] == "2020-01-01" and b["n_days"] == 1461  # 2023-12-31 is the last day; nothing from 2024
+    assert set(b["lat10"]) == set(export.CHART_BODIES) and all(len(v) == 1461 for v in b["lat10"].values())
+    assert max(abs(x) for x in b["lat10"]["moon"]) <= 54
+    assert max(abs(x) for x in b["lat10"]["pluto"]) <= 180
+    assert max(abs(x) for x in b["lat10"]["jupiter"]) <= 20 and max(abs(x) for x in b["lat10"]["venus"]) <= 90
+    assert committed[export.LICENCE_PATH] == (CATALOGUE / "LICENSE").read_bytes()
+    man = json.loads(committed["manifest.json"])
+    ent = {f["path"]: f for f in man["files"]}
+    assert ent[export.CHART_PATH]["bytes"] == len(committed[export.CHART_PATH])
+    assert ent[export.LICENCE_PATH]["schema"] == export.SCHEMA_LICENCE
+    assert man["inputs"]["catalogue_sha256"] == export.read_catalogue(CATALOGUE)["catalogue_sha256"]

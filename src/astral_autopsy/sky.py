@@ -425,6 +425,68 @@ def moon_phase_angle(ephemeris: SpiceKernel, t: datetime) -> float:
 
 
 # ---------------------------------------------------------------------------------------------
+# Sky chart helpers (added for the export's sky/chart.json; additive, used nowhere else)
+# ---------------------------------------------------------------------------------------------
+
+
+def ecliptic_latitudes(ephemeris: SpiceKernel, body: str, times: Sequence[datetime]) -> np.ndarray:
+    """Geocentric apparent ecliptic-of-date latitudes of ``body`` at ``times``, degrees in [-90, 90].
+
+    Same frame, validation and positions as :func:`ecliptic_longitudes` (one ``earth.at`` per call,
+    ``observe().apparent().frame_latlon(ecliptic_frame)``); only the latitude is returned. Read-only array.
+    """
+    body = _check_body(body)
+    if isinstance(times, (str, bytes)) or not isinstance(times, Sequence):
+        raise TypeError(f"times must be a sequence of datetimes, got {type(times).__name__}")
+    if not len(times):
+        out = np.empty(0, dtype=float)
+        out.flags.writeable = False
+        return out
+    cov0, cov1 = coverage(ephemeris)
+    xs = []
+    for i, t in enumerate(times):
+        name = f"times[{i}]"
+        t = _check_utc(t, name)
+        if not cov0 <= t <= cov1:
+            raise ValueError(
+                f"{name}={t.isoformat()} is outside the ephemeris coverage "
+                f"[{cov0.isoformat()}, {cov1.isoformat()}]"
+            )
+        xs.append(_x_from_datetime(t))
+    tt = _time_from_x(np.asarray(xs, dtype=float))
+    lat, _, _ = ephemeris["earth"].at(tt).observe(ephemeris[_BODY_KEYS[body]]).apparent().frame_latlon(ecliptic_frame)
+    out = np.array(lat.degrees, dtype=float) + 0.0
+    out.flags.writeable = False
+    return out
+
+
+def j2000_to_ecliptic_of_date(
+    ra_deg: Sequence[float] | np.ndarray, dec_deg: Sequence[float] | np.ndarray, t: datetime
+) -> tuple[np.ndarray, np.ndarray]:
+    """Fixed J2000 (ICRS) directions -> (longitude in [0, 360), latitude) on the ecliptic of date at ``t``.
+
+    Uses Skyfield's ``ecliptic_frame.rotation_at(t)`` (precession, nutation, true obliquity), the same
+    rotation that :func:`ecliptic_longitudes` applies to planets, so stars and planets share one frame.
+    The directions are treated as fixed: no proper motion, annual aberration or parallax is applied
+    (each below 0.02 degrees for the bright stars over the years shown; aberration is at most
+    about 0.006 degrees). Pure: no ephemeris, file or clock; the timescale is Skyfield's built-in one.
+    """
+    ts = _check_utc(t, "t")
+    ra = np.radians(np.asarray(ra_deg, dtype=float))
+    dec = np.radians(np.asarray(dec_deg, dtype=float))
+    if ra.shape != dec.shape or ra.ndim != 1:
+        raise ValueError("ra_deg and dec_deg must be 1D sequences of the same length")
+    if not (np.all(np.isfinite(ra)) and np.all(np.isfinite(dec))):
+        raise ValueError("ra_deg and dec_deg must be finite")
+    v = np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)])
+    rot = np.asarray(ecliptic_frame.rotation_at(_TS.from_datetime(ts)), dtype=float)
+    e = rot @ v
+    lon = _norm360(np.degrees(np.arctan2(e[1], e[0])))
+    lat = np.degrees(np.arcsin(np.clip(e[2], -1.0, 1.0)))
+    return np.atleast_1d(lon).astype(float), np.atleast_1d(lat).astype(float) + 0.0
+
+
+# ---------------------------------------------------------------------------------------------
 # Anchored grid and root refinement (design item 2)
 # ---------------------------------------------------------------------------------------------
 

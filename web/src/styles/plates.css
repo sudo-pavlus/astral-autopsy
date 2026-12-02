@@ -432,4 +432,18 @@
   .method-plate__frame {
     max-width: none;
   }
+
+  /* act 5: the Holm and detection drawings take the plate's full inner width, so that their
+     text stays at or above 14 px at a 360 px viewport (it rendered at 13.8 px with side padding) */
+  .method-plates .method-plate {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .method-plates .method-plate__eyebrow,
+  .method-plates .method-plate__foot,
+  .method-plates .method-plate__note,
+  .method-plates .method-plate__legend {
+    padding: 0 var(--s-2);
+  }
 }

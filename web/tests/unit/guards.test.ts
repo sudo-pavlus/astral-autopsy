@@ -7,7 +7,7 @@ const manifest = fixtures["../fixtures/data/manifest.json"] as {
   build_id: string;
   fixture: boolean;
   test_period: { status: string };
-  files: { path: string; schema: SchemaName; schema_version: number }[];
+  files: { path: string; schema: SchemaName | "astral-autopsy/licence-text"; schema_version: number }[];
 };
 const fixture = (p: string): Record<string, unknown> => structuredClone(fixtures[`../fixtures/data/${p}`]) as Record<string, unknown>;
 const RUN = "runs/astrologer/fixture-waxing-moon-long/BTCUSDT-futures.json";
@@ -77,7 +77,8 @@ describe("checkFile", () => {
   it("accepts every fixture file listed in the manifest with its listed schema", () => {
     expect(manifest.files.length).toBeGreaterThanOrEqual(17);
     for (const f of manifest.files) {
-      const r = ok(f.path, f.schema);
+      if (f.schema === "astral-autopsy/licence-text") continue; // plain text, listed but never parsed
+      const r = ok(f.path, f.schema as SchemaName);
       expect(r.ok, `${f.path}: ${r.ok ? "" : r.error.message}`).toBe(true);
     }
   });
@@ -135,8 +136,10 @@ describe("fixture data (Req 25.1, 25.2)", () => {
 
   it("lists every fixture file, each with a supported schema version", () => {
     const onDisk = Object.keys(fixtures).map((k) => k.replace("../fixtures/data/", "")).filter((p) => p !== "manifest.json").sort();
-    expect(manifest.files.map((f) => f.path).sort()).toEqual(onDisk);
-    for (const f of manifest.files) expect(SUPPORTED[f.schema] as readonly number[]).toContain(f.schema_version);
+    const json = manifest.files.filter((f) => f.schema !== "astral-autopsy/licence-text");
+    expect(json.map((f) => f.path).sort()).toEqual(onDisk);
+    expect(manifest.files.filter((f) => f.schema === "astral-autopsy/licence-text").map((f) => f.path)).toEqual(["sky/LICENSE-d3-celestial.txt"]);
+    for (const f of json) expect(SUPPORTED[f.schema as SchemaName] as readonly number[]).toContain(f.schema_version);
   });
 
   it("covers every in-scope file type", () => {

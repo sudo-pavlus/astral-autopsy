@@ -103,6 +103,26 @@
   --c-vignette: rgb(6 5 15 / 0.85);
   --c-moon-lit: rgb(220 220 240 / 0.92);
 
+  /* The sky map (act 1, act 2's side map, the trace panel): an engraved star-atlas plate.
+     Stars are cool and pale with a faint B−V tint; constellation lines are cool hairlines;
+     the Sun is warm; gold stays for the ring and the Astrologer's events. */
+  --c-sky-plate: rgb(6 5 15 / 0.7);
+  --c-sky-star: rgb(244 242 255 / 0.95);
+  --c-sky-tint-cool: rgb(127 178 180 / 0.35);
+  --c-sky-tint-warm: rgb(224 194 120 / 0.35);
+  --c-sky-tint-red: rgb(214 114 94 / 0.4);
+  --c-sky-line: rgb(143 140 184 / 0.42);
+  --c-sky-dim: rgb(6 5 15 / 0.88);
+  --c-sky-dim-mid: rgb(6 5 15 / 0.5);
+  --c-sky-dim-edge: rgb(6 5 15 / 0);
+  --c-sun-glow: rgb(224 194 120 / 0.42);
+  --c-sun-glow-edge: rgb(224 194 120 / 0);
+  --sky-dot-r: 30px;                /* a planet's dot on the smallest maps, in map units (1000 across) */
+  --sky-plate-r: 93.6%;             /* the plate's edge (latitude −40°) as a share of the map's half-width */
+  --sky-plate-edge: 93.8%;
+  --d-sky-day: 2400ms;              /* act 1: the sky advances one day in this time while it moves */
+  --d-sky-tween: 260ms;             /* act 2: the side map glides to the playhead's day in this time */
+
   /* The night sky (design "Light and textures"). The nebula is near-plain and may sit under text
      within the composite limits that check-contrast.mjs tests. The stars never sit under text:
      they are used only in the empty bands between acts and behind the act-1 wheel. */
@@ -250,8 +270,8 @@
   --select-pad-right: 2.25rem;
   --control-min: 9.5rem;
   --control-select-min: 7.5rem;
-  --sky-now-wheel: 3.5rem;
-  --sky-now-wheel-small: 2.75rem;
+  --sky-now-wheel: 6.5rem;
+  --sky-now-wheel-small: 4.5rem;
   --trace-w: 30rem;
   --trace-max-h: 80vh;
   --trace-wheel: 10rem;
@@ -352,4 +372,5 @@
   --d-long: 120ms;
   --d-reveal: 0ms;
   --d-plate: 0ms;
+  --d-sky-tween: 0ms;
 }

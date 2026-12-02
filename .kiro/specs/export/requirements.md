@@ -289,6 +289,20 @@ Out of scope:
 3. EACH in-family, testable certificate SHALL carry `holm_bar_sharpe` (3 decimals) and `holm_bar_sharpe_display` (`fmt_sharpe`): the smallest value s of the Test's own null Sharpe values such that a rule with Sharpe s would pass the first Holm step, `m × (k(s) + 1) / (n_null + 1) < alpha` with `k(s) = #(null ≥ s)` (the report's p formula and its strict Holm rule). Both SHALL be `null` for descriptive or untestable certificates, and when no null value passes.
 4. These fields SHALL be development-period only, SHALL NOT change any existing number, and tests SHALL check the staircase and the stop rule against `report.holm` (a hand-computed case and a property test) and the bar against `report.p_value`.
 
+### Requirement 20: The sky chart (`sky/chart.json`, design round 2026-12, step 4)
+
+**User Story:** As a visitor, I want a real star map of the moment instead of a zodiac wheel, with the planets among the real stars, without the browser computing any position.
+
+#### Acceptance Criteria
+
+1. THE Export run SHALL write `sky/chart.json` (schema `astral-autopsy/sky-chart`, schema_version 1, the build's `build_id`) from the vendored `data/catalogue/d3-celestial/` files, with `frame` "geocentric apparent ecliptic of date", `star_epoch` "2022-01-01T00:00:00Z" and a `notes` string that states that proper motion (and annual aberration and parallax) are ignored.
+2. `stars` SHALL hold every catalogue star with magnitude ≤ 4.5 whose ecliptic latitude at `star_epoch` is ≥ −40°, converted once from J2000 with Skyfield's `ecliptic_frame` (`sky.j2000_to_ecliptic_of_date`), as integer `[lon10, lat10, mag10, bv100 or null]`, sorted by magnitude (brightest first, ties by Hipparcos number).
+3. `lines` SHALL hold, per constellation with at least one line vertex at latitude ≥ −40°, `{id, name, segments}` converted the same way; `labels` SHALL hold `{id, name, lon10, lat10, rank}` from `constellations.json` for label points at latitude ≥ −40°.
+4. `bodies` SHALL hold the geocentric apparent ecliptic latitudes (`sky.ecliptic_latitudes`) of the Moon and the eight planets at 00:00 UTC of every day of the export period (2020-01-01 to 2023-12-31) as `lat10[body]`, with `start_day` and `n_days`; no day on or after 2024-01-01 (seal scan). Longitudes, retrograde flags and the Moon's phase stay in the sky-year files.
+5. THE Export run SHALL copy the catalogue's LICENSE byte for byte to `sky/LICENSE-d3-celestial.txt`, listed in the manifest with schema `astral-autopsy/licence-text` (the only Data file that is not JSON), and SHALL record `catalogue_sha256` in `manifest.inputs`.
+6. THE chart SHALL NOT change any other Data file except the manifest: `build_id` does not include the catalogue (its hash is recorded in the manifest and in the chart's `source`).
+7. Budgets: `sky/chart.json` 91 KB raw / 19 KB gzip (first export + 25 %), the licence 2 / 1 KB. Tests SHALL check frame sanity (Regulus +0.46°, Spica −2.05°, Polaris +66.10° ecliptic latitude; the Moon within ±5.4°, Pluto within ±18°), counts, sorting, the last day and the budget.
+
 ## Open questions for the owner
 
 1. **Size budgets (budget).** Estimates in design.md ("Size estimates") say three file types may exceed the app spec's per-file Budgets: `manifest.json` (about 13 KB raw / 4 KB gzip against 10 / 3, because 54 file entries with 64-character hashes are needed), the futures run files of `lunar-new-long-full-short` (about 135 KB raw against 120, gzip about 25 KB, within 35), and the Chance files of long-only rules on spot (about 110 KB raw against 100, gzip possibly near 35). The whole data directory is estimated at about 4 MB raw, far below the app's 20 MB total. Requirement 15 makes the export fail rather than trim content. Please choose: (a) raise the per-file raw and gzip Budgets of these file types to the measured size plus 25 % (recommended; the first real export reports the measured sizes), or (b) keep the Budgets and accept smaller content (for example 60 Cloud curves instead of 100, or shorter séance texts), which changes what the site shows.

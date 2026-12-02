@@ -25,7 +25,9 @@ import { errorBlock, placeholderBlock } from "../components/status";
 import { closeTrace, isTraceOpen, openTrace } from "../components/trace-panel";
 import { buildTradeTable } from "../components/trade-table";
 import { createPlayback, type Playback } from "../components/transport";
-import { createWheel, type Wheel, type WheelBody } from "../components/wheel";
+import { createSkyMap, type SkyMap } from "../components/sky-map";
+import { createSkyFollower, type SkyFollower } from "../components/sky-tween";
+import { SkySource } from "../data/sky-source";
 import { crossed, emitCue } from "../audio/bus";
 
 /** Fixed day of each Step in Reduced-motion mode, as a share of the period (animation state). */
@@ -43,6 +45,7 @@ interface Shared {
   market: MarketFile;
   events: EventsFile;
   sky: SkyIndex | null;
+  skySource?: SkySource | null;
 }
 
 export function initAstrologer(ctx: ActContext): void {
@@ -106,13 +109,17 @@ function mount(ctx: ActContext, shared: Shared): void {
   place();
   wide.addEventListener("change", place);
 
-  // ---- the small wheel of the day's sky events (Req 7.4)
-  let skyWheel: Wheel | null = null;
+  // ---- the small sky map of the playhead's day (Req 7.4): the sky in motion, the event's bodies in gold
+  let follower: SkyFollower | null = null;
+  let skyMap: SkyMap | null = null;
   if (shared.sky) {
-    skyWheel = createWheel(byId("astro-sky-wheel"), { titleId: "astro-sky-title", small: true });
-    skyWheel.setSigns(shared.sky.signs);
+    const sm = createSkyMap(byId("astro-sky-wheel"), { titleId: "astro-sky-title", small: true });
+    skyMap = sm;
+    const source = new SkySource(loader);
+    shared.skySource = source;
+    void source.init().then(() => sm.setChart(source.chart));
+    follower = createSkyFollower(sm, source, () => store.get().motion === "reduced");
   }
-  const bodyNames = new Map((shared.sky?.bodies ?? []).map((b) => [b.id, b.name]));
 
   // ---- method plate: how a sky state becomes a window (one real month of the selected rule)
   const plate = createMethodPlate({
@@ -184,6 +191,7 @@ function mount(ctx: ActContext, shared: Shared): void {
       rule: rulesById.get(run.rule_id),
       eventsById,
       sky: shared.sky,
+      skySource: shared.skySource ?? null,
       refocus: (id) => {
         if (!chart.focusTrade(id)) document.querySelector<HTMLElement>(`#astro-trades [data-trade-id="${id}"]`)?.focus();
       },
@@ -200,29 +208,21 @@ function mount(ctx: ActContext, shared: Shared): void {
       if (liqDay >= 0 && crossed([liqDay], lastFrame, d)) emitCue("thud");
     }
     lastFrame = d;
-    dayLabel.textContent = addDays(run.dev.start_day, d);
+    const today = addDays(run.dev.start_day, d);
+    dayLabel.textContent = today;
     const evDay = lastDayAtOrBefore(days, d);
+    const evs = byDay.get(evDay) ?? [];
+    // the event's text leads the map's name only on the event's own day (exported label_text)
+    follower?.goTo(today, evDay === d && evs.length ? evs.map((e) => e.label_text).join("; ") : null);
     if (evDay === shownEventDay) return;
     shownEventDay = evDay;
-    const evs = byDay.get(evDay) ?? [];
     if (evs.length === 0) {
       eventLabel.textContent = "No sky event yet.";
-      skyWheel?.setSnapshot({ day: "", bodies: [], moonPhaseDeg: null, sunLon: null }, "Small zodiac wheel, no event");
+      skyMap?.setHighlight([]);
       return;
     }
     eventLabel.textContent = `last sky event: ${evs.map((e) => e.label_text).join("; ")}, ${addDays(run.dev.start_day, evDay)}`;
-    const seen = new Set<string>();
-    const bodies: WheelBody[] = [];
-    for (const e of evs) {
-      for (const b of e.bodies) {
-        const lon10 = e.lon10[b];
-        if (lon10 === undefined || seen.has(b)) continue;
-        seen.add(b);
-        // value -> screen angle only (the exported tenths of a degree at the event instant)
-        bodies.push({ id: b, name: bodyNames.get(b) ?? b, lon: lon10 / 10, retro: false });
-      }
-    }
-    skyWheel?.setSnapshot({ day: evs[0]!.ts_utc.slice(0, 10), bodies, moonPhaseDeg: null, sunLon: null }, `Small zodiac wheel: ${evs.map((e) => e.label_text).join("; ")}`);
+    skyMap?.setHighlight([...new Set(evs.flatMap((e) => e.bodies))]);
   };
 
   const playback: Playback = createPlayback({
@@ -314,6 +314,7 @@ function mount(ctx: ActContext, shared: Shared): void {
           rule: rulesById.get(r.rule_id),
           eventsById,
           sky: shared.sky,
+          skySource: shared.skySource ?? null,
           refocus: (id) => document.querySelector<HTMLElement>(`#astro-trades [data-trade-id="${id}"]`)?.focus(),
         }, opener),
       ),

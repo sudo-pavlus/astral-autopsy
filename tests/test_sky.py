@@ -1703,3 +1703,77 @@ def test_ecliptic_longitudes_read_only(ephemeris) -> None:
     assert not out.flags.writeable
     with pytest.raises(ValueError):
         out[0] = 1.0
+
+
+# =============================================================================================
+# export: sky chart helpers (ecliptic latitudes of the bodies, bright stars on the ecliptic of date)
+# =============================================================================================
+
+# Hipparcos J2000 positions (RA, Dec in degrees) and ecliptic J2000 coordinates of reference stars,
+# from the Hipparcos catalogue (ESA 1997) as given by SIMBAD; the J2000 ecliptic longitudes plus
+# general precession (50.29"/yr) give the ecliptic-of-date longitudes for 2022-01-01:
+#   Regulus  (HIP 49669) lambda 149.83 + 0.31 = 150.14, beta +0.46
+#   Spica    (HIP 65474) lambda 203.84 + 0.31 = 204.15, beta -2.05
+#   Polaris  (HIP 11767) beta +66.10
+_REF_STARS = {
+    "regulus": (152.09296, 11.96721, 150.14, 0.46),
+    "spica": (201.29825, -11.16132, 204.15, -2.05),
+    "polaris": (37.95456, 89.26411, None, 66.10),
+}
+
+
+def test_j2000_to_ecliptic_of_date_reference_stars() -> None:
+    names = list(_REF_STARS)
+    ra = [_REF_STARS[n][0] for n in names]
+    dec = [_REF_STARS[n][1] for n in names]
+    lon, lat = sky.j2000_to_ecliptic_of_date(ra, dec, _dt(2022, 1, 1))
+    for i, n in enumerate(names):
+        _, _, ref_lon, ref_lat = _REF_STARS[n]
+        assert abs(lat[i] - ref_lat) < 0.05, (n, lat[i])
+        if ref_lon is not None:
+            assert abs(sky._wrap180(lon[i] - ref_lon)) < 0.05, (n, lon[i])
+
+
+def test_j2000_to_ecliptic_of_date_ranges_and_pole() -> None:
+    # The north ecliptic pole of J2000 (RA 18h, Dec 66.56 deg) stays within 0.01 deg of the pole of date.
+    lon, lat = sky.j2000_to_ecliptic_of_date([270.0, 0.0, 359.999, -45.0], [66.56071, 0.0, -89.9, 10.0], _dt(2022, 1, 1))
+    assert lat[0] > 89.99
+    assert np.all((lon >= 0.0) & (lon < 360.0)) and np.all((lat >= -90.0) & (lat <= 90.0))
+    with pytest.raises(ValueError):
+        sky.j2000_to_ecliptic_of_date([1.0, 2.0], [1.0], _dt(2022, 1, 1))
+    with pytest.raises(ValueError, match="naive"):
+        sky.j2000_to_ecliptic_of_date([1.0], [1.0], datetime(2022, 1, 1))
+
+
+def test_star_frame_matches_planet_frame(ephemeris) -> None:
+    # The same rotation as the planets: Skyfield's own apparent position of Regulus (with aberration,
+    # up to about 0.006 deg) agrees with the fixed-direction conversion within 0.01 deg.
+    from skyfield.api import Star, load
+    from skyfield.framelib import ecliptic_frame
+
+    ra, dec, _, _ = _REF_STARS["regulus"]
+    t = load.timescale(builtin=True).from_datetime(_dt(2022, 1, 1))
+    lat_s, lon_s, _ = (ephemeris["earth"].at(t).observe(Star(ra_hours=ra / 15.0, dec_degrees=dec))
+                       .apparent().frame_latlon(ecliptic_frame))
+    lon, lat = sky.j2000_to_ecliptic_of_date([ra], [dec], _dt(2022, 1, 1))
+    assert abs(sky._wrap180(lon[0] - lon_s.degrees)) < 0.01
+    assert abs(lat[0] - lat_s.degrees) < 0.01
+
+
+def test_ecliptic_latitudes_bounds(ephemeris) -> None:
+    times = [_dt(2020, 1, 1) + timedelta(days=i) for i in range(0, 1461, 3)]
+    moon = sky.ecliptic_latitudes(ephemeris, "moon", times)
+    assert moon.shape == (len(times),) and not moon.flags.writeable
+    assert np.abs(moon).max() <= 5.4 and np.abs(moon).max() > 4.9  # the Moon's orbit is inclined about 5.1 deg
+    assert np.abs(sky.ecliptic_latitudes(ephemeris, "sun", times)).max() < 0.001
+    assert np.abs(sky.ecliptic_latitudes(ephemeris, "pluto", times)).max() <= 18.0
+    assert sky.ecliptic_latitudes(ephemeris, "mars", []).shape == (0,)
+    with pytest.raises(ValueError, match="unknown body"):
+        sky.ecliptic_latitudes(ephemeris, "vulcan", times[:1])
+
+
+def test_ecliptic_latitude_at_total_lunar_eclipse(ephemeris) -> None:
+    # Total lunar eclipse of 2021-05-26, greatest eclipse 11:18:43 UTC (NASA eclipse catalogue): the Moon
+    # stands near a node, so its ecliptic latitude is well under the Moon's radius plus the umbra's (~0.9 deg).
+    lat = sky.ecliptic_latitudes(ephemeris, "moon", [_dt(2021, 5, 26, 11, 19, 0)])
+    assert abs(lat[0]) < 0.6
