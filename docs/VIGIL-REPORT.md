@@ -94,10 +94,25 @@ de test dönemi tarihi ve kazanan dili yok; ikisini de kontrol ettim.
 - **Machine yükleyicisi:** test dönemini kapsayan sürekli eğitim yükleyicisi bilinçli olarak yazılmadı; final
   değerlendirmesinden sonra yazılacak.
 
+## Runner sonucu (2026-12-02, run 46944173449)
+
+GitHub runner'dan alınan sonuçlar:
+
+- data.binance.vision'daki günlük spot mumlar ve sağlama dosyaları erişilebilir (200).
+- Aylık funding dosyası erişilebilir (200).
+- Günlük funding dosyası diye bir dosya türü yok (404).
+- `api.binance.com` ve `fapi.binance.com` coğrafi olarak engelli (451).
+
+Sonuç olarak Vigil GitHub Actions üzerinde yalnızca data.binance.vision ile çalışacak; ev sunucusuna ve deploy key'e
+gerek yok. İçinde bulunulan ayın futures günleri, aylık funding dosyası gelene kadar geçici sayılıyor: sitede kesik
+çizgi olarak gösteriliyorlar ve deftere yazılmıyorlar. Dosya geldiğinde kesinleşiyorlar. Spec (Gereksinim 9) ve kod
+zaten böyle çalışıyor. Ayrıntılar `docs/vigil-step0.md` dosyasında. Pages adresi:
+https://sudo-pavlus.github.io/astral-autopsy/
+
 ## Sahibin yapması gerekenler (engelleyen maddeler)
 
 1. **Push**, ardından **Actions** ve **Pages**'ı açmak.
-2. `vigil-reachability` iş akışını bir kez elle çalıştırmak ve runner'ın veriye ulaşıp ulaşmadığına bakmak.
+2. ~~`vigil-reachability` iş akışını çalıştırmak~~ yapıldı: runner veriye ulaşıyor (yukarıda).
 3. **Gerçek indirici için steering onayı.** `structure.md`'ye `vigil.py` ve `vigil_store.py` eklenecek; `tech.md`'de
    Vigil'in tek ağ kodu ve izinli URL listesi adlandırılacak. Bu orkestratör ya da Kiro tarafından yapılmadı.
 4. `main` dalında **force push'u engellemek** (branch protection).
@@ -108,8 +123,7 @@ de test dönemi tarihi ve kazanan dili yok; ikisini de kontrol ettim.
    - gerçek gökyüzü bağdaştırıcılarını (kural pozisyonları, `sky_features`, `tomorrow.json` için gökyüzü);
    - Genesis girdisinin tam gövdesini
    yazdırmak. Ardından `rules/vigil.yaml` commit edilip go-live yapılacak.
-7. Runner veriye ulaşamazsa: ev sunucusunda bir cron işi ve yalnızca bu depoya yazabilen, sahibin kendi oluşturduğu
-   bir deploy key.
+7. ~~Ev sunucusu ve deploy key~~ gerekmiyor: runner veriye ulaşıyor.
 8. İsterseniz Act 6 için bir anlatıcı metni (şu an anlatımı yok).
    Küçük bir not: `detection.json`'un açılır bölümdeki uzun metinleri kural adı yerine kural kimliğini
    (`lunar-new-long-full-short`) yazıyor. Görünür etiketler düz dilde.
