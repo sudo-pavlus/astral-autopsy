@@ -250,6 +250,11 @@ def _cmd_build(args: argparse.Namespace) -> int:
             files = export.build_files(inputs)
         with timer("validate"):
             problems = export.validate(files, inputs)
+        menu_in = export.load_menu()
+        if menu_in is not None and not problems:
+            with timer("menu"):
+                files = export.with_menu(files, inputs, menu_in)
+                problems = export.menu_problems(files)
         for path, raw, gz, braw, bgz in export.measure(files):
             _log.info("size %-58s raw %8d / %8s B  gzip %7d / %7s B", path, raw, braw, gz, bgz)
         if problems:
@@ -696,6 +701,9 @@ def _cmd_menu(args: argparse.Namespace) -> int:
     from astral_autopsy import market, menu, report, rules, sky_ephemeris
 
     root = _MENU_ROOT
+    import time
+
+    t_start = time.perf_counter()
     try:
         if _date.fromisoformat(args.date).isoformat() != args.date:
             raise ValueError
@@ -708,6 +716,7 @@ def _cmd_menu(args: argparse.Namespace) -> int:
         except menu.MenuGateError as exc:
             print(f"menu: {exc}", file=sys.stderr)
             return 4
+        return _menu_test_block(root, args, t_start)
     target = root / "results" / f"menu-{args.date}.json"
     if target.exists():
         print(f"menu: {target.name} exists; nothing was written", file=sys.stderr)
@@ -740,20 +749,59 @@ def _cmd_menu(args: argparse.Namespace) -> int:
                    "preregistered_on": spec.preregistered_on, "n_null": spec.n_null,
                    "dev_report": {"path": dev_rel, "sha256": hashlib.sha256(dev_raw).hexdigest()},
                    "period": {"name": "dev", "start_utc": "2020-01-01T00:00:00Z", "end_utc_exclusive": "2024-01-01T00:00:00Z"}}
-    if args.test_block:
-        t_ohlcv, t_funding = menu.load_test_block_market(root, args.data_root)
-        tdays = t_ohlcv[market.SYMBOLS[0]].index
-        tctx = rules.build_sky_context(eph, tdays, menu.window_rules(spec), orb=spec.orb_deg)
-        tact = menu.state_activity(spec, tctx, tdays, menu.retro_longitudes(eph, tdays, menu.retro_bodies(spec)))
-        out["test"] = {}
-        for c in out["grid"]["combos"]:
-            cd = menu.ComboDef(c["key"], c["id"], c["state"], c["mapping"], c["asset"], c["mode"])
-            out["test"][c["key"]] = menu.test_block(cd, menu.positions(cd, tact[cd.state], tdays), t_ohlcv[cd.asset],
-                                                    t_funding[cd.asset], n_null=spec.n_null)
     _write_atomic(target, json.dumps(out, sort_keys=True, allow_nan=False) + "\n")
     g = out["grid"]
+    mt = out["multiple_testing"]
     print(f"wrote {target.name}: {g['n_keys']} grid keys, {g['n_combos']} Combos, {g['n_unavailable']} unavailable"
           + ("" if g["n_combos"] == 480 else f" (the menu spec expected 480, not {g['n_combos']})"))
+    print(f"E = {mt['expected']} = {mt['expected_float']:.4f}; observed p < 0.05: {mt['observed']} of {mt['n']}; "
+          f"runtime {time.perf_counter() - t_start:.1f} s")
+    return 0
+
+
+def _menu_test_block(root: Path, args: argparse.Namespace, t_start: float) -> int:
+    """The gated test-period block (menu Req 14), after ``check_final_record`` has passed. Reads the development
+    results file of the same date (never recomputes it) and writes results/menu-<date>-test.json."""
+    import hashlib
+    import json
+    import sys
+    import time
+
+    from astral_autopsy import market, menu, rules, sky_ephemeris
+
+    dev_path = root / "results" / f"menu-{args.date}.json"
+    target = root / "results" / f"menu-{args.date}-test.json"
+    if not dev_path.is_file():
+        print(f"menu: {dev_path.name} is missing; run the development menu first. Nothing was read.", file=sys.stderr)
+        return 4
+    if target.exists():
+        print(f"menu: {target.name} exists; nothing was written", file=sys.stderr)
+        return 4
+    dev_raw = dev_path.read_bytes()
+    dev = json.loads(dev_raw.decode("utf-8"))
+    menu_raw = (root / menu.MENU_PATH).read_bytes()
+    if dev["meta"]["menu_sha256"] != hashlib.sha256(menu_raw).hexdigest():
+        print(f"menu: {menu.MENU_PATH} differs from the one {dev_path.name} was built from", file=sys.stderr)
+        return 4
+    spec = menu.parse_menu_file(menu_raw.decode("utf-8"), source=menu.MENU_PATH)
+    t_ohlcv, t_funding = menu.load_test_block_market(root, args.data_root)
+    tdays = t_ohlcv[market.SYMBOLS[0]].index
+    eph = sky_ephemeris.load_ephemeris()
+    tctx = rules.build_sky_context(eph, tdays, menu.window_rules(spec), orb=spec.orb_deg)
+    tact = menu.state_activity(spec, tctx, tdays, menu.retro_longitudes(eph, tdays, menu.retro_bodies(spec)))
+    blocks = {}
+    for c in dev["grid"]["combos"]:
+        cd = menu.ComboDef(c["key"], c["id"], c["state"], c["mapping"], c["asset"], c["mode"])
+        blocks[c["key"]] = menu.test_block(cd, menu.positions(cd, tact[cd.state], tdays), t_ohlcv[cd.asset],
+                                           t_funding[cd.asset], n_null=spec.n_null)
+    out = {"meta": {"schema": "astral-autopsy/menu-test-results", "menu_sha256": dev["meta"]["menu_sha256"],
+                    "dev_results": {"path": f"results/{dev_path.name}", "sha256": hashlib.sha256(dev_raw).hexdigest()},
+                    "final_record_sha256": menu.FINAL_RECORD_SHA256, "n_null": spec.n_null,
+                    "period": {"name": "test", "start_utc": "2024-01-01T00:00:00Z",
+                               "end_utc_exclusive": "2026-11-01T00:00:00Z"}},
+           "test": blocks}
+    _write_atomic(target, json.dumps(out, sort_keys=True, allow_nan=False) + "\n")
+    print(f"wrote {target.name}: {len(blocks)} test blocks; runtime {time.perf_counter() - t_start:.1f} s")
     return 0
 
 

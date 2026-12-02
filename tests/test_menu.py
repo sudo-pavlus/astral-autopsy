@@ -1,7 +1,8 @@
 """Tests of the menu of beliefs (``menu`` module, spec .kiro/specs/menu). Offline and synthetic.
 
 The committed rules/menu.yaml is only parsed (no prices). Every price, funding rate and sky activity
-below is generated here from a seeded Generator; no test reaches a market loader or the ephemeris.
+below is generated here from a seeded Generator; no test reaches a market loader. The astronomy
+cross-checks at the end use the real ephemeris on development dates only (sky, no prices).
 """
 
 from __future__ import annotations
@@ -539,8 +540,8 @@ def test_winner_words_are_caught():
     assert export.menu_forbidden_in("the smallest p-value") == []
 
 
-def test_build_does_not_reference_menu_files_yet():
-    """The export stays byte-identical until a real menu results file exists: build never calls menu_files."""
+def test_build_adds_menu_files_only_through_with_menu():
+    """build reaches menu_files only through with_menu, and only when load_menu found a results file."""
     import ast
 
     from astral_autopsy import export
@@ -552,4 +553,158 @@ def test_build_does_not_reference_menu_files_yet():
             for node in ast.walk(fn):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "menu_files":
                     callers.add(fn.name)
-    assert callers == set()
+    assert callers == {"with_menu"}
+    assert export.load_menu(Path("/nonexistent-root")) is None
+
+
+def test_menu_files_cloud_trades_events_and_checks():
+    from astral_autopsy import export
+
+    res = _with_test_blocks(_run_dev())
+    files = export.menu_files(res, build_id="b", menu_sha256="0" * 64, preregistered_on="2026-12-03")
+    for path, raw in files.items():
+        if not path.startswith("menu/combos/"):
+            continue
+        dev = json.loads(raw)["dev"]
+        cloud = dev["chance"]["cloud"]
+        assert cloud["n_curves"] == min(menu.CLOUD_CURVES, dev["chance"]["n_null"])
+        assert all(len(c) == len(cloud["day_index"]) for c in cloud["curves_milli"])
+        assert len(cloud["oracle_milli"]) == len(cloud["buy_and_hold_milli"]) == len(cloud["day_index"])
+        tr = dev["trades"]
+        assert len(tr["position"]) == len(tr["seance"]) == len(tr["pnl_display"]) == tr["n"]
+        assert all(0 <= s < len(dev["seance_texts"]) for s in tr["seance"]) and len(dev["seance_texts"]) <= 4
+        assert dev["events"]["ts_utc"] == sorted(dev["events"]["ts_utc"])
+    assert export.menu_text_problems(files) == []
+    assert export.menu_seal_scan(files, T=len(DAYS)) == []
+    bad = dict(files)
+    p = next(k for k in files if k.startswith("menu/combos/"))
+    doc = json.loads(files[p])
+    doc["test"]["p_display"] = "0.0020 (1 in 501)"
+    doc["dev"]["certificate"]["verdict"] += " It beat 999 of them."
+    bad[p] = export.canonical_json(doc)
+    assert any("p_display" in x.detail for x in export.menu_seal_scan(bad, T=len(DAYS)))
+    assert any("999" in x.detail for x in export.menu_text_problems(bad))
+
+
+@pytest.mark.parametrize("state", [s.id for s in SPEC.states])
+def test_seance_phrases_for_every_state(state):
+    from astral_autopsy import export
+
+    for phrase in export.menu_seance_phrases(state):
+        assert phrase and not any(ch.isdigit() for ch in phrase) and export.menu_forbidden_in(phrase) == []
+
+
+# ---------------------------------------------------------------------------- astronomy cross-check (real sky, dev only)
+#
+# Run 2, step 1, before any real menu run. Sky only, no prices, development days 2020-01-01..2023-12-31.
+
+_XC_STATES = ("waxing-moon", "waning-moon", "moon-new-to-first-quarter", "moon-first-quarter-to-full",
+              "moon-full-to-last-quarter", "moon-last-quarter-to-new", "bright-moon", "dark-moon",
+              "mercury-retrograde", "mercury-direct")
+
+
+@pytest.fixture(scope="module")
+def dev_sky(ephemeris):
+    from astral_autopsy import export
+
+    days = report.dev_days()
+    wanted = {f"menu-state-{s}" for s in _XC_STATES}
+    mrules = tuple(r for r in menu.window_rules(SPEC) if r.id in wanted)
+    ctx = rules.build_sky_context(ephemeris, days, mrules, orb=SPEC.orb_deg)
+    act = {r.id.removeprefix("menu-state-"): menu.window_activity(rules.positions(r, days, ctx)) for r in mrules}
+    astro = rules.parse_rule_file((REPO / "rules/astrologer.yaml").read_text(encoding="utf-8"),
+                                  source="rules/astrologer.yaml")
+    merc = next(r for r in astro.rules if r.id == "mercury-retrograde-short")
+    actx = rules.build_sky_context(ephemeris, days, (merc,))
+    merc_pos = rules.positions(merc, days, actx).frame["position"].to_numpy(dtype=object)
+    # the act-1 sky index arrays (00:00 UTC of each day), 2020..2024 so that tau of 2023-12-31 is covered
+    snap = {y: export._snapshot_arrays(export.sky_year_lons(ephemeris, y)) for y in range(2020, 2025)}
+    phase_name = np.concatenate([snap[y]["moon_phase_name"] for y in range(2020, 2025)])
+    retro_file = {b: np.concatenate([snap[y]["retro"][b] for y in range(2020, 2024)]).astype(bool)
+                  for b in ("venus", "mars")}
+    retro_menu = {b: menu.retrograde_activity(b, lon, days).active
+                  for b, lon in menu.retro_longitudes(ephemeris, days, ("venus", "mars")).items()}
+    return SimpleNamespace(days=days, act=act, merc_pos=merc_pos, phase_name=phase_name,
+                           retro_file=retro_file, retro_menu=retro_menu)
+
+
+def test_mercury_retrograde_state_equals_the_astrologer_rule_day_for_day(dev_sky):
+    held = dev_sky.merc_pos == "SHORT"
+    assert held.sum() > 200  # about three weeks, three or four times a year
+    assert np.array_equal(dev_sky.act["mercury-retrograde"].active, held)
+    assert np.array_equal(dev_sky.act["mercury-direct"].active, ~held)
+
+
+# Sky-index phase names at the decision instant tau_d = 00:00 UTC of day d+1. The names are 45-degree bins
+# centred on the principal phases, so a name either fixes a state or is ambiguous (then it is not checked).
+_PHASE_STATES = {  # state -> (names that force active, names that force inactive)
+    "waxing-moon": ({"waxing_crescent", "first_quarter", "waxing_gibbous"},
+                    {"waning_gibbous", "last_quarter", "waning_crescent"}),
+    "waning-moon": ({"waning_gibbous", "last_quarter", "waning_crescent"},
+                    {"waxing_crescent", "first_quarter", "waxing_gibbous"}),
+    "moon-new-to-first-quarter": ({"waxing_crescent"},
+                                  {"waxing_gibbous", "full", "waning_gibbous", "last_quarter", "waning_crescent"}),
+    "moon-first-quarter-to-full": ({"waxing_gibbous"},
+                                   {"waning_gibbous", "last_quarter", "waning_crescent", "new", "waxing_crescent"}),
+    "moon-full-to-last-quarter": ({"waning_gibbous"},
+                                  {"waning_crescent", "new", "waxing_crescent", "first_quarter", "waxing_gibbous"}),
+    "moon-last-quarter-to-new": ({"waning_crescent"},
+                                 {"waxing_crescent", "first_quarter", "waxing_gibbous", "full", "waning_gibbous"}),
+    "bright-moon": ({"waxing_gibbous", "full", "waning_gibbous"}, {"waning_crescent", "new", "waxing_crescent"}),
+    "dark-moon": ({"waning_crescent", "new", "waxing_crescent"}, {"waxing_gibbous", "full", "waning_gibbous"}),
+}
+
+
+@pytest.mark.parametrize("state", sorted(_PHASE_STATES))
+def test_lunar_phase_states_agree_with_the_sky_index_phase_names(dev_sky, state):
+    from astral_autopsy import export
+
+    names = np.array([n for n, _ in export.MOON_PHASE_NAMES], dtype=object)
+    at_tau = names[dev_sky.phase_name[1:len(dev_sky.days) + 1]]  # index d+1 of the 2020-based array is tau_d
+    on, off = _PHASE_STATES[state]
+    active = dev_sky.act[state].active
+    force_on = np.isin(at_tau, sorted(on))
+    force_off = np.isin(at_tau, sorted(off))
+    assert force_on.sum() > 100 and force_off.sum() > 100
+    assert active[force_on].all(), dev_sky.days[force_on & ~active][:5]
+    assert not active[force_off].any(), dev_sky.days[force_off & active][:5]
+
+
+def _runs(active: np.ndarray, days: pd.DatetimeIndex) -> list[tuple[str, str | None]]:
+    """(first active day, first inactive day after it) of each active run, as YYYY-MM-DD."""
+    out, i, n = [], 0, active.size
+    while i < n:
+        if active[i]:
+            j = i
+            while j < n and active[j]:
+                j += 1
+            out.append((days[i].strftime("%Y-%m-%d"), days[j].strftime("%Y-%m-%d") if j < n else None))
+            i = j
+        else:
+            i += 1
+    return out
+
+
+# Published geocentric stations (UTC) as listed in standard ephemeris tables (quoted from memory of those
+# tables, not re-fetched in this session): Venus R 2020-05-13 06:45, D 2020-06-25 06:48; R 2021-12-19 10:36,
+# D 2022-01-29 08:46; R 2023-07-22 01:33, D 2023-09-03 01:20. Mars R 2020-09-09 22:22, D 2020-11-14 00:36;
+# R 2022-10-30 13:26, D 2023-01-12 20:56. The design allows +-1 day: a station at hour h of day D gives the new
+# sign to the backward difference at 00:00 of D+1, so the first active (or inactive) day is D or a neighbour.
+_STATIONS = {
+    "venus": [("2020-05-13", "2020-06-25"), ("2021-12-19", "2022-01-29"), ("2023-07-22", "2023-09-03")],
+    "mars": [("2020-09-09", "2020-11-14"), ("2022-10-30", "2023-01-12")],
+}
+
+
+def _near(a: str | None, b: str) -> bool:
+    return a is not None and abs((pd.Timestamp(a) - pd.Timestamp(b)).days) <= 1
+
+
+@pytest.mark.parametrize("body", ["venus", "mars"])
+def test_venus_and_mars_retrograde_match_the_sky_flags_and_published_stations(dev_sky, body):
+    m = dev_sky.retro_menu[body]
+    assert np.array_equal(m, dev_sky.retro_file[body])  # the act-1 sky file's flag, day for day
+    runs = _runs(m, dev_sky.days)
+    assert len(runs) == len(_STATIONS[body]), runs
+    for (start, end), (r, d) in zip(runs, _STATIONS[body]):
+        assert _near(start, r) and _near(end, d), (body, start, end, r, d)

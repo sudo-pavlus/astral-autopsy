@@ -43,6 +43,8 @@ SHAPES: tuple[str, ...] = ("from_to", "around", "while_aspect", "retrograde")
 ORACLE = "menu"
 LEVERAGES_FUTURES = (1, 2, 3)
 EQUITY_STEP_DAYS = 7
+CLOUD_CURVES = 30  # menu design "Evaluation" step 4
+CLOUD_STEP_DAYS = 14
 
 FINAL_RECORD_PATH = "results/final-record.json"
 FINAL_RECORD_SHA256 = "98bb4dadec9e16b08ef233abb75be89056924352d3e0b0e598e105c66aae2ac1"
@@ -453,17 +455,20 @@ def evaluate_dev(combo: ComboDef, signal: rules.Signal, ohlcv: pd.DataFrame, fun
         if (p, k, n) != (vd["p"], vd["k"], vd["n_null"]):
             raise MenuError(f"{combo.key}: twin {twin_of} p does not recompute")
     beats, rank_pct = report.beats_and_rank(k, n)
+    cloud = cloud_sample(codes, ohlcv, funding, cfg, null)
     det = report.detection_limits(null_sharpes=null.sharpes, real_returns=real.returns.to_numpy(dtype=np.float64),
                                   n_active=metrics["n_active"], sigma_asset=report.sigma_asset(ohlcv), m=1)
     T = len(ohlcv)
     idx = _decimate(T, EQUITY_STEP_DAYS)
     equity = {"1": _equity_milli(real.equity.to_numpy(dtype=np.float64), idx)}
     extra: dict[str, Any] = {}
+    liq_days: dict[str, str | None] = {"1": _liq_day(real)}
     if combo.mode == "futures":
         for lev in (2, 3):
             r = engine.run(ohlcv, frame, funding, EngineConfig(mode="futures", leverage=lev))
             equity[str(lev)] = _equity_milli(r.equity.to_numpy(dtype=np.float64), idx)
             extra[str(lev)] = report.run_metrics(r, codes)
+            liq_days[str(lev)] = _liq_day(r)
     return {
         "key": combo.key, "id": combo.id, "test_key": combo.test_key("dev"), "twin_of": twin_of,
         "metrics": report._plain(dict(metrics)), "p": float(p), "k": int(k), "n_null": int(n),
@@ -473,7 +478,58 @@ def evaluate_dev(combo: ComboDef, signal: rules.Signal, ohlcv: pd.DataFrame, fun
         "untestable": null.method == "degenerate_constant", "detection": det.to_dict(),
         "in_family": False, "p_holm": None, "holm_pass": None, "alive": None, "status": "descriptive",
         "equity": {"day_index": idx, "milli": equity}, "leverage_metrics": report._plain(extra),
-        "codes_rle": _rle(codes),
+        "codes_rle": _rle(codes), "held_rle": _rle(np.array([engine.POSITION_CODES[p] for p in real.held.tolist()], dtype=np.int64)),
+        "cloud": cloud, "trades": trade_columns(real, ohlcv.index),
+        "liquidation_days": liq_days,
+    }
+
+
+def _liq_day(res: engine.EngineResult) -> str | None:
+    return None if res.liquidation is None else res.liquidation.day_utc.strftime("%Y-%m-%d")
+
+
+def cloud_sample(codes: np.ndarray, ohlcv: pd.DataFrame, funding: pd.DataFrame | None, cfg: EngineConfig,
+                 null: report.NullResult, n_curves: int = CLOUD_CURVES) -> dict:
+    """The first ``n_curves`` drawn offsets of the Combo's own null, as equity in milli every 14 days.
+
+    Gate (design "Evaluation" step 4): the Sharpe of each curve's daily returns equals the null value of the
+    same draw exactly; a mismatch raises, so a cloud can never disagree with its histogram.
+    """
+    off = np.asarray(null.offsets, dtype=np.int64)[:n_curves]
+    T = len(ohlcv)
+    idx = _decimate(T, CLOUD_STEP_DAYS)
+    if off.size == 0:
+        return {"offsets": [], "day_index": idx, "curves_milli": []}
+    m = engine.prepare_market(ohlcv, funding, cfg)
+    E = report.null_equity_curves(m, codes, cfg, off)
+    # Gate on the same returns the curves are built from (a liquidated curve reaches 0, so ratios of E are not used)
+    S = report.sharpe(engine.returns_fast(m, report.shift_codes(codes, off), cfg))
+    if not np.allclose(S, np.asarray(null.sharpes[: off.size]), rtol=1e-9, atol=1e-12):
+        raise MenuError("cloud gate: a cloud curve's Sharpe differs from its null value")
+    return {"offsets": [int(x) for x in off.tolist()], "day_index": idx,
+            "curves_milli": [[int(round(1000.0 * float(row[i]) / float(row[0]))) for i in idx] for row in E]}
+
+
+def trade_columns(res: engine.EngineResult, index: pd.DatetimeIndex) -> dict:
+    """The 1x trades as columns of day indices and fractions of equity at entry (no text, no format)."""
+    tr = res.trades
+    pos_of = {d: i for i, d in enumerate(index)}
+
+    def day(v: Any) -> int | None:
+        return None if pd.isna(v) else int(pos_of[pd.Timestamp(v)])
+
+    eq = tr["entry_equity"].to_numpy(dtype=np.float64)
+    return {
+        "n": int(len(tr)),
+        "position": [engine.POSITION_CODES[p] for p in tr["position"].tolist()],
+        "entry_day": [day(v) for v in tr["entry_day_utc"].tolist()],
+        "exit_day": [day(v) for v in tr["exit_day_utc"].tolist()],
+        "entry_event": [v if isinstance(v, str) else None for v in tr["entry_reason_event_id"].tolist()],
+        "pnl": [float(x) for x in (tr["pnl"].to_numpy(dtype=np.float64) / eq).tolist()],
+        "funding": [float(x) for x in (tr["funding"].to_numpy(dtype=np.float64) / eq).tolist()],
+        "costs": [float(x) for x in ((tr["commission"].to_numpy(dtype=np.float64)
+                                       + tr["slippage"].to_numpy(dtype=np.float64)) / eq).tolist()],
+        "exit_reason": [v if isinstance(v, str) else None for v in tr["exit_reason"].tolist()],
     }
 
 
@@ -600,7 +656,16 @@ def run_dev(spec: MenuSpec, activity: Mapping[str, StateActivity], days: pd.Date
     observed = sum(1 for d in testable if d["p"] < report.ALPHA)
     pk = pick(spec, dev, g.combos)
     min_p = min((p_fraction(0, d["n_null"]) for d in testable), default=None)
+    bh = {}
+    for a in assets:
+        for mode in MODES:
+            frame = pd.DataFrame({"position": ["LONG"] * len(ohlcv[a]), "rule_id": [report.BUY_AND_HOLD_RULE_ID]
+                                  * len(ohlcv[a]), "reason_event_id": [None] * len(ohlcv[a])}, index=ohlcv[a].index.copy())
+            r = engine.run(ohlcv[a], frame, funding[a], EngineConfig(mode=mode, leverage=1))
+            bidx = _decimate(len(ohlcv[a]), CLOUD_STEP_DAYS)
+            bh[f"{a}|{mode}"] = {"day_index": bidx, "milli": _equity_milli(r.equity.to_numpy(dtype=np.float64), bidx)}
     return {
+        "buy_and_hold": bh,
         "states": [{"id": s.id, "group": s.group, "label": s.label, "help_text": s.help_text} for s in spec.states],
         "grid": {"n_keys": g.n_keys, "n_combos": len(g.combos), "n_unavailable": len(g.unavailable),
                  "combos": [{"key": c.key, "id": c.id, "state": c.state, "mapping": c.mapping, "asset": c.asset,

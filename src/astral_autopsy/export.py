@@ -3302,6 +3302,7 @@ _SCHEMA_OF = (
     (r"runs/machine/[^/]+\.json", SCHEMA_RUN), (r"chance/machine/[^/]+\.json", SCHEMA_CHANCE),
     (r"machine/act3\.json", SCHEMA_MACHINE_ACT3),
     (r"live/index\.json", "astral-autopsy/live-index"), (r"live/detection\.json", "astral-autopsy/live-detection"),
+    (r"menu/index\.json", "astral-autopsy/menu-index"), (r"menu/combos/c\d{3}\.json", "astral-autopsy/combo"),
 )
 _REQUIRED: Mapping[str, tuple[str, ...]] = {
     "astral-autopsy/live-index": ("status", "text", "players_text", "files", "disclaimer"),
@@ -3893,6 +3894,9 @@ def gzip_size(b: bytes) -> int:
 
 
 def budget_for(path: str, *, opened: bool = False) -> tuple[int, int] | None:
+    for rx, raw, gz in MENU_BUDGETS:
+        if re.fullmatch(rx, path):
+            return raw * KB, gz * KB
     for rx, raw, gz in BUDGETS:
         if re.fullmatch(rx, path):
             if opened:
@@ -4362,8 +4366,10 @@ MENU_INDEX_SCHEMA = "astral-autopsy/menu-index"
 MENU_COMBO_SCHEMA = "astral-autopsy/combo"
 # Provisional (menu design "Sizes"); replaced by the first real menu export's measured size + 25 %, rounded up.
 MENU_BUDGETS: tuple[tuple[str, int, int], ...] = (
-    (r"menu/index\.json", 96, 16),
-    (r"menu/combos/c\d{3}\.json", 80, 25),
+    # First real menu export (run 2, 2026-12-03): index 118 070 / 9 902 B; largest Combo 71 644 / 22 044 B (c456),
+    # median 29 393 / 9 614 B; plus 25 %, rounded up to the next KB.
+    (r"menu/index\.json", 145, 13),
+    (r"menu/combos/c\d{3}\.json", 88, 27),
 )
 MENU_FORBIDDEN_WORDS: tuple[str, ...] = (
     "best", "winner", "winners", "winning", "wins", "won", "champion", "top", "strongest", "outperform",
@@ -4406,6 +4412,8 @@ _MENU_T = {
     "twin": "These are exactly the positions of the pre-registered rule \"{rule_name}\"; the numbers shown are that "
             "rule's, and its certificate in the Autopsy is the one that counts.",
     "spot_note": "In spot mode its SHORT windows are held FLAT.",
+    "twin_test": "For 2024 to 2026 the Autopsy shows the same positions against every admissible shifted calendar, "
+                 "and this block against {n_null} of them, so the two medians can differ slightly.",
     "pick_heading": "The menu's smallest p-value",
     "before_reveal": "This rule was not chosen by its stars. It was found by browsing {n} menu rules for the "
                      "smallest p-value in 2020–2023, and about {expected} of those {n} rules would show a p-value "
@@ -4444,6 +4452,112 @@ def _menu_label(states: Mapping[str, Mapping[str, str]], key: str) -> str:
     return f"{states[s]['label']} · {MENU_MAPPING_LABELS[mp]} · {MENU_ASSET_LABELS[a]} · {mode}"
 
 
+_ELEMENT_SIGNS = {"fire": "fire", "earth": "earth", "air": "air", "water": "water", "cardinal": "cardinal",
+                  "fixed": "fixed", "mutable": "mutable"}
+_MENU_SEANCE_FIXED: Mapping[str, tuple[str, str]] = {
+    "waxing-moon": ("The Moon grows from darkness toward full", "The Moon wanes from full toward darkness"),
+    "waning-moon": ("The Moon wanes from full toward darkness", "The Moon grows from darkness toward full"),
+    "moon-new-to-first-quarter": ("A thin new Moon is born", "The young Moon reaches its first quarter"),
+    "moon-first-quarter-to-full": ("The half Moon swells toward fullness", "The Moon reaches its fullness"),
+    "moon-full-to-last-quarter": ("The full Moon begins to wane", "The waning Moon halves its face"),
+    "moon-last-quarter-to-new": ("The Moon fades toward its darkest night", "The Moon is reborn"),
+    "bright-moon": ("The Moon shows more light than dark", "The Moon turns more dark than light"),
+    "dark-moon": ("The Moon turns more dark than light", "The Moon shows more light than dark"),
+    "new-moon-days": ("The Moon hides its face, newly born", "The new Moon's night has passed"),
+    "full-moon-days": ("The full Moon stares down", "The full Moon's night has passed"),
+    "mercury-retrograde": ("Mercury halts and walks backward across the sky", "Mercury walks forward again"),
+    "mercury-direct": ("Mercury walks forward again", "Mercury halts and walks backward across the sky"),
+    "mercury-stations": ("Mercury stands still and trembles", "Mercury moves on"),
+    "lunar-eclipse-window": ("The Earth's shadow gathers around the Moon", "The shadow lifts from the Moon"),
+    "venus-jupiter-conjunction": ("Venus and Jupiter, the two benefics, embrace", "Venus and Jupiter part"),
+    "venus-jupiter-harmonious": ("Venus and Jupiter greet each other in harmony", "The benefics' greeting fades"),
+    "venus-jupiter-hard": ("Venus and Jupiter glare across the sky", "The benefics' quarrel fades"),
+    "mars-saturn-conjunction": ("Mars and Saturn, the two malefics, embrace", "Mars and Saturn part"),
+    "mars-saturn-harmonious": ("Mars and Saturn, the two malefics, greet each other", "Mars and Saturn part"),
+    "mars-saturn-hard": ("Mars and Saturn, the two malefics, lock in a hard aspect", "Mars and Saturn part"),
+    "jupiter-saturn-conjunction": ("Jupiter and Saturn, the great slow lords, meet", "Jupiter and Saturn part"),
+}
+
+
+def menu_seance_phrases(state_id: str) -> tuple[str, str]:
+    """The state's (in, out) séance phrases (menu design "Sky states"); no digits, fixed in code."""
+    if state_id in _MENU_SEANCE_FIXED:
+        return _MENU_SEANCE_FIXED[state_id]
+    body, _, rest = state_id.partition("-")
+    if rest == "retrograde":
+        name = BODY_NAMES[body]
+        return f"{name} halts and walks backward across the sky", f"{name} walks forward again"
+    if body in ("sun", "moon") and rest in _ELEMENT_SIGNS:
+        who = "The Sun" if body == "sun" else "The Moon"
+        return f"{who} walks the {rest} signs", f"{who} leaves the {rest} signs"
+    raise KeyError(f"no séance phrases for menu state {state_id!r}")
+
+
+def _menu_seance_line(phrase: str, code: int) -> str:
+    return phrase + (_BUY if code > 0 else _SELL)
+
+
+def menu_event_label(event_id: str, orb: float) -> tuple[str, str, bool]:
+    """(ts_utc, label, synthetic) of a trade reason id: sky event, aspect window or retrograde window."""
+    if event_id.startswith("retrograde_window:"):
+        _, body, side, stamp = event_id.split(":")
+        ts = datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+        name = BODY_NAMES[body]
+        label = (f"{name} turns backward in the sky (the daily motion changed direction on this day; the exact "
+                 "station time is not computed)" if side == "start" else
+                 f"{name} turns forward again (the daily motion changed direction on this day; the exact station "
+                 "time is not computed)")
+        return fmt_instant(ts), label, True
+    kind, subtype, bodies, ts, synthetic = describe_event_id(event_id)
+    if not synthetic and kind in ("moon_sign_ingress", "sun_ingress"):
+        who = "The Moon" if kind == "moon_sign_ingress" else "The Sun"
+        return fmt_instant(ts), f"{who} enters {subtype.capitalize()}", False
+    return fmt_instant(ts), event_label(kind, subtype, bodies, synthetic=synthetic, orb=orb if synthetic else None), synthetic
+
+
+def _menu_trades_events(d: Mapping[str, Any], state: str, mapping: str, orb: float
+                        ) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
+    tr = d["trades"]
+    ids = sorted({e for e in tr["entry_event"] if e}, key=lambda e: (menu_event_label(e, orb)[0], e))
+    meta = [menu_event_label(e, orb) for e in ids]
+    labels = list(dict.fromkeys(m[1] for m in meta))
+    events = {"ts_utc": [m[0] for m in meta], "label": [labels.index(m[1]) for m in meta],
+              "synthetic": [m[2] for m in meta], "labels": labels}
+    pos_of = {e: i for i, e in enumerate(ids)}
+    on_code = {"LONG": 1, "FLAT": 0, "SHORT": -1}[_MENU_MAPPING_ON[mapping]]
+    p_in, p_out = menu_seance_phrases(state)
+    lines: list[str] = []
+    seance = []
+    for code in tr["position"]:
+        line = _menu_seance_line(p_in if code == on_code else p_out, code)
+        if line not in lines:
+            lines.append(line)
+        seance.append(lines.index(line))
+    trades = {"n": int(tr["n"]), "position": list(tr["position"]), "entry_day": list(tr["entry_day"]),
+              "exit_day": list(tr["exit_day"]), "event": [pos_of.get(e) if e else None for e in tr["entry_event"]],
+              "seance": seance, "pnl_display": [fmt_signed_pct(x) for x in tr["pnl"]],
+              "funding_display": [fmt_signed_pct(x) for x in tr["funding"]],
+              "costs_display": [fmt_pct(x) for x in tr["costs"]], "exit_reason": list(tr["exit_reason"]),
+              "units_text": "Trade figures are at 1x, as fractions of equity at entry."}
+    return trades, events, lines
+
+
+_MENU_MAPPING_ON = {"long-in": "LONG", "short-in": "SHORT", "long-in-short-out": "LONG", "short-in-long-out": "SHORT"}
+
+
+def _menu_cloud(d: Mapping[str, Any], bh: Mapping[str, Any]) -> dict[str, Any]:
+    c = d["cloud"]
+    eq_idx = d["equity"]["day_index"]
+    one = d["equity"]["milli"]["1"]
+    at = {i: v for i, v in zip(eq_idx, one)}
+    oracle = [at[i] for i in c["day_index"]]
+    allv = [v for row in c["curves_milli"] for v in row] + oracle + list(bh["milli"])
+    pos = [v for v in allv if v > 0] or [1]
+    return {"n_curves": len(c["curves_milli"]), "of": int(d["n_null"]), "step_days": 14, "day_index": c["day_index"],
+            "offsets": c["offsets"], "curves_milli": c["curves_milli"], "oracle_milli": oracle,
+            "buy_and_hold_milli": list(bh["milli"]), "extent_milli": [min(pos), max(allv)]}
+
+
 def _menu_test_out(test: Mapping[str, Any] | None) -> dict[str, Any]:
     if test is None:
         return {"status": "sealed", "text": _menu_render("test_sealed")}
@@ -4458,7 +4572,7 @@ def _menu_test_out(test: Mapping[str, Any] | None) -> dict[str, Any]:
 
 
 def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, preregistered_on: str,
-               rule_names: Mapping[str, str] | None = None) -> dict[str, bytes]:
+               rule_names: Mapping[str, str] | None = None, orb: float = 3.0) -> dict[str, bytes]:
     """``{"menu/index.json": bytes, "menu/combos/<id>.json": bytes, ...}`` from a menu results mapping."""
     states = {s["id"]: s for s in results["states"]}
     grid_ = results["grid"]
@@ -4488,7 +4602,15 @@ def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, p
         if c["twin_of"]:
             rid = c["twin_of"].split("|")[1]
             verdict += " " + _menu_render("twin", rule_name=(rule_names or {}).get(rid, rid))
+            if tests.get(c["key"]) is not None:
+                verdict += " " + _menu_render("twin_test", n_null=fmt_int(int(tests[c["key"]]["n_null"])))
         s, mp, a, mode = c["key"].split("|")
+        trades, events, seance_texts = _menu_trades_events(d, s, mp, orb)
+        cert_displays = {"n_display": n_txt, "sharpe_display": fmt_sharpe(d["metrics"]["sharpe"]),
+                         "beats_display": fmt_int(int(d["beats"])), "n_null_display": fmt_int(int(d["n_null"])),
+                         "p_display": None if d["untestable"] else fmt_p(int(d["k"]), int(d["n_null"]))}
+        if tests.get(c["key"]) is not None:
+            cert_displays["test_n_null_display"] = fmt_int(int(tests[c["key"]]["n_null"]))
         doc = {
             "schema": MENU_COMBO_SCHEMA, "schema_version": 1, "build_id": build_id, "key": c["key"], "id": c["id"],
             "rule_id": f"menu-{s}-{mp}", "twin_of": c["twin_of"],
@@ -4496,18 +4618,23 @@ def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, p
                        "mapping": MENU_MAPPING_LABELS[mp], "asset": MENU_ASSET_LABELS[a], "mode": mode, "combo": label},
             "dev": {
                 "period": "dev", "start_day": "2020-01-01", "n_days": int(d["metrics"]["n_days"]) + 1,
-                "rule_positions": d["codes_rle"], "equity": d["equity"],
+                "rule_positions": d["codes_rle"], "held": d["held_rle"], "spot_mapped": mode == "spot",
+                "leverages": sorted(d["equity"]["milli"]), "equity": d["equity"],
+                "liquidation_days": d["liquidation_days"],
                 "sharpe_display": fmt_sharpe(d["metrics"]["sharpe"]),
+                "trades": trades, "events": events, "seance_texts": seance_texts,
                 "chance": {"method": d["null_method"], "n_null": int(d["n_null"]),
                            "n_admissible": int(d["n_admissible"]),
                            "sharpes": [q(x, 3) for x in d["null_sharpes"]],
                            "median_display": None if d["null_median"] is None else fmt_sharpe(d["null_median"]),
                            "p_display": None if d["untestable"] else fmt_p(int(d["k"]), int(d["n_null"])),
-                           "untestable": bool(d["untestable"])},
+                           "untestable": bool(d["untestable"]),
+                           "cloud": _menu_cloud(d, results["buy_and_hold"][f"{a}|{mode}"])},
                 "certificate": {"status": "descriptive", "in_family": False, "holm_pass": None, "p_holm": None,
                                 "alive": None, "heading": _menu_render("heading", combo_label=label),
-                                "verdict": verdict},
-                "multiple_testing": {"text": caveat},
+                                "verdict": verdict, **cert_displays},
+                "multiple_testing": {"text": caveat, "n_display": n_txt, "expected_display": expected_txt,
+                                     "observed_display": fmt_int(int(mt["observed"])), "min_p_display": min_p_txt},
             },
             "test": _menu_test_out(tests.get(c["key"])),
         }
@@ -4526,6 +4653,7 @@ def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, p
         d = results["dev"][pick["key"]]
         pick_out = {"key": pick["key"], "id": pick["id"], "heading": _menu_render("pick_heading"),
                     "p_display": fmt_p(int(d["k"]), int(d["n_null"])), "caveat_text": MENU_BROWSING_SENTENCE,
+                    "n_display": n_txt, "expected_display": expected_txt,
                     "before_reveal_text": _menu_render("before_reveal", n=n_txt, expected=expected_txt)}
     index = {
         "schema": MENU_INDEX_SCHEMA, "schema_version": 1, "build_id": build_id, "menu_sha256": menu_sha256,
@@ -4546,8 +4674,196 @@ def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, p
                              "observed": int(mt["observed"]), "observed_display": fmt_int(int(mt["observed"])),
                              "min_p_display": min_p_txt, "n_null": int(mt["n_null"]), "n_null_display": n_null_txt,
                              "text": caveat},
-        "status_text": _menu_render("status", n_null=n_null_txt),
+        "status_text": _menu_render("status", n_null=n_null_txt), "n_null_display": n_null_txt,
         "pick": pick_out,
     }
     files["menu/index.json"] = canonical_json(index)
     return dict(sorted(files.items()))
+
+
+# ------------------------------------------------------------------ menu: inputs, validation, build wiring (run 2)
+
+MENU_RESULTS_PATH = "results/menu-2026-12-03.json"
+MENU_TEST_RESULTS_PATH = "results/menu-2026-12-03-test.json"
+MENU_DEV_DAYS = 1461
+# First real build with the menu (run 2): manifest 100 853 / 29 387 B, plus 25 %, rounded up to the next KB.
+MENU_MANIFEST_BUDGET = (124, 36)
+_MENU_TEXT_KEYS = ("text", "verdict", "heading", "before_reveal_text", "caveat_text", "units_text")
+
+
+@dataclass(frozen=True)
+class MenuInputs:
+    results: Mapping[str, Any]
+    sha256: str
+    test_sha256: str | None
+    menu_sha256: str
+    preregistered_on: str
+    orb: float
+
+
+def load_menu(repo_root: Path | None = None) -> MenuInputs | None:
+    """None when there is no menu results file (the build is then unchanged); else the results, with the
+    test-period blocks merged in when the gated test file exists and names these development results."""
+    from astral_autopsy import menu
+
+    root = REPO_ROOT if repo_root is None else Path(repo_root)
+    path = root / MENU_RESULTS_PATH
+    if not path.exists():
+        return None
+    raw = path.read_bytes()
+    res = dict(json.loads(raw.decode("utf-8")))
+    menu_raw = (root / menu.MENU_PATH).read_bytes()
+    if res["meta"]["menu_sha256"] != sha256_hex(menu_raw):
+        raise ExportError(f"{menu.MENU_PATH} differs from the one {MENU_RESULTS_PATH} was built from", 4)
+    spec = menu.parse_menu_file(menu_raw.decode("utf-8"), source=menu.MENU_PATH)
+    tpath = root / MENU_TEST_RESULTS_PATH
+    tsha = None
+    if tpath.exists():
+        traw = tpath.read_bytes()
+        tdoc = json.loads(traw.decode("utf-8"))
+        if tdoc["meta"]["dev_results"]["sha256"] != sha256_hex(raw):
+            raise ExportError(f"{MENU_TEST_RESULTS_PATH} was not built from {MENU_RESULTS_PATH}", 4)
+        res["test"] = tdoc["test"]
+        tsha = sha256_hex(traw)
+    return MenuInputs(res, sha256_hex(raw), tsha, res["meta"]["menu_sha256"], spec.preregistered_on, spec.orb_deg)
+
+
+def with_menu(files: Mapping[str, bytes], inputs: BuildInputs, m: MenuInputs) -> dict[str, bytes]:
+    """The built files plus the menu files, with the manifest regenerated (same build_id; every other file's
+    bytes unchanged). The manifest's availability says menu built and its inputs name the menu results."""
+    bid = json.loads(files["manifest.json"])["build_id"]
+    names = {r.id: rule_name(r.id) for r in inputs.rule_set.rules}
+    out = {p: b for p, b in files.items() if p != "manifest.json"}
+    out.update(menu_files(m.results, build_id=bid, menu_sha256=m.menu_sha256, preregistered_on=m.preregistered_on,
+                          rule_names=names, orb=m.orb))
+    entries = [{"path": p, "schema": schema_for(p), "schema_version": SCHEMA_VERSION, "bytes": len(out[p]),
+                "sha256": sha256_hex(out[p])} for p in sorted(out)]
+    payload = _manifest_payload(inputs, entries)
+    payload["availability"] = {**payload["availability"], "menu": "built"}
+    payload["inputs"] = {**payload["inputs"], "menu_results_sha256": m.sha256,
+                         **({"menu_test_results_sha256": m.test_sha256} if m.test_sha256 else {})}
+    out["manifest.json"] = canonical_json(_envelope(SCHEMA_MANIFEST, bid, payload))
+    return dict(sorted(out.items()))
+
+
+def _menu_allowed(node: Mapping[str, Any]) -> set[str]:
+    out = set(TEXT_CONSTANTS)
+    for k, v in node.items():
+        if k.endswith("_display"):
+            for s in (v if isinstance(v, list) else [v]):
+                if isinstance(s, str):
+                    out.update(numbers_in(s))
+    return out
+
+
+def menu_text_problems(files: Mapping[str, bytes]) -> list[Problem]:
+    """Every number token in a menu text is a Display string of the object holding the text (or a fixed
+    constant); séance lines have no digits; no forbidden or winner wording anywhere."""
+    problems: list[Problem] = []
+
+    def walk(path: str, node: Any, jp: str, labels: set[str]) -> None:
+        if isinstance(node, dict):
+            allowed = _menu_allowed(node) | labels
+            for k, v in node.items():
+                p = f"{jp}.{k}" if jp else k
+                if isinstance(v, str):
+                    bad = menu_forbidden_in(v)
+                    if bad:
+                        problems.append(Problem("text", path, f"{p}: forbidden wording {bad}"))
+                    if (k in _MENU_TEXT_KEYS or k.endswith("_text")) and k != "help_text":  # help: rules/menu.yaml
+                        extra = [t for t in numbers_in(v) if t not in allowed]
+                        if extra:
+                            problems.append(Problem("text", path, f"{p}: number(s) {extra} are not Display strings"))
+                elif k == "seance_texts":
+                    for i, s in enumerate(v):
+                        if re.search(r"\d", s) or menu_forbidden_in(s) or ELLIPSIS not in s:
+                            problems.append(Problem("text", path, f"{p}[{i}]: séance line {s!r}"))
+                else:
+                    walk(path, v, p, labels)
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                walk(path, v, f"{jp}[{i}]", labels)
+
+    for path, raw in files.items():
+        if not path.startswith("menu/"):
+            continue
+        doc = json.loads(raw)
+        labels: set[str] = set()
+        if isinstance(doc.get("labels"), dict):
+            for s in doc["labels"].values():
+                labels.update(numbers_in(s))
+        walk(path, doc, "", labels)
+    return problems
+
+
+_MENU_TEST_KEYS = {"status", "text", "vs_median", "sharpe_display", "null_median_display", "n_null_display",
+                   "equity"}
+
+
+def menu_seal_scan(files: Mapping[str, bytes], T: int = MENU_DEV_DAYS) -> list[Problem]:
+    """Development blocks hold only development days; a test block is sealed or the descriptive block (no p,
+    rank, null values or verdict). Dates >= 2024-01-01 are allowed only in dev.events.ts_utc."""
+    problems: list[Problem] = []
+
+    def dates(node: Any, jp: str, path: str) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                dates(v, f"{jp}.{k}", path)
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                dates(v, f"{jp}[{i}]", path)
+        elif isinstance(node, str):
+            for d in DAY_RE.findall(node):
+                if d >= "2024-01-01" and not re.fullmatch(r"\.dev\.events\.ts_utc\[\d+\]", jp):
+                    problems.append(Problem("seal", path, f"{jp}: date {d} in a development block"))
+
+    for path, raw in files.items():
+        if not path.startswith("menu/combos/"):
+            continue
+        doc = json.loads(raw)
+        dev = doc["dev"]
+        dates(dev, ".dev", path)
+        if dev["n_days"] != T:
+            problems.append(Problem("seal", path, f"dev.n_days {dev['n_days']} != {T}"))
+        for k in ("rule_positions", "held"):
+            if _rle_total(dev[k]) != T:
+                problems.append(Problem("seal", path, f"dev.{k} does not cover {T} days"))
+        for k, idx in (("equity", dev["equity"]["day_index"]), ("cloud", dev["chance"]["cloud"]["day_index"])):
+            if idx[-1] != T - 1:
+                problems.append(Problem("seal", path, f"{k} day_index does not end at {T - 1}"))
+        tr = dev["trades"]
+        if any(x is not None and not 0 <= x < T for x in tr["entry_day"] + tr["exit_day"]):
+            problems.append(Problem("seal", path, "a trade day lies outside the development days"))
+        ev = dev["events"]
+        if ev["ts_utc"] != sorted(ev["ts_utc"]):
+            problems.append(Problem("seal", path, "events are not sorted and unique"))
+        if any(e is not None and not 0 <= e < len(ev["ts_utc"]) for e in tr["event"]):
+            problems.append(Problem("seal", path, "a trade names a missing event"))
+        if len(dev["seance_texts"]) > 4:
+            problems.append(Problem("seal", path, "more than four séance lines"))
+        test = doc["test"]
+        if test.get("status") == "sealed":
+            continue
+        extra = set(test) - _MENU_TEST_KEYS
+        if test.get("status") != "computed" or extra:
+            problems.append(Problem("seal", path, f"test block has fields {sorted(extra)} or a wrong status"))
+    return problems
+
+
+def menu_problems(files: Mapping[str, bytes]) -> list[Problem]:
+    """Canonical bytes, texts, seal scan and Budgets of the menu files (validate covers every other file)."""
+    problems: list[Problem] = []
+    for p, b in files.items():
+        if p.startswith("menu/") and b != canonical_json(json.loads(b)):
+            problems.append(Problem("schema", p, "bytes are not the canonical serialisation"))
+    problems += menu_text_problems(files)
+    problems += menu_seal_scan(files)
+    for p, raw, gz, braw, bgz in measure({k: v for k, v in files.items() if k.startswith("menu/") or
+                                          k == "manifest.json"}):
+        if p == "manifest.json":  # it lists the 481 menu files: its own Budget when the menu is built
+            braw, bgz = MENU_MANIFEST_BUDGET[0] * KB, MENU_MANIFEST_BUDGET[1] * KB
+        if braw is None:
+            problems.append(Problem("budget", p, "no Budget is defined for this file type"))
+        elif raw > braw or gz > bgz:
+            problems.append(Problem("budget", p, f"raw {raw} B / gzip {gz} B exceeds the Budget {braw} B / {bgz} B"))
+    return problems

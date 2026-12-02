@@ -1824,10 +1824,23 @@ def _committed_opened(committed) -> bool:
     return json.loads(committed["manifest.json"])["test_period"].get("status") == export.OPENED
 
 
+def _base(committed):
+    """The committed files without the menu (the menu has its own checks: export.menu_problems)."""
+    return {p: b for p, b in committed.items() if not p.startswith("menu/")}
+
+
+def test_committed_menu_checks(committed) -> None:
+    if json.loads(committed["manifest.json"])["availability"]["menu"] != "built":
+        assert not any(p.startswith("menu/") for p in committed)
+        return
+    assert export.menu_problems(committed) == []
+    assert sum(p.startswith("menu/combos/") for p in committed) == 480
+
+
 def test_committed_seal_scan(committed) -> None:
     opened = _committed_opened(committed)
-    assert export.seal_scan(committed, export.DEFAULT_BUILD_CONFIG, opened=opened) == []
-    for path, b in committed.items():
+    assert export.seal_scan(_base(committed), export.DEFAULT_BUILD_CONFIG, opened=opened) == []
+    for path, b in _base(committed).items():
         if export.schema_for(path) in export.TEXT_SCHEMAS:
             continue
         doc = json.loads(b)
@@ -1842,8 +1855,10 @@ def test_committed_seal_scan(committed) -> None:
 
 
 def test_committed_budgets(committed) -> None:
-    assert export.budget_problems(committed, opened=_committed_opened(committed)) == []
-    assert sum(len(b) for b in committed.values()) <= 20 * 1024 * 1024  # data total, unchanged
+    base = {p: b for p, b in _base(committed).items() if p != "manifest.json"}
+    assert export.budget_problems(base, opened=_committed_opened(committed)) == []  # manifest: menu_problems
+    assert sum(len(b) for b in base.values()) <= 20 * 1024 * 1024  # data total without the menu, unchanged
+    assert sum(len(b) for b in committed.values()) <= 32 * 1024 * 1024  # with the menu (web check-budgets, opened)
 
 
 def test_committed_manifest_hashes(committed) -> None:
@@ -1854,7 +1869,9 @@ def test_committed_manifest_hashes(committed) -> None:
                                        if export.schema_for(p) not in export.TEXT_SCHEMAS}, probs)
     assert probs == []
     man = json.loads(committed["manifest.json"])
-    assert len(man["files"]) == 66 == len(committed) - 1  # 53 + the sky chart and its licence + 9 Machine + 2 live
+    n_menu = sum(p.startswith("menu/") for p in committed)
+    assert n_menu in (0, 481)  # the menu index and its 480 Combo files, when built
+    assert len(man["files"]) == 66 + n_menu == len(committed) - 1  # 53 + sky chart, licence + 9 Machine + 2 live
     for f in man["files"]:
         assert hashlib.sha256(committed[f["path"]]).hexdigest() == f["sha256"] and len(committed[f["path"]]) == f["bytes"]
     assert man["inputs"]["rules_sha256"] == hashlib.sha256(RULE_FILE.read_bytes()).hexdigest()

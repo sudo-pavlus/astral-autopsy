@@ -72,8 +72,10 @@ let firstViewData = 0;
 if (fs.existsSync(manifestPath)) {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const evaluated = manifest.test_period?.status === "evaluated";
+  // With the menu built, the manifest lists its 481 files: first real menu build 100 853 / 29 387 B + 25 %.
+  const menuBuilt = manifest.availability?.menu === "built";
   const RULES = [
-    [/^manifest\.json$/, 17, 6, false],
+    [/^manifest\.json$/, menuBuilt ? 124 : 17, menuBuilt ? 36 : 6, false],
     [/^sky\/index\.json$/, 4, 1, false],
     [/^sky\/\d{4}\.json$/, 40, 12, false],
     [/^events\/dev\.json$/, 150, 30, false],
@@ -89,8 +91,10 @@ if (fs.existsSync(manifestPath)) {
     [/^runs\/machine\/[^/]+\.json$/, 185, 19, true],
     [/^chance\/machine\/[^/]+\.json$/, 141, 42, true],
     [/^machine\/act3\.json$/, 135, 27, true],
-    [/^menu\/index\.json$/, 40, 8, false],
-    [/^menu\/combos\/[^/]+\.json$/, 80, 25, true],
+    // the menu (menu design "Sizes"): first real menu export + 25 %, rounded up to the next KB; the Combo
+    // files already hold their test-period block, so no evaluated factor applies
+    [/^menu\/index\.json$/, 145, 13, false],
+    [/^menu\/combos\/c\d{3}\.json$/, 88, 27, false],
     // act 6 before go-live (export R29 / app R29: first real export + 25 %, rounded up). The live
     // state's files get their budgets from the Vigil's first real export (app design, "Act 6").
     [/^live\/index\.json$/, 2, 1, false],
