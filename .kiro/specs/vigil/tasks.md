@@ -20,6 +20,10 @@ Rules for every task:
 
 ## Tasks
 
+Status (run 3, 2026-12-02): tasks 9–14 done as below (design.md, "Changes in run 3"); tasks 15–19 not started.
+Owner items still open: the network transport, the Pre-live loader and the real sky adapters behind it, the steering
+lines of task 1, the Requirement 20.3 integration test (not added: it would skip without `de421.bsp`).
+
 Status (run 2, 2026-12-02): tasks 0–8 done as below; tasks 9–19 not started. Changes decided by the owner's
 orchestrator for this run override the task text: no `vigil_fetch.py` and no steering change; no unseal anywhere
 (the Pre-live loader raises `NotImplementedError("written after the final evaluation")`); `rules/vigil.yaml` is not
@@ -94,33 +98,34 @@ created. design.md, "Changes in run 2", records what differs from the design and
   - Tests: `test_append_only_prefix`, `test_rerun_same_bytes_and_tip`, `test_prop_batching_independent`, `test_missing_file_is_noop`, `test_prop_decision_before_candle` (random arrival orders), `test_never_skips_a_day` (Day d missing, Day d+1 present: nothing after d is appended).
   - _Requirements: 6.1–6.6, 8.4, 8.6, 8.7, 10.5, 11.1–11.3, 19.1, 19.2, 19.8_
 
-- [ ] 9. The Machine's monthly models
+- [x] 9. The Machine's monthly models (Machine inputs injected; real Pre-live sources are an owner item)
   - Fit model `M` when `candle(m_M)` is in the chain (or in the Pre-live sources), with `machine.fit_tree`/walk-forward helpers and the pinned settings; `model` Entries; Machine and `chance|machine` Decisions with leaf and horoscope text; `after_day_close` flags.
   - Tests with a small synthetic `min_rows` and a synthetic feature matrix: `test_machine_training_window` (rows `t ≤ m_M − 2`, no candle after `m_M` in the inputs), `test_after_day_close_flags` (E8 for the chosen K), `test_model_entry_matches_learned_rules`, `test_sklearn_version_gate_exit_4`.
   - _Requirements: 4.5, 7.1–7.6, design P8, E8_
 
-- [ ] 10. Settlement, provisional layer and replay
+- [x] 10. Settlement, provisional layer and replay (replay of 120 Days × 2 assets, stub sky: 1.6 s)
   - `settled` Entries via one `engine.run` per Player and leverage on `[G, s_max]` (relies on task 4), Provisional run with funding 0 on unpublished Days, `vigil.replay` and the exact comparison.
   - Tests: `test_example_e5_final_vs_provisional` (hand values with `Fraction`), `test_provisional_never_in_ledger`, `test_final_part_of_exports_equals_ledger`, `test_replay_equals_stored`, `test_replay_mismatch_exit_3`, `test_liquidation_reported_never_negative` (3x synthetic crash).
   - Measure a full replay on a synthetic 120-Day Ledger with 2 assets and report the time.
   - _Requirements: 4.2, 4.3, 9.1–9.6, 10.4, 19.10_
 
-- [ ] 11. Detection limit, texts and language
+- [x] 11. Detection limit, texts and language (texts in vigil.py; E7 exact values in design.md, run 3)
   - `mde_series`, `days_needed` (with `Fraction`), active shares from the stub sky over the development period, `seance` templates for the Vigil texts.
   - Tests: `test_example_e6_mde`, `test_example_e7_days_needed`, `test_prop_mde_scaling`, `test_rules_without_claim_say_so`, `test_no_winner_language` (including a fixture where one Player's equity is far above the rest).
   - _Requirements: 14.1–14.7, 15.1–15.4, 19.14_
 
-- [ ] 12. Live exports
+- [x] 12. Live exports (code and tests only; nothing written into web/data/live/; display strings provisional)
   - `index.json`, `<SYMBOL>.json`, `tomorrow.json`, `detection.json` with the schemas of design.md; Display strings; pending Decisions; `live_build_id`.
   - Tests: `test_exports_schema_fields`, `test_exports_deterministic`, `test_exports_size_120_days` (exports under 1 MB, each Ledger under 1 MB), `test_no_value_before_g`, `test_players_in_file_order`.
   - _Requirements: 10.7, 13.1–13.6, 15.3, 15.4_
 
-- [ ] 13. The `live-update` CLI and the gate
+- [x] 13. The `live-update` CLI and the gate (stops at the Pre-live loader stub with exit 4; the steps after it are
+  tested through `cli.live_update_core`)
   - Add the subcommand to `cli.py` without changing other subcommands. Order: config gate, final-evaluation gate, version gate, chain verification, Pre-live loader (the only `unseal_test=True`), replay, loop, exports, atomic write. Options and exit codes exactly as Requirement 12.
   - Tests: `test_gate_blocks_before_io` (no record: exit 4, no network, no `open`/`Path.open` under any cache or `data/cache/`, no output), `test_unseal_only_in_prelive_loader` (AST), `test_cli_options_and_exit_codes`, `test_cli_refuses_paths`, `test_cli_offline_end_to_end` (fixture Upstream, two runs, byte-identical).
   - _Requirements: 3.1–3.6, 12.1–12.6, 19.6_
 
-- [ ] 14. Secret and endpoint scan
+- [x] 14. Secret and endpoint scan
   - `test_no_secrets_or_order_endpoints` over the repository's text files with the patterns and the reviewed allowlist of design.md.
   - _Requirements: 17.1, 17.3, 19.5_
 

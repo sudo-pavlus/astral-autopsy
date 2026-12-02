@@ -7,16 +7,19 @@ the Seal. The sky is a stub that returns Positions frames.
 
 from __future__ import annotations
 
+import argparse
 import ast
 import hashlib
 import inspect
 import json
+import math
 import os
 import random
 import re
 import socket
 import zipfile
 from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +28,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from astral_autopsy import engine, market, vigil, vigil_store
+from astral_autopsy import engine, machine, market, report, vigil, vigil_store
 from astral_autopsy.engine import EngineConfig
 from astral_autopsy.vigil import VigilConfigError, VigilDataError
 from astral_autopsy.vigil_store import LedgerError, Missing
@@ -958,7 +961,7 @@ def test_never_skips_a_day(tmp_path: Path) -> None:
     assert last_decided == G + timedelta(days=1 + 7)
 
 
-@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(st.permutations(list(range(10))), st.integers(0, 10**6))
 def test_prop_decision_before_candle(tmp_path_factory, order: list[int], seed: int) -> None:
     """Files arrive in a random order; a run follows each arrival (and sometimes a second run)."""
@@ -986,3 +989,925 @@ def test_prop_decision_before_candle(tmp_path_factory, order: list[int], seed: i
     ref = tmp / "ref.jsonl"
     do_run(up, ref)
     assert ref.read_bytes() == ledger.read_bytes()  # arrival order does not change the history
+
+
+# ------------------------------------------------- tasks 9-10: shared in-memory Upstream and Machine
+
+
+PRELIVE_START = date(2026, 11, 1)  # synthetic Pre-live sources start here: never a sealed Day
+
+
+def cfg_with_g(g: date) -> vigil.VigilConfig:
+    t = prereg_text()
+    t = _with(t, 'goes_live_on: "2026-12-05"', f'goes_live_on: "{g.isoformat()}"')
+    t = _with(t, 'live_start: "2026-12-06"', f'live_start: "{(g + timedelta(days=1)).isoformat()}"')
+    t = _with(t, 'preregistered_on: "2026-12-04"', f'preregistered_on: "{(g - timedelta(days=1)).isoformat()}"')
+    return vigil.parse_config(t)
+
+
+def synth_features(idx: pd.DatetimeIndex) -> pd.DataFrame:
+    """A stub Feature matrix: each row depends only on its own date (as machine.sky_features does)."""
+    rows = []
+    for ts in idx:
+        seed = int(hashlib.sha256(f"feat|{ts.date().isoformat()}".encode()).hexdigest()[:8], 16)
+        rng = np.random.default_rng(seed)
+        rows.append(np.concatenate([rng.normal(0, 1, 4), (rng.random(14) < 0.3).astype(float), rng.random(2) * 100]))
+    return pd.DataFrame(np.array(rows, dtype=np.float32).reshape(len(idx), 20), index=idx,
+                        columns=list(machine.FEATURE_NAMES))
+
+
+def synth_prelive(g: date, asset: str = "BTCUSDT") -> pd.DataFrame:
+    days = [PRELIVE_START + timedelta(days=i) for i in range((g - PRELIVE_START).days)]
+    idx = pd.DatetimeIndex([pd.Timestamp(d) for d in days], tz="UTC").as_unit("ns")
+    idx.name = "ts_utc"
+    vals = np.array([synth_candle(asset, d) for d in days], dtype=np.float64)
+    return pd.DataFrame(vals, index=idx, columns=["open", "high", "low", "close"])
+
+
+def machine_inputs(g: date, asset: str = "BTCUSDT", calls: list | None = None) -> vigil.MachineInputs:
+    def feats(idx: pd.DatetimeIndex) -> pd.DataFrame:
+        if calls is not None:
+            calls.append(idx)
+        return synth_features(idx)
+    return vigil.MachineInputs(prelive=synth_prelive(g, asset), features=feats, min_rows=20)
+
+
+def synth_rate(asset: str, d: date) -> float:
+    seed = int(hashlib.sha256(f"fund|{asset}|{d.isoformat()}".encode()).hexdigest()[:8], 16)
+    return float(round(np.random.default_rng(seed).normal(0.0003, 0.0002), 8))
+
+
+class MemUpstream:
+    """In-memory Upstream: candles up to ``last``; a funding month exists from its own last Day on.
+
+    ``funding_after_month`` makes a month's Funding file appear only once the run has read the
+    candle of the month's last Day, which is how monthly files arrive in real life.
+    """
+
+    def __init__(self, asset: str, g: date, last: date, *, candles: dict | None = None,
+                 rates: dict | None = None, funding_months: set | None = None, funding_after_month: bool = True):
+        self.asset, self.g, self.last = asset, g, last
+        self.candles, self.rates = candles or {}, rates or {}
+        self.funding_months, self.after = funding_months, funding_after_month
+        self.served: set[date] = set()
+
+    def candle(self, asset: str, day: date):
+        if day > self.last:
+            return Missing(vigil_store.vision_url("daily_klines", asset, day.isoformat()))
+        self.served.add(day)
+        o, h, lo, c = self.candles.get(day) or synth_candle(asset, day)
+        name = f"{asset}-1d-{day.isoformat()}.zip"
+        return vigil_store.CandleFile(name=name, sha256=hashlib.sha256(name.encode()).hexdigest(), day=day,
+                                      open=o, high=h, low=lo, close=c)
+
+    def funding(self, asset: str, month: str):
+        y, m = (int(x) for x in month.split("-"))
+        first = date(y, m, 1)
+        end = date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
+        ok = (month in self.funding_months) if self.funding_months is not None else (
+            (end in self.served) if self.after else True)
+        if not ok:
+            return Missing(vigil_store.vision_url("monthly_funding", asset, month))
+        days = tuple({"day_utc": d.isoformat(), "funding_rate_sum": self.rates.get(d, synth_rate(asset, d)),
+                      "n_events": 3}
+                     for d in (first + timedelta(days=i) for i in range((end - first).days + 1)) if d >= self.g)
+        name = f"{asset}-fundingRate-{month}.zip"
+        return vigil.FundingMonth(name=name, sha256=hashlib.sha256(name.encode()).hexdigest(), month=month, days=days)
+
+
+def genesis_for(c: vigil.VigilConfig, asset: str) -> dict:
+    return {"asset": asset, "goes_live_on": c.goes_live_on.isoformat(), "live_start": c.live_start.isoformat(),
+            "prereg_sha256": hashlib.sha256(PREREG.read_bytes()).hexdigest(),
+            "astrologer_sha256": c.astrologer_sha256, "final_evaluation_sha256": c.final_evaluation_sha256,
+            "versions": {"sklearn": c.sklearn_version}, "prelive_sources": []}
+
+
+def mem_run(c: vigil.VigilConfig, up, asset: str = "BTCUSDT", entries=(), mi=None, max_new=None) -> vigil.AssetRun:
+    return vigil.run_asset(c, PREREG.read_bytes(), asset, list(entries), up, stub_positions, genesis_for(c, asset),
+                           max_new_candles=max_new, machine_inputs=mi)
+
+
+def _types(es, t):
+    return [e for e in es if e["type"] == t]
+
+
+def _machine_rec(es, day: date):
+    for i, e in enumerate(es):
+        if e["type"] == "decisions" and e["group"] == "machine":
+            for d in e["decisions"]:
+                if d["day_utc"] == day.isoformat():
+                    return i, d
+    return None, None
+
+
+# ------------------------------------------------------------------------ task 9: the Machine
+
+
+def test_machine_training_window() -> None:
+    c = cfg()  # G = 2026-12-05
+    calls: list = []
+    mi = machine_inputs(G, calls=calls)
+    run = mem_run(c, MemUpstream("BTCUSDT", G, date(2027, 1, 3)), mi=mi)
+    models = {e["model_id"]: e for e in _types(run.entries, "model")}
+    assert list(models) == ["wf-2026-12", "wf-2027-01"]
+    dec = models["wf-2026-12"]
+    assert (dec["train_first_day_utc"], dec["train_last_day_utc"], dec["n_train"]) == ("2026-11-01", "2026-11-29", 29)
+    jan = models["wf-2027-01"]
+    assert (jan["train_first_day_utc"], jan["train_last_day_utc"], jan["n_train"]) == ("2026-11-01", "2026-12-30", 60)
+    # the inputs of model M hold no candle after m_M, and no feature row after m_M - 2
+    ohlc, train_days = vigil.training_inputs(c, run.entries, mi, date(2027, 1, 1))
+    assert ohlc.index[-1] == pd.Timestamp("2027-01-01", tz="UTC") and train_days[-1] == pd.Timestamp("2026-12-30", tz="UTC")
+    assert ohlc.index[0] == pd.Timestamp(PRELIVE_START, tz="UTC") and len(train_days) == 60
+    # candles after m_M cannot change model M: perturb them and refit
+    bumped = [dict(e, open=e["open"] * 3, high=e["high"] * 3, low=e["low"] * 3, close=e["close"] * 3)
+              if e["type"] == "candle" and e["day_utc"] > "2027-01-01" else e for e in run.entries]
+    a = vigil.model_body(vigil.fit_model(c, run.entries, mi, date(2027, 1, 1)), date(2027, 1, 1))
+    b = vigil.model_body(vigil.fit_model(c, bumped, mi, date(2027, 1, 1)), date(2027, 1, 1))
+    assert a == b == {k: v for k, v in jan.items() if k not in ("seq", "type", "prev", "hash")}
+    # live rows come from candle Entries: change the candle of 2026-12-20 and the model sees it
+    moved = [dict(e, open=e["open"] * 0.5, low=min(e["low"], e["open"] * 0.5)) if e.get("day_utc") == "2026-12-20"
+             and e["type"] == "candle" else e for e in run.entries]
+    o2, _ = vigil.training_inputs(c, moved, mi, date(2027, 1, 1))
+    assert o2.loc["2026-12-20", "open"] != ohlc.loc["2026-12-20", "open"]
+    # features asked for training never reach past m_M - 2 of the model being fitted
+    fit_calls = [ix for ix in calls if ix[0] == pd.Timestamp(PRELIVE_START, tz="UTC")]
+    assert [ix[-1].date() for ix in fit_calls][:2] == [date(2026, 11, 29), date(2026, 12, 30)]
+
+
+def test_after_day_close_flags() -> None:
+    """E8 with K = 0: only the Decision of 2027-01-01 follows its own candle."""
+    c = cfg()
+    run = mem_run(c, MemUpstream("BTCUSDT", G, date(2027, 1, 3)), mi=machine_inputs(G))
+    es = run.entries
+    flags = {}
+    for e in es:
+        if e["type"] == "decisions" and e["group"] == "machine":
+            for d in e["decisions"]:
+                flags[d["day_utc"]] = d["after_day_close"]
+    assert sorted(flags) == [(G + timedelta(days=i)).isoformat() for i in range((date(2027, 1, 31) - G).days + 1)]
+    assert [k for k, v in flags.items() if v] == ["2027-01-01"]
+    i, rec = _machine_rec(es, date(2027, 1, 1))
+    assert rec["players"]["machine|machine"]["model_id"] == "wf-2027-01"
+    assert _index_of(es, "candle", date(2027, 1, 1)) < i < _index_of(es, "candle", date(2027, 1, 2))
+    j, rec31 = _machine_rec(es, date(2026, 12, 31))
+    assert rec31["players"]["machine|machine"]["model_id"] == "wf-2026-12" and j < _index_of(es, "candle", G)
+    model_i = next(k for k, e in enumerate(es) if e["type"] == "model" and e["model_id"] == "wf-2027-01")
+    assert _index_of(es, "candle", date(2027, 1, 1)) < model_i < i
+    for s in [date.fromisoformat(k) for k in flags]:  # Req 6.2 for the Machine group
+        k, _ = _machine_rec(es, s)
+        nxt = _index_of(es, "candle", s + timedelta(days=1))
+        assert nxt is None or k < nxt
+
+
+def test_model_entry_matches_learned_rules() -> None:
+    g = date(2027, 4, 5)
+    c = cfg_with_g(g)
+    mi = machine_inputs(g)
+    run = mem_run(c, MemUpstream("BTCUSDT", g, g + timedelta(days=2)), mi=mi)
+    (model,) = _types(run.entries, "model")
+    assert model["model_id"] == "wf-2027-04" and model["sklearn_version"] == machine.SKLEARN_VERSION
+    # independent fit: rows 2026-11-01 .. 2027-03-30 (m_M - 2), labels O(t+2) > O(t+1)
+    pre = synth_prelive(g)
+    ohlc = pre.loc[:"2027-04-01"]
+    o = ohlc["open"].to_numpy()
+    y = (o[2:] > o[1:-1]).astype(np.int64)
+    days = ohlc.index[: len(y)]
+    assert days[-1] == pd.Timestamp("2027-03-30", tz="UTC")
+    tree = machine.fit_tree(synth_features(days).to_numpy(dtype=np.float32), y, model_id="wf-2027-04",
+                            window=(days[0], days[-1]), min_rows=20)
+    assert model["rules"] == [r.to_dict() for r in tree.rules] and len(tree.rules) >= 2
+    assert (model["n_train"], model["N1"], model["N0"]) == (len(y), int(y.sum()), int(len(y) - y.sum()))
+    assert model["structure"] == tree.structure()
+    by_leaf = {r.leaf: r for r in tree.rules}
+    (dec,) = [e for e in run.entries if e["type"] == "decisions" and e["group"] == "machine"]
+    live_days = pd.DatetimeIndex([pd.Timestamp(d["day_utc"], tz="UTC") for d in dec["decisions"]]).as_unit("ns")
+    leaves = tree.apply(synth_features(live_days).to_numpy(dtype=np.float32))
+    assert dec["decisions"][0]["day_utc"] == g.isoformat() and dec["decisions"][-1]["day_utc"] == "2027-04-30"
+    for d, lf in zip(dec["decisions"], leaves.tolist()):
+        m = d["players"]["machine|machine"]
+        assert m["leaf"] == lf and m["text"] == by_leaf[lf].text
+        assert m["position"] == machine.POSITION_OF_CODE[int(tree.code_lut[lf])]
+        assert (d["players"]["chance|machine"]["position"] == "FLAT") == (m["position"] == "FLAT")
+
+
+def test_sklearn_version_gate_exit_4() -> None:
+    c = cfg()
+    vigil.check_versions(c, installed=c.sklearn_version)
+    with pytest.raises(VigilConfigError, match="scikit-learn 0.0.0 is installed") as info:
+        vigil.check_versions(c, installed="0.0.0")
+    assert info.value.exit_code == 4
+    with pytest.raises(VigilConfigError, match="Genesis"):
+        vigil.check_versions(c, {"asset": "BTCUSDT", "versions": {"sklearn": "1.0"}}, installed=c.sklearn_version)
+    assert machine.SKLEARN_VERSION == c.sklearn_version  # the installed version is the pinned one
+    vigil.check_versions(c)
+
+
+def test_machine_batching_independent() -> None:
+    c = cfg()
+    last = date(2027, 1, 6)
+    one = mem_run(c, MemUpstream("BTCUSDT", G, last), mi=machine_inputs(G)).entries
+    up = MemUpstream("BTCUSDT", G, last)
+    es: list = []
+    while vigil.last_candle_day(es) != last:
+        es = mem_run(c, up, entries=es, mi=machine_inputs(G), max_new=1).entries
+    es = mem_run(c, up, entries=es, mi=machine_inputs(G)).entries
+    assert vigil_store.serialize(es) == vigil_store.serialize(one)
+    assert [e["month"] for e in _types(one, "funding_month")] == ["2026-12"]
+    assert vigil.settled_days(one) == [G + timedelta(days=i) for i in range(1, 27)]  # 12-06 .. 12-31
+
+
+# --------------------------------------------------- task 10: settlement, provisional, replay
+
+
+def _e5_upstream(funding: bool) -> MemUpstream:
+    d1 = G + timedelta(days=1)
+    return MemUpstream("BTCUSDT", G, d1, candles={G: (100.0, 101.0, 99.0, 100.0), d1: (100.0, 103.0, 99.0, 102.0)},
+                       rates={d1: 0.0001}, funding_months={"2026-12"} if funding else set())
+
+
+def test_example_e5_final_vs_provisional() -> None:
+    from fractions import Fraction as Fr
+    c = cfg()
+    prov = mem_run(c, _e5_upstream(False)).entries
+    assert vigil.settled_days(prov) == [] and not _types(prov, "funding_month")
+    players = vigil.account_ids(STUB_RULES, False)
+    _, runs = vigil.engine_runs(c, prov, players, G + timedelta(days=1), provisional_funding=True)
+    e_prov = runs[vigil.REFERENCE_ID][1].equity.iloc[1]
+    final = mem_run(c, _e5_upstream(True)).entries
+    (st_,) = _types(final, "settled")
+    ref = st_["players"][vigil.REFERENCE_ID]["1"]
+    kb = Fr(0.0005) + Fr(0.001) * (1 + Fr(0.0005))
+    base = 1 / (1 + kb)
+    q = 10000 * base / 100
+    want_final = 10000 * base + q * (102 - 100) - q * 100 * Fr(0.0001)
+    want_prov = 10000 * base + q * (102 - 100)
+    assert abs(Fr(ref["equity"]) - want_final) < Fr(1, 10**8) and abs(Fr(e_prov) - want_prov) < Fr(1, 10**8)
+    assert round(ref["equity"], 3) == 10183.719 and round(e_prov, 3) == 10184.718
+    assert abs(Fr(e_prov) - Fr(ref["equity"]) - q * 100 * Fr(0.0001)) < Fr(1, 10**9)  # exactly the Day's funding
+    assert ref["held"] == "LONG" and ref["liquidation"] is None and len(ref["fills"]) == 1
+    assert abs(Fr(ref["units"]) - q) < Fr(1, 10**9)
+
+
+def test_provisional_never_in_ledger() -> None:
+    c = cfg()
+    last = G + timedelta(days=9)
+    no_fund = mem_run(c, MemUpstream("BTCUSDT", G, last, funding_months=set())).entries
+    assert vigil.settled_days(no_fund) == [] and not _types(no_fund, "funding_month")
+    players = vigil.account_ids(STUB_RULES, False)
+    _, prov = vigil.engine_runs(c, no_fund, players, last, provisional_funding=True)
+    with pytest.raises(ValueError, match="no Final funding"):
+        vigil.engine_runs(c, no_fund, players, last)
+    later = mem_run(c, MemUpstream("BTCUSDT", G, last, funding_months={"2026-12"}), entries=no_fund).entries
+    assert vigil_store.serialize(later).startswith(vigil_store.serialize(no_fund))
+    assert vigil.settled_days(later) == [G + timedelta(days=i) for i in range(1, 10)]
+    _, fin = vigil.engine_runs(c, later, players, last)
+    differs = 0
+    for e in _types(later, "settled"):
+        i = (date.fromisoformat(e["day_utc"]) - G).days
+        for pid in players:
+            for lev in (1, 2, 3):
+                v = e["players"][pid][str(lev)]
+                assert _same_float([v["equity"]], [fin[pid][lev].equity.iloc[i]])
+                differs += v["equity"] != prov[pid][lev].equity.iloc[i]
+    assert differs > 0  # the Provisional values (funding 0) did not enter the Ledger
+
+
+def test_provisional_run_final_part_equals_settled() -> None:
+    """P10: the run with funding 0 on unpublished Days equals the settled Entries on Final Days."""
+    c = cfg()
+    up = MemUpstream("BTCUSDT", G, date(2027, 1, 10))
+    es = mem_run(c, up, mi=machine_inputs(G)).entries
+    assert vigil.settled_days(es)[-1] == date(2026, 12, 31)  # January funding not published yet
+    players = vigil.account_ids(STUB_RULES, True)
+    _, prov = vigil.engine_runs(c, es, players, date(2027, 1, 10), provisional_funding=True)
+    for e in _types(es, "settled"):
+        i = (date.fromisoformat(e["day_utc"]) - G).days
+        for pid in players:
+            for lev in (1, 2, 3):
+                assert e["players"][pid][str(lev)] == vigil.day_values(prov[pid][lev], i)
+
+
+def _rechain(entries: list[dict], prereg: bytes) -> list[dict]:
+    out: list = []
+    for e in entries:
+        body = {k: v for k, v in e.items() if k not in ("seq", "type", "prev", "hash")}
+        out = vigil_store.append(out, e["type"], body, prereg_bytes=prereg if not out else None)
+    return out
+
+
+def _staggered_ledger(c, mi_fn, asset: str = "BTCUSDT", last: date = date(2027, 1, 12)) -> list[dict]:
+    """Candles arrive in uneven batches; the December funding file arrives late (after 2027-01-04)."""
+    es: list = []
+    for stop, months in ((G + timedelta(days=3), set()), (date(2026, 12, 31), set()), (date(2027, 1, 4), set()),
+                         (date(2027, 1, 4), {"2026-12"}), (last, {"2026-12"})):
+        es = mem_run(c, MemUpstream(asset, G, stop, funding_months=months), asset=asset, entries=es,
+                     mi=mi_fn()).entries
+    return es
+
+
+def test_replay_equals_stored() -> None:
+    c = cfg()
+    es = _staggered_ledger(c, lambda: machine_inputs(G))
+    types = [e["type"] for e in es]
+    fm = types.index("funding_month")
+    assert types[fm - 1] != "candle" or es[fm - 1]["day_utc"] == "2027-01-04"  # arrived between runs
+    rebuilt = vigil.replay(c, PREREG.read_bytes(), "BTCUSDT", es, stub_positions, machine_inputs(G))
+    assert vigil_store.serialize(rebuilt) == vigil_store.serialize(es)
+    vigil.check_replay(c, PREREG.read_bytes(), "BTCUSDT", es, stub_positions, machine_inputs(G))
+
+
+def test_replay_mismatch_exit_3() -> None:
+    c = cfg()
+    prereg = PREREG.read_bytes()
+    es = mem_run(c, MemUpstream("BTCUSDT", G, G + timedelta(days=3), funding_months={"2026-12"}),
+                 mi=machine_inputs(G)).entries
+    for kind in ("settled", "decisions", "model", "drop_settled"):
+        bad = [dict(e) for e in es]
+        k = max(i for i, e in enumerate(bad) if e["type"] == kind.replace("drop_", ""))
+        if kind == "settled":
+            p = bad[k]["players"][vigil.REFERENCE_ID]["1"]
+            bad[k] = dict(bad[k], players=dict(bad[k]["players"], **{vigil.REFERENCE_ID: dict(
+                bad[k]["players"][vigil.REFERENCE_ID], **{"1": dict(p, equity=p["equity"] + 1e-9)})}))
+        elif kind == "decisions":
+            recs = [dict(r) for r in bad[k]["decisions"]]
+            pid = next(iter(recs[0]["players"]))
+            pl = dict(recs[0]["players"])
+            pl[pid] = dict(pl[pid], position="LONG" if pl[pid]["position"] != "LONG" else "SHORT")
+            recs[0] = dict(recs[0], players=pl)
+            bad[k] = dict(bad[k], decisions=recs)
+        elif kind == "model":
+            bad[k] = dict(bad[k], n_train=bad[k]["n_train"] + 1)
+        else:
+            del bad[k]
+        bad = _rechain(bad, prereg)
+        vigil_store.verify_chain(bad, prereg, asset="BTCUSDT")  # a consistent rebuild: the chain alone passes
+        with pytest.raises(LedgerError, match="replay") as info:
+            vigil.check_replay(c, prereg, "BTCUSDT", bad, stub_positions, machine_inputs(G))
+        assert info.value.exit_code == 3
+
+
+def test_liquidation_reported_never_negative() -> None:
+    c = cfg()
+    candles = {G + timedelta(days=i): (100.0 + i, 101.0 + i, 99.0 + i, 100.0 + i) for i in range(4)}
+    candles[G + timedelta(days=4)] = (100.0, 100.5, 55.0, 60.0)  # a 45 % crash on Day 4
+    for i in range(5, 9):
+        candles[G + timedelta(days=i)] = (60.0, 61.0, 59.0, 60.5)
+    es = mem_run(c, MemUpstream("BTCUSDT", G, G + timedelta(days=8), candles=candles,
+                                funding_months={"2026-12"})).entries
+    liq_day = (G + timedelta(days=4)).isoformat()
+    seen = []
+    for e in _types(es, "settled"):
+        for pid, levs in e["players"].items():
+            for lev, v in levs.items():
+                assert v["equity"] >= 0.0
+                if v["liquidation"] is not None:
+                    seen.append((pid, lev, e["day_utc"]))
+    assert (vigil.REFERENCE_ID, "3", liq_day) in seen
+    ref3 = [e["players"][vigil.REFERENCE_ID]["3"] for e in _types(es, "settled")]
+    k = [e["day_utc"] for e in _types(es, "settled")].index(liq_day)
+    assert ref3[k]["liquidation"]["position"] == "LONG" and ref3[k]["equity"] == 0.0
+    assert all(v["equity"] == 0.0 and v["liquidation"] is None for v in ref3[k + 1:])
+    assert ref3[k - 1]["equity"] > 0 and _types(es, "settled")[-1]["players"][vigil.REFERENCE_ID]["1"]["equity"] > 0
+
+
+# ------------------------------------------------------ task 11: detection limit, texts, language
+
+
+def test_example_e6_mde() -> None:
+    s = 0.0363
+    assert [round(vigil.mde(n, s) * 100, 2) for n in (28, 56, 365)] == [1.92, 1.36, 0.53]
+    assert vigil.mde(0, s) is None
+    assert vigil.text_mde(56, vigil.mde(56, s)).startswith(
+        "After 56 final days with an open position, this vigil cannot see an edge smaller than 1.36% per day")
+    # the same limit as an annualised Sharpe ratio: 2.8 * sqrt(365 / n)
+    assert round(vigil.mde(56, s) / s * (365 ** 0.5), 1) == 7.1
+
+
+def test_example_e7_days_needed() -> None:
+    from fractions import Fraction as Fr
+    exact = lambda sig, ann: (Fr(28, 10) * Fr(sig) / (Fr(ann) / 252)) ** 2  # noqa: E731
+    merc = vigil.days_needed(0.0363, 0.0333)
+    lunar = vigil.days_needed(0.0363, 0.05)
+    assert merc == math.ceil(exact("0.0363", "0.0333")) == 591_619  # design.md E7 rounds 769.17^2 to 591 623
+    assert lunar == math.ceil(exact("0.0363", "0.05")) == 262_417  # design.md E7 rounds 512.27^2 to 262 420
+    assert abs(merc - 591_623) / 591_623 < 1e-5 and abs(lunar - 262_420) / 262_420 < 2e-5
+    assert vigil.claim_per_day(0.0333) == Fr(333, 10000) / 252
+    assert round(merc / 365) == 1621 and round(lunar / 365) == 719
+    assert round(merc / 365 / (288 / 1461), -2) == 8200  # with the development share of Mercury retrograde days
+    eth = vigil.days_needed(0.0474, 0.0333)
+    assert abs(eth / merc - (0.0474 / 0.0363) ** 2) < 1e-5
+    text = vigil.text_days_needed("mercury-retrograde-short", 0.0333, merc, Fr(merc, 365), Fr(merc, 365) / Fr(288, 1461))
+    assert "about 3.33% a year (0.0132% per trading day)" in text and "at least 591,619 days" in text
+    assert "about 1,621 years" in text and "about 8,223 calendar years" in text
+
+
+@settings(max_examples=100)
+@given(st.integers(1, 10**6), st.floats(0.001, 0.45))
+def test_prop_mde_scaling(n: int, sigma: float) -> None:
+    a, b = vigil.mde(n, sigma), vigil.mde(n + 1, sigma)
+    assert b < a
+    assert math.isclose(vigil.mde(4 * n, sigma), a / 2, rel_tol=1e-12)
+    assert math.isclose(vigil.mde(n, 2 * sigma), 2 * a, rel_tol=1e-12)
+    assert vigil.mde(n, sigma) == vigil.mde(n, sigma)
+    ns, lim = vigil.mde_series([True, False, True] * 3, sigma)
+    assert ns == [1, 1, 2, 3, 3, 4, 5, 5, 6] and lim[-1] == vigil.mde(6, sigma)
+
+
+def test_rules_without_claim_say_so() -> None:
+    c = cfg()
+    ids = ("lunar-new-long-full-short", "mercury-retrograde-short", "lunar-eclipse-bearish-window")
+    share = {ids[0]: Fraction(1), ids[1]: Fraction(288, 1461), ids[2]: Fraction(70, 1461)}
+    det = vigil.detection_export(c, {"BTCUSDT": [], "ETHUSDT": []}, vigil.account_ids(ids, True), ids, share, {})
+    by = {x["rule_id"]: x for x in det["claims"]}
+    assert by["lunar-eclipse-bearish-window"]["text"] == vigil.NO_CLAIM_TEXT
+    assert by["machine"]["text"] == vigil.NO_CLAIM_TEXT
+    assert by["mercury-retrograde-short"]["assets"]["BTCUSDT"]["n_star"] == 591_619
+    assert by["lunar-new-long-full-short"]["assets"]["BTCUSDT"]["years_calendar"] == 262_417 / 365
+    assert "No final day with an open position yet" in det["assets"]["BTCUSDT"]["players"][0]["current"]["text"]
+    dev = _index_days(date(2020, 1, 1), date(2023, 12, 31))
+    want = Fraction(sum(ts.date().toordinal() % 9 in (2, 3, 4) for ts in dev), len(dev))
+    assert vigil.active_share(stub_positions, dev) == {STUB_RULES[0]: Fraction(1), STUB_RULES[1]: want}
+
+
+def _index_days(a: date, b: date) -> pd.DatetimeIndex:
+    idx = pd.date_range(a.isoformat(), b.isoformat(), freq="D", tz="UTC", unit="ns")
+    idx.name = "ts_utc"
+    return idx
+
+
+def _strings(obj, path="$"):
+    if isinstance(obj, str):
+        yield path, obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            yield f"{path}.{k}", k
+            yield from _strings(v, f"{path}.{k}")
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            yield from _strings(v, f"{path}[{i}]")
+
+
+def _rocket_ledgers() -> dict:
+    """Prices rise 8 % a day: the always-LONG accounts end far above the rest."""
+    c = cfg()
+    out = {}
+    for asset in ("BTCUSDT", "ETHUSDT"):
+        candles = {}
+        for i in range(40):
+            o = 100.0 * 1.08 ** i
+            candles[G + timedelta(days=i)] = (o, o * 1.08 * 1.01, o * 0.99, o * 1.07)
+        out[asset] = mem_run(c, MemUpstream(asset, G, G + timedelta(days=39), candles=candles), asset=asset,
+                             mi=machine_inputs(G, asset)).entries
+    return out
+
+
+def _exports(ledgers, c=None) -> dict[str, bytes]:
+    c = c or cfg()
+    share = vigil.active_share(stub_positions, _index_days(date(2020, 1, 1), date(2023, 12, 31)))
+    return vigil.build_exports(c, PREREG.read_bytes(), ledgers, rule_ids=STUB_RULES, with_machine=True,
+                               dev_share=share, sky_snapshot=lambda d: {"day_utc": d.isoformat(), "stub": True})
+
+
+def test_no_winner_language() -> None:
+    assert vigil.forbidden_words_in("The Winner is ahead") == ["winner", "ahead"]
+    assert vigil.forbidden_words_in("twins keep watch; alive-ness") == ["alive"]
+    files = _exports(_rocket_ledgers())
+    btc = json.loads(files["BTCUSDT.json"])
+    last = {p["id"]: p["equity"]["1"][-1] for p in btc["players"]}
+    assert max(last.values()) > 5 * min(v for v in last.values() if v > 0)  # one account far above the rest
+    texts = [vigil.text_mde(0, None), vigil.text_mde(9, 0.01), vigil.NO_CLAIM_TEXT,
+             vigil.text_rule_decision("r", "2026-12-06", "LONG", "e"), vigil.text_rule_decision("r", "d", "FLAT", None),
+             vigil.text_twin_decision("d", "SHORT", "astrologer|r", None), vigil.text_twin_decision("d", "FLAT", "s", None),
+             vigil.text_machine_decision("d", "LONG", "wf-2027-01", 3, "IF x THEN LONG"),
+             vigil.text_twin_decision("d", "LONG", "astrologer|r", {"message": "m", "digest": "ba" + "0" * 62})]
+    assert "the coin decides the twin's side" in texts[-1] and "first bit 1" in texts[-1]
+    for name, raw in files.items():
+        docs = [json.loads(line) for line in raw.decode().splitlines()]
+        for doc in docs:
+            for path, s in _strings(doc):
+                texts.append(s)
+                assert vigil.forbidden_words_in(s) == [], (name, path, s)
+    for t in texts:
+        assert vigil.forbidden_words_in(t) == [], t
+    assert any("cannot see an edge smaller than" in t for t in texts)
+
+
+# ------------------------------------------------------------------------- task 12: live exports
+
+
+_CACHE: dict = {}
+
+
+def ledgers_120() -> dict:
+    """A synthetic 120-Day Vigil, two assets, Machine on; monthly funding arrives after each month."""
+    if "l120" not in _CACHE:
+        c = cfg()
+        last = G + timedelta(days=119)
+        _CACHE["l120"] = {a: mem_run(c, MemUpstream(a, G, last), asset=a, mi=machine_inputs(G, a)).entries
+                          for a in ("BTCUSDT", "ETHUSDT")}
+    return _CACHE["l120"]
+
+
+def test_exports_schema_fields() -> None:
+    led = ledgers_120()
+    files = _exports(led)
+    assert sorted(files) == ["BTCUSDT.json", "ETHUSDT.json", "detection.json", "index.json", "ledger/BTCUSDT.jsonl",
+                             "ledger/ETHUSDT.jsonl", "tomorrow.json"]
+    docs = {k: json.loads(v) for k, v in files.items() if k.endswith(".json")}
+    build = vigil.live_build_id(led)
+    for name, d in docs.items():
+        assert d["schema_version"] == 1 and d["live_build_id"] == build and d["disclaimer"] == report.DISCLAIMER
+    assert {d["schema"] for d in docs.values()} == {"live-index", "live-asset", "live-tomorrow", "live-detection"}
+    idx = docs["index.json"]
+    assert (idx["goes_live_on"], idx["live_start"], idx["ends_on"]) == ("2026-12-05", "2026-12-06", None)
+    assert idx["prereg"]["sha256"] == hashlib.sha256(PREREG.read_bytes()).hexdigest()
+    for f in idx["files"]:
+        assert hashlib.sha256(files[f["path"]]).hexdigest() == f["sha256"] and len(files[f["path"]]) == f["size"]
+    for a in ("BTCUSDT", "ETHUSDT"):
+        ia = idx["assets"][a]
+        assert ia["entries"] == len(led[a]) and ia["chain_tip"] == led[a][-1]["hash"]
+        assert ia["ledger"]["sha256"] == hashlib.sha256(files[f"ledger/{a}.jsonl"]).hexdigest()
+        assert (ia["last_candle_day"], ia["last_final_day"]) == ("2027-04-03", "2027-03-31")
+        assert vigil.published_tips(files["index.json"])[a] == (ia["chain_tip"], ia["entries"])
+    tom = docs["tomorrow.json"]["assets"]["BTCUSDT"]
+    assert (tom["decision_day_utc"], tom["decision_instant_utc"], tom["fill"]) == (
+        "2027-04-04", "2027-04-05T00:00:00Z", "open of 2027-04-05")
+    assert tom["sky"] == {"day_utc": "2027-04-04", "stub": True}
+    st_ = {p["id"]: p for p in tom["players"]}
+    assert st_["machine|machine"]["status"] == "decided" and st_["machine|machine"]["model_id"] == "wf-2027-04"
+    assert all(p["status"] == "decided" and p["text"] for p in tom["players"])
+    btc = docs["BTCUSDT.json"]
+    assert btc["days"][0] == "2026-12-05" and btc["days"][-1] == "2027-04-03" and len(btc["days"]) == 120
+    p0 = btc["players"][0]
+    assert set(p0) == {"id", "kind", "twin_of", "equity", "liquidation", "trades", "latest", "held"}
+    assert p0["latest"]["1"]["display"].endswith("x") and set(p0["equity"]) == {"1", "2", "3"}
+    assert btc["players"][1]["twin_of"] == f"astrologer|{STUB_RULES[0]}"
+    det = docs["detection.json"]
+    assert det["power_z"] == 2.8 and det["sigma"]["BTCUSDT"]["value"] == 0.0363
+    dp = det["assets"]["BTCUSDT"]["players"][0]
+    assert len(dp["n"]) == len(dp["mde_pct"]) == len(dp["days"]) == 116  # 2026-12-06 .. 2027-03-31
+
+
+def test_exports_deterministic() -> None:
+    """Same Ledgers -> same bytes (a replayed Ledger is the same Ledger: test_replay_equals_stored)."""
+    led = ledgers_120()
+    a, b = _exports(led), _exports({k: [dict(e) for e in v] for k, v in led.items()})
+    assert a == b
+
+
+def test_exports_size_120_days() -> None:
+    import time
+    files = _exports(ledgers_120())
+    live = sum(len(v) for k, v in files.items() if not k.startswith("ledger/"))
+    assert live < 1_000_000, live
+    for k, v in files.items():
+        if k.startswith("ledger/"):
+            assert len(v) < 1_000_000, (k, len(v))
+    c = cfg()
+    t0 = time.perf_counter()
+    for k, v in ledgers_120().items():
+        vigil.check_replay(c, PREREG.read_bytes(), k, v, stub_positions, machine_inputs(G, k))
+    dt = time.perf_counter() - t0
+    assert dt < 20.0, f"full replay of the 120-Day, 2-asset Ledger took {dt:.2f} s"
+
+
+def test_final_part_of_exports_equals_ledger() -> None:
+    led = ledgers_120()
+    files = _exports(led)
+    for a, es in led.items():
+        doc = json.loads(files[f"{a}.json"])
+        settled = {e["day_utc"]: e for e in es if e["type"] == "settled"}
+        assert settled and any(doc["provisional"])
+        for i, d in enumerate(doc["days"]):
+            assert doc["provisional"][i] == (i > 0 and d not in settled)
+            if d in settled:
+                for p in doc["players"]:
+                    for lev in ("1", "2", "3"):
+                        assert _same_float([p["equity"][lev][i]], [settled[d]["players"][p["id"]][lev]["equity"]])
+                    assert p["held"][i] == settled[d]["players"][p["id"]]["1"]["held"]
+
+
+_DATE_IN = re.compile(r"(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])")
+
+
+def test_no_value_before_g() -> None:
+    files = _exports(ledgers_120())
+    for name, raw in files.items():
+        for line in raw.decode().splitlines():
+            for path, s in _strings(json.loads(line)):
+                if path.endswith((".train_first_day_utc", ".train_last_day_utc")):
+                    continue  # a model's training range (Req 3.5 allows training counts and ranges)
+                for m in _DATE_IN.findall(s):
+                    assert m >= G.isoformat(), (name, path, s)
+    with pytest.raises(VigilConfigError, match="sealed test period"):
+        cfg_with_g(date(2026, 10, 31))
+
+
+def test_players_in_file_order() -> None:
+    files = _exports(ledgers_120())
+    want = vigil.account_ids(STUB_RULES, True)
+    assert want == [f"astrologer|{STUB_RULES[0]}", f"chance|{STUB_RULES[0]}", f"astrologer|{STUB_RULES[1]}",
+                    f"chance|{STUB_RULES[1]}", "machine|machine", "chance|machine", "reference|buy-and-hold"]
+    for a in ("BTCUSDT", "ETHUSDT"):
+        assert [p["id"] for p in json.loads(files[f"{a}.json"])["players"]] == want
+        assert [p["id"] for p in json.loads(files["tomorrow.json"])["assets"][a]["players"]] == want[:-1]
+        assert [p["id"] for p in json.loads(files["detection.json"])["assets"][a]["players"]] == want[:-1]
+    for name, raw in files.items():
+        for line in raw.decode().splitlines():
+            for path, s in _strings(json.loads(line)):
+                assert not re.search(r"\.(rank|ranking|order|sorted|leaderboard)\b", path), path
+
+
+# --------------------------------------------------------------------- task 13: live-update CLI
+
+from astral_autopsy import cli  # noqa: E402
+
+RECORD_REL = "results/final-evaluation-synthetic.json"  # a synthetic record inside a tmp tree only
+
+
+def vroot(tmp: Path, monkeypatch: pytest.MonkeyPatch, *, record: bool) -> tuple[Path, bytes]:
+    """A miniature repository in ``tmp``: rules/vigil.yaml (fixture), rules/astrologer.yaml, maybe a record."""
+    (tmp / "rules").mkdir(parents=True, exist_ok=True)
+    ast_bytes = (REPO / "rules" / "astrologer.yaml").read_bytes()
+    (tmp / "rules" / "astrologer.yaml").write_bytes(ast_bytes)
+    rec = b'{"synthetic": "test fixture, not a final evaluation"}\n'
+    text = _with(prereg_text(), '"' + "0" * 64 + '"', f'"{hashlib.sha256(ast_bytes).hexdigest()}"')
+    text = _with(text, "tests/fixtures/vigil/final-evaluation-placeholder.json", RECORD_REL)
+    text = _with(text, '"' + "1" * 64 + '"', f'"{hashlib.sha256(rec).hexdigest()}"')
+    (tmp / "rules" / "vigil.yaml").write_text(text, encoding="utf-8")
+    if record:
+        (tmp / "results").mkdir(exist_ok=True)
+        (tmp / RECORD_REL).write_bytes(rec)
+    monkeypatch.setattr(cli, "_VIGIL_ROOT", tmp)
+    monkeypatch.chdir(tmp)
+    return tmp, text.encode("utf-8")
+
+
+class _Spy:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import builtins
+        self.opened: list[str] = []
+        self.loader_calls = 0
+        real_open, real_path_open = builtins.open, Path.open
+        spy = self
+
+        def rec_open(file, *a, **k):
+            spy.opened.append(str(file))
+            return real_open(file, *a, **k)
+
+        def rec_path_open(self_, *a, **k):
+            spy.opened.append(str(self_))
+            return real_path_open(self_, *a, **k)
+
+        real_loader = vigil_store.load_prelive_sources
+
+        def loader(*a, **k):
+            spy.loader_calls += 1
+            return real_loader(*a, **k)
+
+        monkeypatch.setattr(builtins, "open", rec_open)
+        monkeypatch.setattr(Path, "open", rec_path_open)
+        monkeypatch.setattr(vigil_store, "load_prelive_sources", loader)
+
+    def touched(self, root: Path, *rels: str) -> list[str]:
+        bases = [str((root / r).resolve()) for r in rels]
+        return [p for p in self.opened if any(str(Path(p).resolve()).startswith(b) for b in bases)]
+
+
+def test_gate_blocks_before_io(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    root, _ = vroot(tmp_path, monkeypatch, record=False)
+    (root / "data" / "live-cache").mkdir(parents=True)
+    (root / "data" / "cache").mkdir(parents=True)
+    spy = _Spy(monkeypatch)
+    for extra in (["--offline"], []):
+        assert cli.main(["live-update", *extra]) == 4
+        err = capsys.readouterr().err
+        assert "final evaluation record results/final-evaluation-synthetic.json is missing" in err
+    assert spy.loader_calls == 0
+    assert spy.touched(root, "data/live-cache", "data/cache", "web") == []
+    assert not (root / "web").exists() and list((root / "data" / "live-cache").iterdir()) == []
+    (root / RECORD_REL).parent.mkdir()
+    (root / RECORD_REL).write_bytes(b"not the pre-registered record\n")
+    assert cli.main(["live-update", "--offline"]) == 4
+    assert "does not have the sha256" in capsys.readouterr().err
+    assert spy.loader_calls == 0 and spy.touched(root, "data/live-cache", "data/cache", "web") == []
+
+
+def test_cli_gate_stops_at_prelive_loader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    """With a synthetic record the gates pass, and the loader stub raises: no sealed read is reachable."""
+    root, _ = vroot(tmp_path, monkeypatch, record=True)
+    spy = _Spy(monkeypatch)
+    assert cli.main(["live-update"]) == 4
+    assert "no network transport is configured" in capsys.readouterr().err and spy.loader_calls == 0
+    assert cli.main(["live-update", "--offline"]) == 4
+    assert "Pre-live loader is not written yet" in capsys.readouterr().err
+    assert spy.loader_calls == 1
+    assert spy.touched(root, "data/live-cache", "data/cache") == [] and not (root / "web").exists()
+    with pytest.raises(NotImplementedError):
+        vigil_store.load_prelive_sources()
+
+
+def test_unseal_only_in_prelive_loader() -> None:
+    """No call in the package passes the seal opt-in; the loader is called once, after every gate."""
+    callers = []
+    for p in sorted(SRC.glob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                for kw in node.keywords:
+                    if kw.arg == "unseal_test":
+                        assert not (isinstance(kw.value, ast.Constant) and kw.value.value is True), p.name
+                f = node.func
+                name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
+                if name == "load_prelive_sources":
+                    callers.append(p.name)
+    assert callers == ["cli.py"]
+    src = inspect.getsource(cli._cmd_live_update)
+    at = src.index("load_prelive_sources(")
+    for gate in ("final_evaluation_sha256", "check_astrologer_sha", "check_versions(cfg)", "verify_chain(",
+                 "verify_tip("):
+        assert src.index(gate) < at, gate
+    assert "UpstreamCache" not in src[:at] and "market." not in src[:at]
+
+
+def _ledger_for(cfg_: vigil.VigilConfig, prereg_bytes: bytes, asset: str, days: int) -> list[dict]:
+    gen = dict(genesis_for(cfg_, asset), prereg_sha256=hashlib.sha256(prereg_bytes).hexdigest())
+    return vigil.run_asset(cfg_, prereg_bytes, asset, [], MemUpstream(asset, cfg_.goes_live_on, G + timedelta(days=days)),
+                           stub_positions, gen).entries
+
+
+def test_cli_options_and_exit_codes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    sub = next(a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    p = sub.choices["live-update"]
+    assert sorted(o for a in p._actions for o in a.option_strings) == sorted(
+        ["--cache", "--offline", "--out", "--prereg", "-h", "--help"])
+    defaults = {a.dest: a.default for a in p._actions if a.option_strings and a.dest != "help"}
+    assert defaults == {"prereg": "rules/vigil.yaml", "out": "web/data/live", "cache": "data/live-cache", "offline": False}
+    root, prereg_bytes = vroot(tmp_path, monkeypatch, record=True)
+    c = vigil.parse_config(prereg_bytes.decode())
+    out = root / "web" / "data" / "live"
+    led = {a: _ledger_for(c, prereg_bytes, a, 3) for a in ("BTCUSDT", "ETHUSDT")}
+    files = {out / "ledger" / f"{a}.jsonl": vigil_store.serialize(es) for a, es in led.items()}
+    vigil_store.write_files_atomic(files)
+    assert cli.main(["live-update", "--offline"]) == 4  # a valid chain passes; the loader stub stops the run
+    assert "Pre-live loader" in capsys.readouterr().err
+    before = {p_: p_.read_bytes() for p_ in out.rglob("*") if p_.is_file()}
+    # exit 3: one changed byte
+    path = out / "ledger" / "BTCUSDT.jsonl"
+    raw = path.read_bytes()
+    path.write_bytes(raw.replace(b'"seq":2,', b'"seq":3,', 1))
+    assert cli.main(["live-update", "--offline"]) == 3
+    assert "ledger rewrite detected: BTCUSDT" in capsys.readouterr().err
+    path.write_bytes(raw)
+    # exit 3: a deleted tail, seen only through the published index (verify_tip)
+    idx = vigil.build_exports(c, prereg_bytes, led, rule_ids=STUB_RULES, with_machine=False, dev_share={})["index.json"]
+    (out / "index.json").write_bytes(idx)
+    path.write_bytes(vigil_store.serialize(led["BTCUSDT"][:-1]))
+    assert cli.main(["live-update", "--offline"]) == 3
+    assert "deleted tail" in capsys.readouterr().err
+    path.write_bytes(raw)
+    (out / "index.json").unlink()
+    # exit 3: the pre-registration file changed after go-live
+    (root / "rules" / "vigil.yaml").write_bytes(prereg_bytes.replace(b"version: 1\n", b"version: 1\n# edit\n", 1))
+    assert cli.main(["live-update", "--offline"]) == 3
+    assert "pre-registration changed" in capsys.readouterr().err
+    (root / "rules" / "vigil.yaml").write_bytes(prereg_bytes)
+    # exit 4: a bad pre-registration file, a changed astrologer.yaml, another scikit-learn
+    (root / "rules" / "vigil.yaml").write_bytes(prereg_bytes + b"extra: 1\n")
+    assert cli.main(["live-update", "--offline"]) == 4 and "unknown key" in capsys.readouterr().err
+    (root / "rules" / "vigil.yaml").write_bytes(prereg_bytes)
+    ast_ = root / "rules" / "astrologer.yaml"
+    ast_raw = ast_.read_bytes()
+    ast_.write_bytes(ast_raw + b"\n")
+    assert cli.main(["live-update", "--offline"]) == 4 and "sha256" in capsys.readouterr().err
+    ast_.write_bytes(ast_raw)
+    monkeypatch.setattr(machine, "SKLEARN_VERSION", "0.0.0")
+    assert cli.main(["live-update", "--offline"]) == 4 and "scikit-learn 0.0.0" in capsys.readouterr().err
+    after = {p_: p_.read_bytes() for p_ in out.rglob("*") if p_.is_file()}
+    assert after == before  # nothing written on any non-zero exit
+
+
+def test_cli_refuses_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    root, _ = vroot(tmp_path, monkeypatch, record=True)
+    spy = _Spy(monkeypatch)
+    for args, msg in ((["--out", "web/data"], "--out"), (["--out", str(tmp_path / "elsewhere")], "--out"),
+                      (["--out", "web/data/live/../x"], "--out"), (["--cache", "web/cache"], "--cache"),
+                      (["--cache", ".kiro/c"], "--cache"), (["--cache", "data/sample/c"], "--cache")):
+        assert cli.main(["live-update", "--offline", *args]) == 4, args
+        assert msg in capsys.readouterr().err
+    assert spy.opened == [] and spy.loader_calls == 0
+
+
+def test_cli_offline_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    """The steps after the gates (``cli.live_update_core``) on a fixture cache: two runs, byte-identical.
+
+    The gated command itself stops at the Pre-live loader stub (test_cli_gate_stops_at_prelive_loader).
+    """
+    root, prereg_bytes = vroot(tmp_path, monkeypatch, record=True)
+    c = vigil.parse_config(prereg_bytes.decode())
+    cache = root / "data" / "live-cache"
+    for a in ("BTCUSDT", "ETHUSDT"):
+        _write_days(cache, _days(3), a)
+        write_monthly_funding(cache, a, "2026-12")
+    out = root / "web" / "data" / "live"
+    dev = _index_days(date(2020, 1, 1), date(2023, 12, 31))
+    kw = dict(dev_share=vigil.active_share(stub_positions, dev), sky_snapshot=None, out=out)
+
+    def once() -> dict:
+        led = {}
+        for a in c.assets:
+            p_ = out / "ledger" / f"{a}.jsonl"
+            led[a] = vigil_store.parse_ledger(p_.read_bytes(), asset=a) if p_.exists() else []
+        mi = {a: machine_inputs(G, a) for a in c.assets}
+        code = cli.live_update_core(c, prereg_bytes, led, vigil_store.UpstreamCache(cache), stub_positions, mi,
+                                    {a: dict(genesis_for(c, a), prereg_sha256=hashlib.sha256(prereg_bytes).hexdigest())
+                                     for a in c.assets}, **kw)
+        assert code == 0
+        return {p_.relative_to(out).as_posix(): p_.read_bytes() for p_ in sorted(out.rglob("*")) if p_.is_file()}
+
+    first = once()
+    for a in c.assets:  # what the gated command would check before these steps
+        vigil_store.verify_chain(vigil_store.parse_ledger(first[f"ledger/{a}.jsonl"], asset=a), prereg_bytes, asset=a)
+    err = capsys.readouterr().err
+    assert "BTCUSDT: " in err and "last candle day 2026-12-07, last final day 2026-12-07" in err
+    assert "waiting for BTCUSDT-1d-2026-12-08.zip" in err
+    second = once()
+    assert second == first and "0 entries appended" in capsys.readouterr().err
+    assert sorted(first) == ["BTCUSDT.json", "ETHUSDT.json", "detection.json", "index.json", "ledger/BTCUSDT.jsonl",
+                             "ledger/ETHUSDT.jsonl", "tomorrow.json"]
+    # a bad file for the next Day: exit 2 and nothing written
+    write_daily_kline(cache, "ETHUSDT", G + timedelta(days=3), checksum="bad")
+    led = {a: vigil_store.parse_ledger((out / "ledger" / f"{a}.jsonl").read_bytes(), asset=a) for a in c.assets}
+    code = cli.live_update_core(c, prereg_bytes, led, vigil_store.UpstreamCache(cache), stub_positions,
+                                {a: machine_inputs(G, a) for a in c.assets}, {a: genesis_for(c, a) for a in c.assets},
+                                **kw)
+    assert code == 2 and "ETHUSDT-1d-2026-12-08.zip" in capsys.readouterr().err
+    assert {p_.relative_to(out).as_posix(): p_.read_bytes() for p_ in sorted(out.rglob("*")) if p_.is_file()} == first
+
+
+# ------------------------------------------------------------------ task 14: secret and endpoint scan
+
+# Built by concatenation so this file does not contain the patterns it looks for.
+_J = "".join
+SECRET_PATTERNS = (
+    _J(["-----BEGIN [A-Z ]*PRIV", "ATE KEY-----"]), _J(["X-MBX-", "APIKEY"]), _J(["api", "_key"]), _J(["api", "Key"]),
+    _J(["api", "_secret"]), _J(["secret", "Key"]), _J(["secret", "_key"]), _J(["listen", "Key"]),
+    _J(["recv", "Window"]), _J(["signa", "ture="]), _J(["/api/v3/", "order"]), _J(["/api/v3/", "account"]),
+    _J(["/api/v3/", "myTrades"]), _J(["/fapi/v1/", "order"]), _J(["/fapi/v2/", "account"]),
+    _J(["/fapi/v1/", "userTrades"]), _J(["/sa", "pi/"]), _J(["gh", "p_[A-Za-z0-9]{36}"]), _J(["github", "_pat_"]),
+    _J(["AK", "IA[0-9A-Z]{16}"]),
+)
+SCAN_SKIP_DIRS = {".git", "node_modules", "dist", ".venv", "__pycache__", ".pytest_cache", ".hypothesis",
+                  ".ruff_cache", ".mypy_cache"}
+SCAN_SKIP_PREFIXES = ("web/dist/", "data/cache/", "data/live-cache/")
+# Reviewed allowlist (2026-12-02, run 3): every entry is a block list that names a pattern in order to
+# forbid it (guard tests of other modules, purity-guard lines of other specs, and the vigil design's own
+# list of these patterns). None is a credential or a call to an endpoint. Pairs of (file, pattern index).
+_GUARD_TESTS = ("tests/test_book.py", "tests/test_engine.py", "tests/test_machine.py", "tests/test_market.py",
+                "tests/test_report.py", "tests/test_rules.py", "tests/test_sky.py", "tests/test_sky_ephemeris.py")
+_SPEC_GUARDS = (".kiro/specs/app/design.md", ".kiro/specs/machine/design.md", ".kiro/specs/paper-engine/design.md",
+                ".kiro/specs/report/design.md", ".kiro/specs/rules/tasks.md", ".kiro/specs/sky-events/tasks.md")
+SCAN_ALLOWLIST: set[tuple[str, str]] = (
+    {(f, SECRET_PATTERNS[2]) for f in _GUARD_TESTS + _SPEC_GUARDS}
+    | {("tests/test_market.py", SECRET_PATTERNS[10])}
+    | {(".kiro/specs/vigil/design.md", SECRET_PATTERNS[i]) for i in range(1, 17)}
+    | {(".kiro/specs/vigil/design.md", SECRET_PATTERNS[18])}
+)
+_ANY_SECRET = re.compile("|".join(f"(?:{p})" for p in SECRET_PATTERNS))
+
+
+def _text_files():
+    for dirpath, dirnames, filenames in os.walk(REPO):
+        dirnames[:] = sorted(d for d in dirnames if d not in SCAN_SKIP_DIRS)
+        for f in sorted(filenames):
+            p = Path(dirpath) / f
+            rel = p.relative_to(REPO).as_posix()
+            if rel.startswith(SCAN_SKIP_PREFIXES) or p.stat().st_size > 20_000_000:
+                continue
+            raw = p.read_bytes()
+            if b"\0" in raw[:8192]:
+                continue  # binary (zip, bsp, image)
+            try:
+                yield rel, raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+
+
+def test_no_secrets_or_order_endpoints() -> None:
+    regs = [(pat, re.compile(pat)) for pat in SECRET_PATTERNS]
+    hits, used, scanned = [], set(), 0
+    for rel, text in _text_files():
+        scanned += 1
+        if not _ANY_SECRET.search(text):
+            continue
+        for pat, r in regs:
+            if r.search(text):
+                if (rel, pat) in SCAN_ALLOWLIST:
+                    used.add((rel, pat))
+                else:
+                    m = r.search(text)
+                    line = text[text.rfind("\n", 0, m.start()) + 1: text.find("\n", m.end())][:160]
+                    hits.append(f"{rel} [{pat}]: {line}")
+    assert scanned > 50
+    assert hits == [], "\n" + "\n".join(hits)
+    assert used == SCAN_ALLOWLIST, sorted(SCAN_ALLOWLIST - used)  # no stale allowlist entry

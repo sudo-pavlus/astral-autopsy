@@ -445,6 +445,141 @@ def _add_machine_dev(subparsers: argparse._SubParsersAction) -> None:
     p.set_defaults(func=_cmd_machine_dev)
 
 
+# ---------------------------------------------------------------------------- live-update (the Vigil)
+
+_VIGIL_ROOT = _REPO_ROOT  # every live-update path is resolved against this root (tests point it at a tmp tree)
+# The network transport for ``vigil.fetch``. None: no downloader is configured. Where the one urllib
+# transport lives needs a steering approval (owner item, .kiro/specs/vigil/tasks.md, task 5).
+_LIVE_TRANSPORT = None
+_LIVE_OUT = Path("web") / "data" / "live"
+_LIVE_CACHE_FORBIDDEN = (Path("web"), Path(".kiro"), Path("data") / "sample")
+
+
+def _live_stop(code: int, msg: str) -> int:
+    import sys
+
+    print(f"live-update: {msg}", file=sys.stderr)
+    return code
+
+
+def _live_path(p: str) -> Path:
+    path = Path(p)
+    return (path if path.is_absolute() else _VIGIL_ROOT / path).resolve()
+
+
+def _cmd_live_update(args: argparse.Namespace) -> int:
+    """The Vigil's daily step (vigil spec, Req 12). Gate order: paths, config, astrologer sha256, Final
+    evaluation record, transport, versions, Ledger chain and published tip, then the Pre-live loader.
+
+    Nothing under the cache, ``data/cache/`` or the output directory is touched before the Final
+    evaluation gate has passed, and nothing is written on a non-zero exit.
+    """
+    import hashlib
+
+    from astral_autopsy import vigil, vigil_store
+
+    root = _VIGIL_ROOT.resolve()
+    out, cache, prereg = _live_path(args.out), _live_path(args.cache), _live_path(args.prereg)
+    if not _inside(out, (root / _LIVE_OUT).resolve()):
+        return _live_stop(4, f"--out {args.out} must lie inside {_LIVE_OUT.as_posix()}/")
+    for rel in _LIVE_CACHE_FORBIDDEN:
+        if _inside(cache, (root / rel).resolve()):
+            return _live_stop(4, f"--cache {args.cache} must not lie inside {rel.as_posix()}/")
+    try:
+        prereg_bytes = prereg.read_bytes()
+        cfg = vigil.parse_config(prereg_bytes.decode("utf-8"))
+    except OSError as exc:
+        return _live_stop(4, f"pre-registration file {args.prereg} cannot be read: {exc}")
+    except (UnicodeDecodeError, vigil.VigilConfigError) as exc:
+        return _live_stop(4, str(exc))
+    try:
+        vigil.check_astrologer_sha(cfg, _live_path(cfg.astrologer_path).read_bytes())
+    except OSError as exc:
+        return _live_stop(4, f"{cfg.astrologer_path} cannot be read: {exc}")
+    except vigil.VigilConfigError as exc:
+        return _live_stop(4, str(exc))
+    record = _live_path(cfg.final_evaluation_path)
+    if not record.is_file():
+        return _live_stop(4, f"final evaluation record {cfg.final_evaluation_path} is missing; the Vigil starts only "
+                             "after the final evaluation. Nothing was read and nothing was written.")
+    if hashlib.sha256(record.read_bytes()).hexdigest() != cfg.final_evaluation_sha256:
+        return _live_stop(4, f"final evaluation record {cfg.final_evaluation_path} does not have the sha256 "
+                             "written in the pre-registration file. Nothing was read and nothing was written.")
+    if not args.offline and _LIVE_TRANSPORT is None:
+        return _live_stop(4, "no network transport is configured: the downloader is an owner item (it needs a "
+                             "steering approval). Run with --offline to use only files already in the cache.")
+    try:
+        vigil.check_versions(cfg)
+    except vigil.VigilConfigError as exc:
+        return _live_stop(4, str(exc))
+    expected = {"goes_live_on": cfg.goes_live_on.isoformat(), "astrologer_sha256": cfg.astrologer_sha256,
+                "final_evaluation_sha256": cfg.final_evaluation_sha256}
+    ledgers: dict[str, list] = {}
+    try:
+        index = out / "index.json"
+        try:
+            published = vigil.published_tips(index.read_bytes() if index.is_file() else None)
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise vigil_store.LedgerError(f"published index.json cannot be read ({exc})") from None
+        for asset in cfg.assets:
+            path = out / vigil.LEDGER_DIR / f"{asset}.jsonl"
+            entries = vigil_store.parse_ledger(path.read_bytes(), asset=asset) if path.is_file() else []
+            vigil_store.verify_chain(entries, prereg_bytes, asset=asset, expected_genesis=expected)
+            tip, count = published.get(asset, (None, None))
+            vigil_store.verify_tip(entries, asset=asset, tip=tip, count=count)
+            if entries:
+                vigil.check_versions(cfg, entries[0])
+            ledgers[asset] = entries
+    except vigil_store.LedgerError as exc:
+        return _live_stop(3, str(exc))
+    except vigil.VigilConfigError as exc:
+        return _live_stop(4, str(exc))
+    # The Pre-live sources include the sealed test period: they are read only here, after every gate.
+    try:
+        vigil_store.load_prelive_sources(cfg, cache)
+    except NotImplementedError:
+        return _live_stop(4, "the Pre-live loader is not written yet (it is written after the final evaluation; "
+                             "owner item). Nothing was read and nothing was written.")
+    return _live_stop(4, "the live sky adapters are not wired yet (owner item, after the Pre-live loader). "
+                         "Nothing was written.")
+
+
+def live_update_core(cfg, prereg_bytes: bytes, ledgers: dict, upstream, rule_positions, machine_inputs,
+                     genesis_bodies: dict, *, dev_share, sky_snapshot, out: Path,
+                     prereg_path: str = "rules/vigil.yaml") -> int:
+    """Steps after the gates: replay check, run, exports, one atomic write, one summary line per asset."""
+    import sys
+
+    from astral_autopsy import vigil, vigil_store
+
+    try:
+        runs, files = vigil.update(cfg, prereg_bytes, ledgers, upstream, rule_positions, machine_inputs,
+                                   genesis_bodies, dev_share=dev_share, sky_snapshot=sky_snapshot,
+                                   prereg_path=prereg_path)
+    except vigil_store.LedgerError as exc:
+        return _live_stop(3, str(exc))
+    except vigil.VigilDataError as exc:
+        return _live_stop(2, f"{exc}. Nothing was written.")
+    vigil_store.write_files_atomic({out / k: v for k, v in files.items()})
+    for run in runs.values():
+        for line in run.log:
+            print(f"live-update: {run.asset}: {line}", file=sys.stderr)
+        print(f"live-update: {vigil.summary_line(run)}", file=sys.stderr)
+    return 0
+
+
+def _add_live_update(subparsers: argparse._SubParsersAction) -> None:
+    p = subparsers.add_parser(
+        "live-update",
+        help="the Vigil's daily step: append new public daily files to the hash-chained Ledger (paper trading only)",
+    )
+    p.add_argument("--prereg", default="rules/vigil.yaml", help="pre-registration file (default: rules/vigil.yaml)")
+    p.add_argument("--out", default="web/data/live", help="live export directory (default: web/data/live)")
+    p.add_argument("--cache", default="data/live-cache", help="download cache, gitignored (default: data/live-cache)")
+    p.add_argument("--offline", action="store_true", help="use only files already in the cache; open no connection")
+    p.set_defaults(func=_cmd_live_update)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m astral_autopsy",
@@ -456,6 +591,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_dev_report(subparsers)
     _add_build(subparsers)
     _add_machine_dev(subparsers)
+    _add_live_update(subparsers)
     return parser
 
 

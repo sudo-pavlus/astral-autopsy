@@ -408,6 +408,43 @@ These override the sections above where they differ. Defaults for the open quest
 - **`decisions` Entry shape (task 8):** `{"group": "astrologer", "decisions": [{"day_utc", "after_day_close", "players": {"astrologer|<id>": {"position", "reason_event_id", "text_key"}, "chance|<id>": {"position", "source", "coin": {"message", "digest"} | null}}}]}`. `text_key` is `<rule_id>:<position>` until the séance templates exist (task 11).
 - **Funding bucketing** is `vigil.daily_funding_any`, the market module's grouping code without its Lab-range limit; it equals `market.daily_funding` bit for bit on `data/sample/`.
 
+## Changes in run 3 (2026-12-02, tasks 9-14)
+
+- **Fixed step order after every input Entry:** rule-group Decisions, then Machine models and Decisions, then
+  funding and settlement (`vigil._after_input`), at the start of a run and after each `candle` Entry. A funding
+  month is fetched for the oldest unsettled Day (months from G's month on, because Day 0 is in the engine index).
+  With this fixed order one run over k Days and k runs give the same bytes, also with the Machine and settlement
+  (`test_machine_batching_independent`).
+- **Machine inputs are injected** (`vigil.MachineInputs`: Pre-live OHLC ending on G − 1, a feature function,
+  `min_rows`). In real use these are the Pre-live loader's output, `machine.sky_features` and
+  `machine.MIN_TRAIN_ROWS`; tests use a stub feature matrix, synthetic Pre-live candles from 2026-11-01 and
+  `min_rows = 20`. A model's Decisions cover every Day of its month from G on, appended right after the `model` Entry.
+- **Settled Days start at L** (Day G is Day 0, FLAT, equity 10 000, never a `settled` Entry). `settled` values per
+  account and leverage: equity, return, held, units, the Day's fills, the liquidation of that Day (or null).
+- **Replay** (`vigil.replay`) re-runs `run_asset` with an Upstream that serves the recorded input Entries in their
+  recorded order and answers Missing to anything else, until no input is consumed. A Ledger whose chain was
+  consistently rebuilt with one changed derived Entry is caught (`test_replay_mismatch_exit_3`).
+- **E7 exact values.** The rounded figures above come from `769.17²` and `512.27²`. The exact formula with the pinned
+  decimals gives `n* = 591 619` (Mercury, BTC, `(2.8 × 0.0363 × 252 / 0.0333)² = 591 618.7…`) and `n* = 262 417`
+  (lunar, `512.2656² = 262 416.04…`). The tests pin the exact values and check the rounded ones within 2e-5.
+- **Texts live in `vigil.py`** (no change to `seance`). Forbidden words are matched as whole words, case-insensitive,
+  so "twins" does not match "wins".
+- **Export display strings** are provisional (`"1.018x"`, `"1.36%"`); aligning them with the app data contract, the
+  live manifest and size budgets is the next run's export-layer work. No file was written into `web/data/live/`.
+- **CLI.** `live-update` resolves every path against `cli._VIGIL_ROOT` (the repository root; tests point it at a tmp
+  tree). Gate order: paths, Pre-registration parse, astrologer sha256, Final evaluation record, transport (exit 4
+  "no network transport is configured" unless `--offline`), scikit-learn version, every Ledger's chain, the
+  published tip and count (`verify_tip`) and the Genesis version, then the Pre-live loader. The loader stub raises,
+  so the command always stops there with exit 4; nothing after it can run. The steps after the gates are
+  `cli.live_update_core` (replay check, run, exports, one atomic write, summary lines), tested end to end on a
+  fixture cache. Exit 2 is therefore reachable only through `live_update_core` until the loader exists.
+- **Secret scan allowlist** (reviewed): guard tests of other modules and purity-guard lines of other specs that name
+  `api_key` (and `/api/v3/order` in `tests/test_market.py`) in order to forbid them, and this design's own pattern
+  list. Matches are (file, pattern) pairs; a stale entry fails the test.
+- **Measured (task 10):** full replay of a synthetic 120-Day Ledger, 2 assets, 13 accounts × 3 leverages, stub sky:
+  1.6 s. Sizes: Ledgers 603 KB and 612 KB, Live exports 202 KB in total. With the real sky the replay also recomputes
+  rule positions and sky features; that time is not measured.
+
 ## Test plan
 
 | Property / example | Test (tests/test_vigil.py) |
