@@ -20,6 +20,14 @@ Rules for every task:
 
 ## Tasks
 
+Status (run 5, 2026-12-02, go-live preparation; the final evaluation ran once, commit 51ee252): the Pre-live loader
+(`vigil_store.load_prelive_sources`, the second and last Seal lift after `final.load_test_market`), the urllib
+transport (`vigil_store.UrllibTransport`, allowlist reduced to daily klines and monthly funding on
+data.binance.vision plus the JPL de421 URL), the real sky adapters (`vigil.RuleSky`, `vigil.SkyFeatures`,
+`vigil.SkySnapshot`), the full Genesis body and the wired `live-update` command are done (design.md, "Changes in
+run 5"). Owner items: the steering lines and `rules/vigil.yaml` (both written out in `docs/VIGIL-GO-LIVE.md`), the
+Lab-range kline files on the runner (same file, "Open point"), tasks 17–19.
+
 Status (run 3, 2026-12-02): tasks 9–14 done as below (design.md, "Changes in run 3"); tasks 15–19 not started.
 Owner items still open: the network transport, the Pre-live loader and the real sky adapters behind it, the steering
 lines of task 1, the Requirement 20.3 integration test (not added: it would skip without `de421.bsp`).

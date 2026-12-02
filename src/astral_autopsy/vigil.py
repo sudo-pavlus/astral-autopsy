@@ -26,7 +26,7 @@ from typing import Any, Protocol
 import numpy as np
 import pandas as pd
 
-from astral_autopsy import engine, machine, market, report, rules, vigil_store
+from astral_autopsy import engine, machine, market, report, rules, sky, vigil_store
 from astral_autopsy.vigil_store import CandleFile, Fetched, FundingFile, Missing
 
 # ----------------------------------------------------------------------------------- constants
@@ -52,7 +52,7 @@ FORBIDDEN_WORDS = (
 )
 FETCH_TIMEOUT_S = 30
 FETCH_MAX_BYTES = 5 * 1024 * 1024
-USER_AGENT = "astral-autopsy-vigil"
+USER_AGENT = vigil_store.USER_AGENT
 URL_PREFIXES = tuple(
     vigil_store.VISION_BASE_URL + tpl.split("{symbol}")[0] + sym + tpl.split("{symbol}")[1]
     for tpl in vigil_store.VISION_KINDS.values()
@@ -362,11 +362,7 @@ def funding_month_days(f: FundingFile, g: date) -> list[dict[str, Any]]:
 # ------------------------------------------------------------------------------------- fetching
 
 
-@dataclass(frozen=True, slots=True)
-class Response:
-    status: int
-    body: bytes
-    redirect: str | None = None  # Location of a 3xx answer; never followed
+Response = vigil_store.Response
 
 
 class Transport(Protocol):
@@ -378,7 +374,7 @@ def fetch(url: str, transport: Transport) -> Fetched | Missing:
 
     The URL is checked before the transport is called. A 404 is ``Missing``; any other non-200
     status, a redirect, an over-size body or a transport error raises ``FetchError`` (exit 2).
-    The package ships no default transport (see tasks.md, task 5: owner item).
+    The real transport is ``vigil_store.UrllibTransport``; tests inject fakes.
     """
     if not vigil_store.is_allowed_url(url):
         raise FetchError(f"refused URL {url!r}: not on the Vigil allowlist")
@@ -1366,3 +1362,164 @@ def summary_line(run: AssetRun) -> str:
     tail = f"; waiting for {', '.join(waits)}" if waits else ""
     return (f"{run.asset}: {run.appended} entries appended, last candle day "
             f"{last.isoformat() if last else 'none'}, last final day {st[-1].isoformat() if st else 'none'}{tail}")
+
+
+# ------------------------------------------------------------------------- real sky adapters (run 5)
+# The sky the run loop and the exports need, from a loaded ephemeris (astronomy only, no market data).
+# Each adapter caches what it computed; a value never depends on the cached span (tests check it on
+# synthetic dates after 2026-11-01), so a replay in a new process gives the same bytes.
+
+
+def _check_idx(idx: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    if not isinstance(idx, pd.DatetimeIndex) or len(idx) == 0 or idx.tz is None:
+        raise ValueError("expected a non-empty UTC DatetimeIndex of Days")
+    return idx
+
+
+class RuleSky:
+    """``RulePositions`` of the frozen Astrologer rules: ``rules.positions`` on a cached Sky context.
+
+    A context covers ``[first requested Day, last requested Day + pad_days]`` (plus the rules module's
+    own margin); a request outside every cached context builds a new one.
+    """
+
+    def __init__(self, ephemeris: Any, rule_set: rules.RuleSet, *, pad_days: int = 366) -> None:
+        self._eph = ephemeris
+        self._rules = tuple(rule_set.rules)
+        self._pad = pd.Timedelta(days=int(pad_days))
+        self._ctx: list[tuple[pd.Timestamp, pd.Timestamp, Any]] = []
+
+    @property
+    def rule_ids(self) -> tuple[str, ...]:
+        return tuple(r.id for r in self._rules)
+
+    def __call__(self, idx: pd.DatetimeIndex) -> dict[str, pd.DataFrame]:
+        idx = _check_idx(idx)
+        ctx = next((c for a, b, c in self._ctx if a <= idx[0] and idx[-1] <= b), None)
+        if ctx is None:
+            last = idx[-1] + self._pad
+            days = pd.date_range(idx[0], last, freq="D", name="ts_utc").as_unit("ns")
+            ctx = rules.build_sky_context(self._eph, days, self._rules)
+            self._ctx.append((idx[0], last, ctx))
+        return {r.id: rules.positions(r, idx, ctx).to_positions_frame() for r in self._rules}
+
+
+class SkyFeatures:
+    """``FeatureFn``: ``machine.sky_features`` over whole calendar years from 2020-01-01, cached.
+
+    Events are detected with ``machine.ECLIPSE_MARGIN_DAYS`` on each side, as ``machine-dev`` and
+    ``final`` do; rows come from year blocks, so a row does not depend on the cached span.
+    """
+
+    def __init__(self, ephemeris: Any, *, start: pd.Timestamp | None = None) -> None:
+        self._eph = ephemeris
+        self._start = pd.Timestamp(market.DEV_START) if start is None else pd.Timestamp(start)
+        self._X: pd.DataFrame | None = None
+
+    def __call__(self, idx: pd.DatetimeIndex) -> pd.DataFrame:
+        idx = _check_idx(idx)
+        X = self._X
+        if X is None or idx[0] < X.index[0] or idx[-1] > X.index[-1]:
+            first = min(self._start, idx[0])
+            last = pd.Timestamp(year=int(idx[-1].year), month=12, day=31, tz="UTC")
+            if X is not None:
+                first, last = min(first, X.index[0]), max(last, X.index[-1])
+            days = pd.date_range(first, last, freq="D", name="ts_utc").as_unit("ns")
+            margin = timedelta(days=machine.ECLIPSE_MARGIN_DAYS)
+            t0 = days[0].to_pydatetime() + timedelta(days=1) - margin
+            t1 = days[-1].to_pydatetime() + timedelta(days=1) + margin
+            X = self._X = machine.sky_features(self._eph, days, sky.detect(self._eph, t0, t1))
+        out = X.reindex(idx)
+        if out.isna().to_numpy().any():
+            raise ValueError("requested Days are not whole UTC days")
+        out.index = idx
+        return out
+
+
+SKY_FRAME = "geocentric apparent ecliptic of date (tropical), at the Decision instant 00:00 UTC of Day + 1"
+MOON_PHASES = (
+    ("new", "New Moon"), ("waxing_crescent", "Waxing crescent"), ("first_quarter", "First quarter"),
+    ("waxing_gibbous", "Waxing gibbous"), ("full", "Full Moon"), ("waning_gibbous", "Waning gibbous"),
+    ("last_quarter", "Last quarter"), ("waning_crescent", "Waning crescent"),
+)  # the act-1 names and index rule (export.MOON_PHASE_NAMES, phase_name_index)
+NO_RETRO_BODIES = ("sun", "moon")
+
+
+def snapshot_from_longitudes(day: date, lons: Mapping[str, Sequence[float]]) -> dict[str, Any]:
+    """The ``sky`` of ``tomorrow.json`` from each body's longitudes at ``tau = Day + 1`` and ``tau + 1 day``.
+
+    Rounding as act 1 exports it: ``lon10 = floor(lon * 10 + 0.5) mod 3600``, sign ``lon10 // 300``;
+    retrograde when the longitude decreases over the next day; Moon phase angle
+    ``floor((moon - sun) mod 360 + 0.5) mod 360`` and name index ``((2 deg + 45) div 90) mod 8``.
+    """
+    tau = day + _ONE
+    bodies = []
+    for b in sky.SUPPORTED_BODIES:
+        a, z = (float(x) for x in lons[b])
+        l10 = int(math.floor(a * 10.0 + 0.5)) % 3600
+        sign, deg10 = l10 // 300, l10 % 300
+        sign_name = sky.SIGNS[sign].capitalize()
+        retro = None if b in NO_RETRO_BODIES else bool(((z - a + 180.0) % 360.0) - 180.0 < 0.0)
+        bodies.append({"body": b, "name": b.capitalize(), "lon10": l10, "sign": sign, "sign_name": sign_name,
+                       "deg10": deg10, "display": f"{deg10 // 10}.{deg10 % 10}\u00b0 {sign_name}",
+                       "retrograde": retro})
+    phi = (float(lons["moon"][0]) - float(lons["sun"][0])) % 360.0
+    deg = int(math.floor(phi + 0.5)) % 360
+    k = ((2 * deg + 45) // 90) % 8
+    return {"decision_day_utc": day.isoformat(), "instant_utc": f"{tau.isoformat()}T00:00:00Z", "frame": SKY_FRAME,
+            "bodies": bodies, "moon_phase": {"deg": deg, "display": f"{deg}\u00b0", "key": MOON_PHASES[k][0],
+                                             "name": MOON_PHASES[k][1]}}
+
+
+class SkySnapshot:
+    """``sky_snapshot`` for ``tomorrow.json``: the sky at the Decision instant of a Day."""
+
+    def __init__(self, ephemeris: Any) -> None:
+        self._eph = ephemeris
+
+    def __call__(self, day: date) -> dict[str, Any]:
+        from datetime import datetime, timezone
+
+        tau = datetime(day.year, day.month, day.day, tzinfo=timezone.utc) + _ONE
+        lons = {b: sky.ecliptic_longitudes(self._eph, b, [tau, tau + _ONE]) for b in sky.SUPPORTED_BODIES}
+        return snapshot_from_longitudes(day, lons)
+
+
+# ------------------------------------------------------------------------------- Genesis (run 5)
+
+
+def runtime_versions() -> dict[str, str]:
+    """The package, numpy, pandas and scikit-learn versions recorded in the Genesis entry (Req 10.2)."""
+    import astral_autopsy
+
+    return {"astral_autopsy": astral_autopsy.__version__, "numpy": np.__version__, "pandas": pd.__version__,
+            "sklearn": machine.SKLEARN_VERSION}
+
+
+def genesis_body(cfg: VigilConfig, asset: str, prereg_bytes: bytes, *, versions: Mapping[str, str],
+                 de421_sha256: str, prelive_files: Sequence[Mapping[str, str]]) -> dict[str, Any]:
+    """The full Genesis body of one asset (Req 10.2): dates, the three bound sha256 values, versions,
+    the ephemeris sha256 and every Pre-live file with its sha256 (names and hashes only, no value)."""
+    if asset not in cfg.assets:
+        raise ValueError(f"unknown asset {asset!r}")
+    if not _HEX64_RE.fullmatch(de421_sha256 or ""):
+        raise ValueError("de421_sha256 must be 64 lowercase hex digits")
+    files = [{"name": str(f["name"]), "sha256": str(f["sha256"])} for f in prelive_files]
+    if not files or any(not _HEX64_RE.fullmatch(f["sha256"]) for f in files):
+        raise ValueError("prelive_files must be a non-empty list of {name, sha256}")
+    if versions.get("sklearn") != cfg.sklearn_version:
+        raise VigilConfigError(f"scikit-learn {versions.get('sklearn')} differs from the pinned {cfg.sklearn_version}")
+    return {"asset": asset, "goes_live_on": cfg.goes_live_on.isoformat(), "live_start": cfg.live_start.isoformat(),
+            "prereg_sha256": hashlib.sha256(prereg_bytes).hexdigest(), "astrologer_sha256": cfg.astrologer_sha256,
+            "final_evaluation_sha256": cfg.final_evaluation_sha256, "versions": dict(versions),
+            "de421_sha256": de421_sha256, "prelive_sources": files}
+
+
+def check_genesis_inputs(entries: Sequence[Mapping[str, Any]], body: Mapping[str, Any], *, asset: str) -> None:
+    """An existing Ledger's Genesis must name the same ephemeris and Pre-live files as this run (exit 3)."""
+    if not entries:
+        return
+    g = entries[0]
+    for k in ("de421_sha256", "prelive_sources"):
+        if g.get(k) != body.get(k):
+            raise vigil_store.LedgerError(f"genesis value {k!r} differs from this run's inputs", asset=asset, seq=0)

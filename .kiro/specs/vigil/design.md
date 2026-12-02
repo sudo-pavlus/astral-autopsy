@@ -445,6 +445,38 @@ These override the sections above where they differ. Defaults for the open quest
   1.6 s. Sizes: Ledgers 603 KB and 612 KB, Live exports 202 KB in total. With the real sky the replay also recomputes
   rule positions and sky features; that time is not measured.
 
+## Changes in run 5 (2026-12-02, go-live preparation, after the single final evaluation)
+
+- **Pre-live loader** `vigil_store.load_prelive_sources(G, record_path=, record_sha256=, cache=, data_root=)`:
+  re-checks the Final evaluation record (exit 4), then per asset hashes the Lab-range monthly kline files against
+  their `.CHECKSUM` (`lab_kline_manifest`) before and after one `market.load_ohlcv(..., unseal_test=True)` over
+  `[DEV_START, TEST_END)` (klines only: the Machine needs no sealed funding), and reads the daily Candle files of
+  `[TEST_END, G)` through the Vigil cache. Returns OHLC to `G − 1` and the `(name, sha256)` list for the Genesis
+  entry. A daily file not yet published is `PreliveMissing` (exit 2, nothing written). It is the second and last
+  Seal lift in the package; tests pin both by AST and inject loaders, with the real readers patched to raise.
+- **Allowlist reduced** to daily spot klines 1d and monthly USD-M funding (each with `.CHECKSUM`) on
+  data.binance.vision; monthly klines removed (the Lab range comes from the market data root, see
+  `docs/VIGIL-GO-LIVE.md`, "Open point"). The transport (`vigil_store.UrllibTransport`) also allows exactly the JPL
+  de421 URL (cap 18 MB) for `vigil_store.ensure_ephemeris`; `vigil.fetch` still refuses it. This replaces the
+  sentence "The ephemeris stays with `sky_ephemeris`" of "URL allowlist" for the Vigil's runs; `sky_ephemeris`
+  itself is unchanged.
+- **Transport**: `urllib.request` GET, HTTPS, no redirect handler (3xx and a changed final URL are refused), no
+  proxy handler, Content-Length and read capped at `max_bytes + 1`, only `User-Agent: astral-autopsy-vigil`; it
+  re-checks its allowlist and headers before opening. Tested with a fake opener; the no-network fixture stays.
+- **Real sky adapters**: `RuleSky` (`rules.positions` on a cached Sky context covering the request plus 366 days),
+  `SkyFeatures` (`machine.sky_features` over whole years from 2020-01-01, events with the 400-day eclipse margin),
+  `SkySnapshot` (act-1 rounding at the Decision instant: lon10, sign, retrograde over the next day, Moon phase degree
+  and name). Tests on dates after 2026-11-01 check span independence and the reference dates (Mercury retrograde
+  2026-10-24..11-13, new Moon 2026-12-09 00:52 UTC, full Moon 2026-12-24 01:28 UTC).
+- **Genesis**: `vigil.genesis_body` records dates, the three bound sha256 values, package/numpy/pandas/sklearn
+  versions, `de421_sha256` and every Pre-live file. `check_genesis_inputs` stops a later run with exit 3 if the
+  ephemeris or a Pre-live file differs.
+- **CLI**: `live-update` gains `--data-root`; after the gates it loads the Pre-live sources, the ephemeris and the
+  adapters and calls `live_update_core`. The "no transport configured" stop is gone (the default transport is
+  `UrllibTransport`; `--offline` passes none).
+- **Fixed**: `UpstreamCache` removed a cached file that failed verification even when this run had not downloaded
+  it; it now removes only files it downloaded itself.
+
 ## Test plan
 
 | Property / example | Test (tests/test_vigil.py) |

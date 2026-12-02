@@ -29,6 +29,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from astral_autopsy import engine, machine, market, report, vigil, vigil_store
+from astral_autopsy import rules as rules_mod
 from astral_autopsy.engine import EngineConfig
 from astral_autopsy.vigil import VigilConfigError, VigilDataError
 from astral_autopsy.vigil_store import LedgerError, Missing
@@ -56,7 +57,6 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """Req 19.4: any attempt to connect fails loudly."""
     monkeypatch.setattr(socket.socket, "connect", _no_network)
     monkeypatch.setattr(socket, "create_connection", _no_network)
-
 
 def test_no_network_fixture_active() -> None:
     with pytest.raises(RuntimeError, match="network disabled"):
@@ -205,8 +205,6 @@ def test_constants_pinned() -> None:
     assert vigil.URL_PREFIXES == (
         "https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1d/",
         "https://data.binance.vision/data/spot/daily/klines/ETHUSDT/1d/",
-        "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/",
-        "https://data.binance.vision/data/spot/monthly/klines/ETHUSDT/1d/",
         "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/",
         "https://data.binance.vision/data/futures/um/monthly/fundingRate/ETHUSDT/",
     )
@@ -523,12 +521,13 @@ class FakeTransport:
 ALLOWED = [
     "https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1d/BTCUSDT-1d-2026-12-05.zip",
     "https://data.binance.vision/data/spot/daily/klines/ETHUSDT/1d/ETHUSDT-1d-2026-12-31.zip.CHECKSUM",
-    "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2026-11.zip",
-    "https://data.binance.vision/data/spot/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-2026-11.zip.CHECKSUM",
     "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-12.zip",
     "https://data.binance.vision/data/futures/um/monthly/fundingRate/ETHUSDT/ETHUSDT-fundingRate-2026-12.zip.CHECKSUM",
 ]
 REFUSED = [
+    "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2026-11.zip",
+    "https://data.binance.vision/data/spot/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-2026-11.zip.CHECKSUM",
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1d",
     "http://data.binance.vision/data/spot/daily/klines/BTCUSDT/1d/BTCUSDT-1d-2026-12-05.zip",
     "https://data.binance.vision.example.com/data/spot/daily/klines/BTCUSDT/1d/BTCUSDT-1d-2026-12-05.zip",
     "https://evil-data.binance.vision/data/spot/daily/klines/BTCUSDT/1d/BTCUSDT-1d-2026-12-05.zip",
@@ -613,17 +612,146 @@ def _top_imports(path: Path) -> set[str]:
     return out
 
 
-def test_only_existing_network_module_uses_network() -> None:
-    """No module imports a network library except sky_ephemeris (the JPL ephemeris download).
-
-    The Vigil has no network module of its own: ``vigil.fetch`` calls an injected transport.
-    """
+def test_only_vigil_store_and_sky_ephemeris_use_network() -> None:
+    """Network libraries appear only in sky_ephemeris (its JPL download) and vigil_store (the Vigil's
+    transport). vigil.py itself opens nothing: ``vigil.fetch`` calls an injected transport."""
     users = sorted(p.name for p in SRC.glob("*.py") if _top_imports(p) & _NET_MODULES)
-    assert users == ["sky_ephemeris.py"], users
-    for name in ("vigil.py", "vigil_store.py"):
-        text = (SRC / name).read_text(encoding="utf-8")
-        assert "urlopen" not in text and "import socket" not in text
+    assert users == ["sky_ephemeris.py", "vigil_store.py"], users
+    store_net = _top_imports(SRC / "vigil_store.py") & _NET_MODULES
+    assert store_net == {"urllib"}, store_net
+    text = (SRC / "vigil.py").read_text(encoding="utf-8")
+    assert "urlopen" not in text and "import socket" not in text and "urllib" not in text
     assert not (SRC / "vigil_fetch.py").exists()
+    from astral_autopsy import sky_ephemeris
+    assert vigil_store.DE421_URL == sky_ephemeris.DE421_URL
+    assert vigil_store.DE421_MAX_BYTES >= sky_ephemeris.EXPECTED_SIZE_BYTES * (1 + sky_ephemeris.SIZE_TOLERANCE)
+    store = (SRC / "vigil_store.py").read_text(encoding="utf-8")
+    for host in ("api.binance.com", "fapi.binance.com", "data-api.binance.vision", "http://"):
+        assert host not in store, host
+
+
+# ------------------------------------------------------------ the urllib transport (fake opener)
+
+
+class FakeHTTPResponse:
+    def __init__(self, status: int, body: bytes, url: str, headers: dict | None = None) -> None:
+        self.status, self._body, self._url = status, body, url
+        self.headers = headers or {}
+        self.read_sizes: list[int] = []
+
+    def read(self, n: int = -1) -> bytes:
+        self.read_sizes.append(n)
+        return self._body if n < 0 else self._body[:n]
+
+    def geturl(self) -> str:
+        return self._url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        return None
+
+
+class FakeOpener:
+    def __init__(self, respond) -> None:
+        self.requests: list = []
+        self.respond = respond
+
+    def open(self, req, timeout=None):
+        self.requests.append((req, timeout))
+        return self.respond(req)
+
+
+def test_transport_plain_get_with_fixed_user_agent() -> None:
+    url = ALLOWED[0]
+    op = FakeOpener(lambda req: FakeHTTPResponse(200, b"zipbytes", req.full_url))
+    t = vigil_store.UrllibTransport(op)
+    got = vigil.fetch(url, t)
+    assert got == vigil_store.Fetched(url, b"zipbytes")
+    ((req, timeout),) = op.requests
+    assert req.get_method() == "GET" and req.full_url == url and req.data is None and timeout == 30
+    assert dict(req.header_items()) == {"User-agent": "astral-autopsy-vigil"}  # nothing else: no credentials
+    assert req.host == "data.binance.vision" and req.type == "https"
+
+
+def test_transport_refuses_before_opening() -> None:
+    op = FakeOpener(lambda req: pytest.fail("the opener must not be called"))
+    t = vigil_store.UrllibTransport(op)
+    hdr = {"User-Agent": vigil_store.USER_AGENT}
+    for url in REFUSED:
+        if url == vigil_store.DE421_URL:
+            continue
+        with pytest.raises(vigil_store.TransportError, match="refused URL"):
+            t(url, timeout=30, max_bytes=10, headers=hdr)
+    for bad in ({}, {"User-Agent": "x"}, {"User-Agent": vigil_store.USER_AGENT, "Authorization": "x"}):
+        with pytest.raises(vigil_store.TransportError, match="headers"):
+            t(ALLOWED[0], timeout=30, max_bytes=10, headers=bad)
+    assert op.requests == []
+    assert vigil_store.is_transport_url(vigil_store.DE421_URL) and not vigil_store.is_allowed_url(vigil_store.DE421_URL)
+    with pytest.raises(vigil.FetchError, match="refused"):  # the Upstream fetch never asks for the ephemeris
+        vigil.fetch(vigil_store.DE421_URL, t)
+
+
+def test_transport_redirect_404_and_size_cap() -> None:
+    import email.message
+    import urllib.error
+
+    def raise_http(code: int, location: str | None = None):
+        def respond(req):
+            h = email.message.Message()
+            if location:
+                h["Location"] = location
+            raise urllib.error.HTTPError(req.full_url, code, "x", h, None)
+        return respond
+
+    url = ALLOWED[0]
+    assert vigil.fetch(url, vigil_store.UrllibTransport(FakeOpener(raise_http(404)))) == Missing(url)
+    with pytest.raises(vigil.FetchError, match="redirect"):
+        vigil.fetch(url, vigil_store.UrllibTransport(FakeOpener(raise_http(302, "https://example.com/x"))))
+    with pytest.raises(vigil.FetchError, match="451"):
+        vigil.fetch(url, vigil_store.UrllibTransport(FakeOpener(raise_http(451))))
+    # a response whose final URL differs (a redirect followed by some other handler) is refused
+    moved = FakeOpener(lambda req: FakeHTTPResponse(200, b"x", "https://data.binance.vision/other"))
+    with pytest.raises(vigil.FetchError, match="redirect"):
+        vigil.fetch(url, vigil_store.UrllibTransport(moved))
+    big = FakeHTTPResponse(200, b"x" * (vigil.FETCH_MAX_BYTES + 10), url)
+    with pytest.raises(vigil.FetchError, match="cap"):
+        vigil.fetch(url, vigil_store.UrllibTransport(FakeOpener(lambda req: big)))
+    assert big.read_sizes == [vigil.FETCH_MAX_BYTES + 1]  # never reads more than the cap + 1 byte
+    declared = FakeHTTPResponse(200, b"", url, headers={"Content-Length": str(vigil.FETCH_MAX_BYTES + 1)})
+    with pytest.raises(vigil.FetchError, match="cap"):
+        vigil.fetch(url, vigil_store.UrllibTransport(FakeOpener(lambda req: declared)))
+    assert declared.read_sizes == []
+
+
+def test_default_opener_refuses_redirects_and_proxies() -> None:
+    import urllib.request
+
+    op = vigil_store.UrllibTransport()._open()
+    kinds = [type(h) for h in op.handlers]
+    proxy = [h for h in op.handlers if isinstance(h, urllib.request.ProxyHandler)]
+    assert not proxy  # build_opener drops the empty ProxyHandler and adds no default one: no env proxies
+    redir = [h for h in op.handlers if isinstance(h, urllib.request.HTTPRedirectHandler)]
+    assert len(redir) == 1 and redir[0].redirect_request(None, None, 302, "", {}, "https://x") is None
+    assert urllib.request.HTTPSHandler in kinds or any(issubclass(k, urllib.request.HTTPSHandler) for k in kinds)
+
+
+def test_ensure_ephemeris_through_transport(tmp_path: Path) -> None:
+    calls = []
+
+    def t(url, *, timeout, max_bytes, headers):
+        calls.append((url, max_bytes, dict(headers)))
+        return vigil.Response(200, b"bsp")
+
+    p = vigil_store.ensure_ephemeris(tmp_path, t)
+    assert p.read_bytes() == b"bsp" and calls == [(vigil_store.DE421_URL, vigil_store.DE421_MAX_BYTES,
+                                                   {"User-Agent": "astral-autopsy-vigil"})]
+    vigil_store.ensure_ephemeris(tmp_path, t)
+    assert len(calls) == 1  # present: never fetched again
+    with pytest.raises(vigil_store.TransportError):
+        vigil_store.ensure_ephemeris(tmp_path / "x", lambda url, **kw: vigil.Response(404, b""))
+    assert not (tmp_path / "x" / "de421.bsp").exists()
 
 
 # ------------------------------------------------------- task 6: ledger format and hash chain
@@ -848,14 +976,133 @@ def test_upstream_cache_fetches_and_drops_bad_pair(tmp_path: Path) -> None:
     assert isinstance(offline.candle("BTCUSDT", G + timedelta(days=1)), Missing)
 
 
-def test_prelive_loader_not_written_before_final_evaluation() -> None:
-    with pytest.raises(NotImplementedError, match="written after the final evaluation"):
-        vigil_store.load_prelive_sources()
+class SealTouched(Exception):
+    """Raised by the patched real loaders: a test must never reach real Sealed-period files."""
+
+
+def _lab_days() -> pd.DatetimeIndex:
+    return pd.date_range(pd.Timestamp(market.DEV_START), pd.Timestamp(market.TEST_END), freq="D",
+                         inclusive="left", name="ts_utc").as_unit("ns")
+
+
+def _fake_lab(sym: str) -> pd.DataFrame:
+    """Made-up constant candles on the Lab Days (no real value; never read from a file)."""
+    idx = _lab_days()
+    v = np.full(len(idx), 1.0)
+    return pd.DataFrame({"open": v, "high": v * 2, "low": v / 2, "close": v, "volume": v}, index=idx)
+
+
+@pytest.fixture
+def real_loaders_raise(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*a, **k):
+        raise SealTouched("a real market loader was reached in a test")
+    monkeypatch.setattr(market, "load_ohlcv", boom)
+    monkeypatch.setattr(market, "load_funding", boom)
+    monkeypatch.setattr(vigil_store, "lab_kline_manifest", boom)
+
+
+def _record(tmp: Path) -> tuple[Path, str]:
+    rec = tmp / "record.json"
+    rec.write_bytes(b'{"synthetic": "test fixture, not a final evaluation"}\n')
+    return rec, hashlib.sha256(rec.read_bytes()).hexdigest()
+
+
+def test_prelive_gate_before_any_read(tmp_path: Path, real_loaders_raise) -> None:
+    rec, sha = _record(tmp_path)
+    calls = []
+
+    def loader(*a, **k):
+        calls.append(k)
+        return _fake_lab(a[0])
+    up = vigil_store.UpstreamCache(tmp_path / "cache")
+    for path, h in ((tmp_path / "missing.json", sha), (rec, "0" * 64)):
+        with pytest.raises(vigil_store.PreliveGateError) as info:
+            vigil_store.load_prelive_sources(date(2026, 11, 3), record_path=path, record_sha256=h, cache=up,
+                                             data_root=tmp_path, ohlcv_loader=loader, manifest=lambda r, s: ())
+        assert info.value.exit_code == 4
+    assert calls == []
+    with pytest.raises(SealTouched):  # the defaults are the real loaders: patched here, never run
+        vigil_store.load_prelive_sources(date(2026, 11, 1), record_path=rec, record_sha256=sha, cache=up,
+                                         data_root=tmp_path)
+
+
+def test_prelive_sources_join_lab_and_daily_files(tmp_path: Path, real_loaders_raise) -> None:
+    rec, sha = _record(tmp_path)
+    g = date(2026, 11, 4)
+    cache = tmp_path / "cache"
+    for a in ("BTCUSDT", "ETHUSDT"):
+        _write_days(cache, [date(2026, 11, 1) + timedelta(days=i) for i in range(3)], a)
+    calls, man = [], []
+
+    def loader(sym, t0, t1, *, data_root, unseal_test):
+        calls.append((sym, t0, t1, Path(data_root), unseal_test))
+        return _fake_lab(sym)
+
+    def manifest(root, sym):
+        man.append(sym)
+        return ((f"klines/{sym}/{sym}-1d-lab.zip", hashlib.sha256(sym.encode()).hexdigest()),)
+
+    pre = vigil_store.load_prelive_sources(g, record_path=rec, record_sha256=sha,
+                                           cache=vigil_store.UpstreamCache(cache), data_root=tmp_path,
+                                           ohlcv_loader=loader, manifest=manifest)
+    assert calls == [(a, market.DEV_START, market.TEST_END, tmp_path, True) for a in ("BTCUSDT", "ETHUSDT")]
+    assert man == ["BTCUSDT", "BTCUSDT", "ETHUSDT", "ETHUSDT"]  # hashed before and after each load
+    for a in ("BTCUSDT", "ETHUSDT"):
+        o = pre.ohlc[a]
+        assert list(o.columns) == ["open", "high", "low", "close"] and (o.dtypes == "float64").all()
+        assert o.index[0] == pd.Timestamp(market.DEV_START) and o.index[-1] == pd.Timestamp("2026-11-03", tz="UTC")
+        assert len(o) == len(_lab_days()) + 3 and o.index.is_monotonic_increasing
+        assert tuple(o.loc["2026-11-02"]) == synth_candle(a, date(2026, 11, 2))
+        names = [f["name"] for f in pre.files[a]]
+        assert names[0] == f"klines/{a}/{a}-1d-lab.zip"
+        assert names[1:] == [vigil_store.vision_relpath("daily_klines", a, f"2026-11-0{i}") for i in (1, 2, 3)]
+        p = cache / names[2]
+        assert pre.files[a][2]["sha256"] == hashlib.sha256(p.read_bytes()).hexdigest()
+    # a Day of [TEST_END, G) not published yet: nothing returned, exit 2
+    with pytest.raises(vigil_store.PreliveMissing, match="BTCUSDT-1d-2026-11-04.zip") as info:
+        vigil_store.load_prelive_sources(date(2026, 11, 5), record_path=rec, record_sha256=sha,
+                                         cache=vigil_store.UpstreamCache(cache), data_root=tmp_path,
+                                         ohlcv_loader=loader, manifest=manifest)
+    assert info.value.exit_code == 2
+    # a file that changes during the load is refused
+    flips = iter(range(100))
+    with pytest.raises(market.ChecksumError, match="changed"):
+        vigil_store.load_prelive_sources(g, record_path=rec, record_sha256=sha, cache=vigil_store.UpstreamCache(cache),
+                                         data_root=tmp_path, ohlcv_loader=loader,
+                                         manifest=lambda r, s: ((s, str(next(flips))),))
+    with pytest.raises(market.DataValidationError, match="every Day"):
+        vigil_store.load_prelive_sources(g, record_path=rec, record_sha256=sha, cache=vigil_store.UpstreamCache(cache),
+                                         data_root=tmp_path, ohlcv_loader=lambda *a, **k: _fake_lab(a[0]).iloc[1:],
+                                         manifest=manifest)
+
+
+def test_lab_kline_manifest_on_synthetic_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real manifest helper on a made-up two-month span (never the Lab range's real files)."""
+    monkeypatch.setattr(market, "DEV_START", datetime(2026, 11, 1, tzinfo=UTC))
+    monkeypatch.setattr(market, "TEST_END", datetime(2027, 1, 1, tzinfo=UTC))
+    monkeypatch.setattr(market, "LAB_END", datetime(2027, 1, 1, tzinfo=UTC))
+    want = []
+    for ym in ((2026, 11), (2026, 12)):
+        p = tmp_path / market.DATASETS["klines"][0] / "BTCUSDT" / f"BTCUSDT-1d-{ym[0]:04d}-{ym[1]:02d}.zip"
+        _zip_with_sidecar(p, p.stem + ".csv", b"x\n")
+        assert market.month_path(tmp_path, "klines", "BTCUSDT", ym) == p
+        want.append((p.relative_to(tmp_path).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()))
+    assert vigil_store.lab_kline_manifest(tmp_path, "BTCUSDT") == tuple(want)
+    p.with_name(p.name + ".CHECKSUM").write_text("0" * 64 + "  " + p.name + "\n")
+    with pytest.raises(market.ChecksumError):
+        vigil_store.lab_kline_manifest(tmp_path, "BTCUSDT")
+
+
+def test_prelive_loader_is_the_second_seal_site() -> None:
+    """Exactly two functions in the package pass the Seal opt-in: final.load_test_market and
+    vigil_store.load_prelive_sources; vigil.py never reads market files."""
     needle = re.compile("unseal_test" + r"\s*=\s*" + "True")
-    for name in ("vigil.py", "vigil_store.py"):
-        assert not needle.search((SRC / name).read_text(encoding="utf-8"))
+    hits = sorted(p.name for p in SRC.glob("*.py") if needle.search(p.read_text(encoding="utf-8")))
+    assert hits == ["final.py", "vigil_store.py"]
     assert "load_ohlcv" not in (SRC / "vigil.py").read_text(encoding="utf-8")
-    assert "load_ohlcv" not in (SRC / "vigil_store.py").read_text(encoding="utf-8")
+    src = inspect.getsource(vigil_store.load_prelive_sources)
+    assert (src.index("_check_final_record(record_path") < src.index("market.resolve_data_root(")
+            < src.index("data_root=root, unseal_test" + "=True"))
 
 
 # ---------------------------------------------------------- task 8: the run loop (Astrologer)
@@ -1640,6 +1887,14 @@ def vroot(tmp: Path, monkeypatch: pytest.MonkeyPatch, *, record: bool) -> tuple[
         (tmp / RECORD_REL).write_bytes(rec)
     monkeypatch.setattr(cli, "_VIGIL_ROOT", tmp)
     monkeypatch.chdir(tmp)
+
+    def sealed(*a, **k):  # the real readers of the Lab range are never reached from a test
+        raise market.MissingDataError("sealed in tests: the real market loaders are patched out")
+    monkeypatch.setattr(market, "load_ohlcv", sealed)
+    monkeypatch.setattr(market, "load_funding", sealed)
+    monkeypatch.setattr(vigil_store, "lab_kline_manifest", sealed)
+    (tmp / "mkt").mkdir(exist_ok=True)
+    monkeypatch.setenv(market.DATA_ENV_VAR, str(tmp / "mkt"))
     return tmp, text.encode("utf-8")
 
 
@@ -1693,45 +1948,57 @@ def test_gate_blocks_before_io(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     assert spy.loader_calls == 0 and spy.touched(root, "data/live-cache", "data/cache", "web") == []
 
 
-def test_cli_gate_stops_at_prelive_loader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
-    """With a synthetic record the gates pass, and the loader stub raises: no sealed read is reachable."""
+def test_cli_reaches_prelive_loader_only_after_gates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    """With a synthetic record every gate passes and the loader runs, with the Seal opt-in; the real
+    readers are patched to raise, so no Sealed-period file is reached."""
     root, _ = vroot(tmp_path, monkeypatch, record=True)
+    seen = []
+
+    def boom(*a, **k):
+        seen.append(k.get("unseal_test"))
+        raise SealTouched("real loader reached")
+    monkeypatch.setattr(market, "load_ohlcv", boom)
+    monkeypatch.setattr(vigil_store, "lab_kline_manifest", lambda r, s: ())
     spy = _Spy(monkeypatch)
-    assert cli.main(["live-update"]) == 4
-    assert "no network transport is configured" in capsys.readouterr().err and spy.loader_calls == 0
-    assert cli.main(["live-update", "--offline"]) == 4
-    assert "Pre-live loader is not written yet" in capsys.readouterr().err
-    assert spy.loader_calls == 1
+    with pytest.raises(SealTouched):
+        cli.main(["live-update", "--offline"])
+    assert spy.loader_calls == 1 and seen == [True]
     assert spy.touched(root, "data/live-cache", "data/cache") == [] and not (root / "web").exists()
-    with pytest.raises(NotImplementedError):
-        vigil_store.load_prelive_sources()
+    monkeypatch.setattr(vigil_store, "lab_kline_manifest", lambda r, s: (_ for _ in ()).throw(
+        market.MissingDataError("no Lab files here")))
+    assert cli.main(["live-update", "--offline"]) == 2
+    assert "pre-live sources cannot be loaded" in capsys.readouterr().err and not (root / "web").exists()
 
 
 def test_unseal_only_in_prelive_loader() -> None:
-    """No call in the package passes the seal opt-in; the loader is called once, after every gate.
-
-    The one exception is ``final.load_test_market``, the single final evaluation (report Req 12.4); its seal
-    is guarded to exactly that function by ``tests/test_final.py``.
-    """
-    callers = []
+    """Exactly two functions pass the seal opt-in: ``final.load_test_market`` (the single final evaluation,
+    guarded by tests/test_final.py) and ``vigil_store.load_prelive_sources``; the loader is called once,
+    from the gated CLI path, after every gate."""
+    sites, callers = [], []
     for p in sorted(SRC.glob("*.py")):
         tree = ast.parse(p.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                for kw in node.keywords:
-                    if kw.arg == "unseal_test" and p.name != "final.py":
-                        assert not (isinstance(kw.value, ast.Constant) and kw.value.value is True), p.name
-                f = node.func
-                name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
-                if name == "load_prelive_sources":
-                    callers.append(p.name)
-    assert callers == ["cli.py"]
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Call):
+                    for kw in node.keywords:
+                        if kw.arg == "unseal_test" and not (isinstance(kw.value, ast.Constant) and kw.value.value is False):
+                            assert isinstance(kw.value, ast.Constant) and kw.value.value is True, (p.name, fn.name)
+                            sites.append((p.name, fn.name))
+                    f = node.func
+                    name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
+                    if name == "load_prelive_sources":
+                        callers.append((p.name, fn.name))
+    assert sorted(set(sites)) == [("final.py", "load_test_market"), ("vigil_store.py", "load_prelive_sources")]
+    assert sites.count(("vigil_store.py", "load_prelive_sources")) == 1  # klines only: no sealed funding
+    assert callers == [("cli.py", "_cmd_live_update")]
     src = inspect.getsource(cli._cmd_live_update)
     at = src.index("load_prelive_sources(")
     for gate in ("final_evaluation_sha256", "check_astrologer_sha", "check_versions(cfg)", "verify_chain(",
                  "verify_tip("):
         assert src.index(gate) < at, gate
-    assert "UpstreamCache" not in src[:at] and "market." not in src[:at]
+    assert "market." not in src[:at]
 
 
 def _ledger_for(cfg_: vigil.VigilConfig, prereg_bytes: bytes, asset: str, days: int) -> list[dict]:
@@ -1744,17 +2011,18 @@ def test_cli_options_and_exit_codes(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     sub = next(a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction))
     p = sub.choices["live-update"]
     assert sorted(o for a in p._actions for o in a.option_strings) == sorted(
-        ["--cache", "--offline", "--out", "--prereg", "-h", "--help"])
+        ["--cache", "--offline", "--out", "--prereg", "--data-root", "-h", "--help"])
     defaults = {a.dest: a.default for a in p._actions if a.option_strings and a.dest != "help"}
-    assert defaults == {"prereg": "rules/vigil.yaml", "out": "web/data/live", "cache": "data/live-cache", "offline": False}
+    assert defaults == {"prereg": "rules/vigil.yaml", "out": "web/data/live", "cache": "data/live-cache",
+                        "offline": False, "data_root": None}
     root, prereg_bytes = vroot(tmp_path, monkeypatch, record=True)
     c = vigil.parse_config(prereg_bytes.decode())
     out = root / "web" / "data" / "live"
     led = {a: _ledger_for(c, prereg_bytes, a, 3) for a in ("BTCUSDT", "ETHUSDT")}
     files = {out / "ledger" / f"{a}.jsonl": vigil_store.serialize(es) for a, es in led.items()}
     vigil_store.write_files_atomic(files)
-    assert cli.main(["live-update", "--offline"]) == 4  # a valid chain passes; the loader stub stops the run
-    assert "Pre-live loader" in capsys.readouterr().err
+    assert cli.main(["live-update", "--offline"]) == 2  # a valid chain passes; the (patched) Lab loader fails
+    assert "pre-live sources cannot be loaded" in capsys.readouterr().err
     before = {p_: p_.read_bytes() for p_ in out.rglob("*") if p_.is_file()}
     # exit 3: one changed byte
     path = out / "ledger" / "BTCUSDT.jsonl"
@@ -1847,6 +2115,234 @@ def test_cli_offline_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                 **kw)
     assert code == 2 and "ETHUSDT-1d-2026-12-08.zip" in capsys.readouterr().err
     assert {p_.relative_to(out).as_posix(): p_.read_bytes() for p_ in sorted(out.rglob("*")) if p_.is_file()} == first
+
+
+# ------------------------------------------------- run 5: wiring, monthly funding, real sky, Genesis
+
+
+def _serve(src: Path, root_files) -> dict[str, bytes]:
+    out = {}
+    for p in root_files:
+        for q in (p, p.with_name(p.name + ".CHECKSUM")):
+            if q.exists():
+                out[vigil_store.VISION_BASE_URL + q.relative_to(src).as_posix()] = q.read_bytes()
+    return out
+
+
+class ServingTransport:
+    """A fake transport over a dict of URL -> bytes; anything else is a 404. Records every URL asked."""
+
+    def __init__(self, served: dict[str, bytes]) -> None:
+        self.served, self.asked = served, []
+
+    def __call__(self, url, *, timeout, max_bytes, headers):
+        self.asked.append(url)
+        return vigil.Response(200, self.served[url]) if url in self.served else vigil.Response(404, b"")
+
+
+def _wire_stubs(monkeypatch: pytest.MonkeyPatch, pre: vigil_store.PreliveSources, calls: list) -> None:
+    def fake_loader(g, **kw):
+        calls.append((g, kw))
+        return pre
+    monkeypatch.setattr(vigil_store, "load_prelive_sources", fake_loader)
+    monkeypatch.setattr(cli, "_live_ephemeris", lambda transport: ("stub-ephemeris", "b" * 64))
+    monkeypatch.setattr(vigil, "RuleSky", lambda eph, rule_set: stub_positions)
+    monkeypatch.setattr(vigil, "SkyFeatures", lambda eph: synth_features)
+    monkeypatch.setattr(vigil, "SkySnapshot", lambda eph: (lambda d: {"day_utc": d.isoformat(), "stub": True}))
+    real_mi = vigil.MachineInputs
+    monkeypatch.setattr(vigil, "MachineInputs", lambda prelive, features: real_mi(prelive, features, min_rows=20))
+
+
+def test_cli_live_update_wiring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    """The gated command end to end with a stub sky and stub Pre-live sources: offline, then online through
+    a fake transport, then a changed Pre-live source (exit 3)."""
+    root, prereg_bytes = vroot(tmp_path, monkeypatch, record=True)
+    cache, out = root / "data" / "live-cache", root / "web" / "data" / "live"
+    for a in ("BTCUSDT", "ETHUSDT"):
+        _write_days(cache, _days(3), a)
+    pre = vigil_store.PreliveSources(
+        ohlc={a: synth_prelive(G, a) for a in ("BTCUSDT", "ETHUSDT")},
+        files={a: ({"name": f"klines/{a}/{a}-1d-2020-01.zip", "sha256": "c" * 64},) for a in ("BTCUSDT", "ETHUSDT")})
+    calls: list = []
+    _wire_stubs(monkeypatch, pre, calls)
+    assert cli.main(["live-update", "--offline"]) == 0
+    err = capsys.readouterr().err
+    assert "BTCUSDT: " in err and "last candle day 2026-12-07" in err
+    (g, kw), = calls
+    assert g == G and kw["record_sha256"] == vigil.parse_config(prereg_bytes.decode()).final_evaluation_sha256
+    assert kw["cache"].fetcher is None  # --offline: no fetcher, so no connection
+    first = {p.relative_to(out).as_posix(): p.read_bytes() for p in sorted(out.rglob("*")) if p.is_file()}
+    gen = json.loads(first["ledger/BTCUSDT.jsonl"].splitlines()[0])
+    assert gen["de421_sha256"] == "b" * 64 and gen["prelive_sources"] == list(pre.files["BTCUSDT"])
+    assert set(gen["versions"]) == {"astral_autopsy", "numpy", "pandas", "sklearn"}
+    assert gen["final_evaluation_sha256"] == kw["record_sha256"] and gen["prereg_sha256"] == hashlib.sha256(prereg_bytes).hexdigest()
+    assert json.loads(first["tomorrow.json"])["assets"]["BTCUSDT"]["sky"] == {"day_utc": "2026-12-08", "stub": True}
+    assert cli.main(["live-update", "--offline"]) == 0
+    again = {p.relative_to(out).as_posix(): p.read_bytes() for p in sorted(out.rglob("*")) if p.is_file()}
+    assert again == first
+    # online: the next Day's files come through the transport into the cache
+    src = tmp_path / "upstream"
+    served = _serve(src, [write_daily_kline(src, a, G + timedelta(days=3)) for a in ("BTCUSDT", "ETHUSDT")])
+    t = ServingTransport(served)
+    monkeypatch.setattr(cli, "_LIVE_TRANSPORT", t)
+    assert cli.main(["live-update"]) == 0
+    assert set(served) <= set(t.asked) and all(u.startswith("https://data.binance.vision/") for u in t.asked)
+    assert calls[-1][1]["cache"].fetcher is not None
+    now = {p.relative_to(out).as_posix(): p.read_bytes() for p in sorted(out.rglob("*")) if p.is_file()}
+    for a in ("BTCUSDT", "ETHUSDT"):
+        assert now[f"ledger/{a}.jsonl"].startswith(first[f"ledger/{a}.jsonl"])
+        assert vigil.last_candle_day(vigil_store.parse_ledger(now[f"ledger/{a}.jsonl"], asset=a)) == G + timedelta(days=3)
+    # a different Pre-live source than the Genesis entry recorded: exit 3, nothing written
+    pre2 = vigil_store.PreliveSources(ohlc=pre.ohlc, files={a: ({"name": "other.zip", "sha256": "d" * 64},)
+                                                            for a in ("BTCUSDT", "ETHUSDT")})
+    _wire_stubs(monkeypatch, pre2, calls)
+    assert cli.main(["live-update", "--offline"]) == 3
+    assert "prelive_sources" in capsys.readouterr().err
+    assert {p.relative_to(out).as_posix(): p.read_bytes() for p in sorted(out.rglob("*")) if p.is_file()} == now
+
+
+def test_monthly_funding_provisional_until_file_and_checksum(tmp_path: Path) -> None:
+    """Funding is monthly only: every Day of the current month stays Provisional (funding 0 in the exports,
+    never in the Ledger) until the month's file and its .CHECKSUM are both published; then it settles."""
+    c = cfg()
+    src, cache = tmp_path / "upstream", tmp_path / "cache"
+    days = [G + timedelta(days=i) for i in range(16)]  # 2026-12-05 .. 2026-12-20
+    kl = [write_daily_kline(src, "BTCUSDT", d) for d in days]
+    served = _serve(src, kl)
+    t = ServingTransport(served)
+    up = vigil_store.UpstreamCache(cache, lambda url: vigil.fetch(url, t))
+    prereg = PREREG.read_bytes()
+    es = vigil.run_asset(c, prereg, "BTCUSDT", [], up, stub_positions, genesis_body("BTCUSDT")).entries
+    assert vigil.last_candle_day(es) == days[-1] and vigil.settled_days(es) == []
+    assert not [e for e in es if e["type"] in ("funding_month", "settled")]
+    fund_url = vigil_store.vision_url("monthly_funding", "BTCUSDT", "2026-12")
+    assert fund_url in t.asked
+    players = vigil.account_ids(STUB_RULES, False)
+    share = vigil.active_share(stub_positions, _index_days(date(2020, 1, 1), date(2023, 12, 31)))
+    doc = json.loads(vigil.build_exports(c, prereg, {"BTCUSDT": es}, rule_ids=STUB_RULES, with_machine=False,
+                                         dev_share=share)["BTCUSDT.json"])
+    assert doc["provisional"] == [False] + [True] * 15 and doc["last_final_day"] is None
+    _, zero = vigil.engine_runs(c, es, players, days[-1], provisional_funding=True)
+    ref = next(p for p in doc["players"] if p["id"] == vigil.REFERENCE_ID)
+    assert ref["equity"]["1"] == zero[vigil.REFERENCE_ID][1].equity.tolist()  # the dashed tail: funding 0
+    # the month's zip appears without its checksum: still Provisional, nothing appended, nothing cached
+    fz = write_monthly_funding(src, "BTCUSDT", "2026-12")
+    served[fund_url] = fz.read_bytes()
+    run = vigil.run_asset(c, prereg, "BTCUSDT", es, up, stub_positions, genesis_body("BTCUSDT"))
+    assert run.appended == 0 and run.waiting_for_funding == "BTCUSDT-fundingRate-2026-12.zip.CHECKSUM"
+    assert not (cache / vigil_store.vision_relpath("monthly_funding", "BTCUSDT", "2026-12")).exists()
+    # a later run: the checksum is there too, so December settles (Days 12-06 .. 12-20), append-only
+    served[fund_url + ".CHECKSUM"] = fz.with_name(fz.name + ".CHECKSUM").read_bytes()
+    later = vigil.run_asset(c, prereg, "BTCUSDT", es, up, stub_positions, genesis_body("BTCUSDT")).entries
+    assert vigil_store.serialize(later).startswith(vigil_store.serialize(es))
+    assert [e["month"] for e in later if e["type"] == "funding_month"] == ["2026-12"]
+    assert vigil.settled_days(later) == days[1:]
+    _, fin = vigil.engine_runs(c, later, players, days[-1])
+    for e in (e for e in later if e["type"] == "settled"):
+        i = (date.fromisoformat(e["day_utc"]) - G).days
+        assert e["players"][vigil.REFERENCE_ID]["1"]["equity"] == fin[vigil.REFERENCE_ID][1].equity.iloc[i]
+    assert later[-1]["players"][vigil.REFERENCE_ID]["1"]["equity"] != zero[vigil.REFERENCE_ID][1].equity.iloc[-1]
+    doc2 = json.loads(vigil.build_exports(c, prereg, {"BTCUSDT": later}, rule_ids=STUB_RULES, with_machine=False,
+                                          dev_share=share)["BTCUSDT.json"])
+    assert doc2["provisional"] == [False] * 16 and doc2["last_final_day"] == "2026-12-20"
+    # January Days stay Provisional while December is Final
+    jan = [date(2026, 12, 21) + timedelta(days=i) for i in range(14)]
+    served.update(_serve(src, [write_daily_kline(src, "BTCUSDT", d) for d in jan]))
+    nxt = vigil.run_asset(c, prereg, "BTCUSDT", later, up, stub_positions, genesis_body("BTCUSDT")).entries
+    assert vigil.settled_days(nxt)[-1] == date(2026, 12, 31) and vigil.last_candle_day(nxt) == date(2027, 1, 3)
+    doc3 = json.loads(vigil.build_exports(c, prereg, {"BTCUSDT": nxt}, rule_ids=STUB_RULES, with_machine=False,
+                                          dev_share=share)["BTCUSDT.json"])
+    assert doc3["provisional"][-3:] == [True, True, True] and doc3["provisional"][-4] is False
+
+
+def test_genesis_body_full() -> None:
+    c = cfg()
+    prereg = PREREG.read_bytes()
+    files = [{"name": "klines/BTCUSDT/BTCUSDT-1d-2020-01.zip", "sha256": "a" * 64},
+             {"name": "data/spot/daily/klines/BTCUSDT/1d/BTCUSDT-1d-2026-11-01.zip", "sha256": "b" * 64}]
+    v = vigil.runtime_versions()
+    body = vigil.genesis_body(c, "BTCUSDT", prereg, versions=v, de421_sha256="e" * 64, prelive_files=files)
+    assert sorted(body) == sorted(["asset", "goes_live_on", "live_start", "prereg_sha256", "astrologer_sha256",
+                                   "final_evaluation_sha256", "versions", "de421_sha256", "prelive_sources"])
+    assert body["prereg_sha256"] == hashlib.sha256(prereg).hexdigest() and body["prelive_sources"] == files
+    assert v["sklearn"] == machine.SKLEARN_VERSION and v["numpy"] == np.__version__
+    es = vigil_store.append([], "genesis", body, prereg_bytes=prereg)
+    vigil.check_genesis_inputs(es, body, asset="BTCUSDT")
+    with pytest.raises(LedgerError, match="de421_sha256"):
+        vigil.check_genesis_inputs(es, dict(body, de421_sha256="f" * 64), asset="BTCUSDT")
+    for bad in (dict(de421_sha256="x"), dict(prelive_files=[]), dict(prelive_files=[{"name": "a", "sha256": "z"}])):
+        kw = dict(versions=v, de421_sha256="e" * 64, prelive_files=files, **{})
+        kw.update(bad)
+        with pytest.raises(ValueError):
+            vigil.genesis_body(c, "BTCUSDT", prereg, **kw)
+    with pytest.raises(VigilConfigError):
+        vigil.genesis_body(c, "BTCUSDT", prereg, versions=dict(v, sklearn="0.0"), de421_sha256="e" * 64,
+                           prelive_files=files)
+
+
+def test_snapshot_from_longitudes_hand_values() -> None:
+    from astral_autopsy import sky
+    lons = {b: (10.0, 11.0) for b in sky.SUPPORTED_BODIES}
+    lons["sun"] = (74.25, 75.2)  # lon10 743 -> Gemini (sign 2), 14.3 degrees
+    lons["moon"] = (254.30, 267.0)  # phase 254.30 - 74.25 = 180.05 -> 180 -> Full Moon
+    lons["mercury"] = (0.05, 359.6)  # wraps backwards: retrograde
+    lons["mars"] = (359.95, 0.4)  # 359.95 rounds to lon10 0 (Aries 0.0); wraps forwards: direct
+    s = vigil.snapshot_from_longitudes(date(2026, 12, 23), lons)
+    assert s["instant_utc"] == "2026-12-24T00:00:00Z" and s["decision_day_utc"] == "2026-12-23"
+    by = {b["body"]: b for b in s["bodies"]}
+    assert [b["body"] for b in s["bodies"]] == list(sky.SUPPORTED_BODIES)
+    assert (by["sun"]["lon10"], by["sun"]["sign_name"], by["sun"]["display"]) == (743, "Gemini", "14.3\u00b0 Gemini")
+    assert by["sun"]["retrograde"] is None and by["moon"]["retrograde"] is None
+    assert by["mercury"]["retrograde"] is True and by["mars"]["retrograde"] is False
+    assert (by["mars"]["lon10"], by["mars"]["display"]) == (0, "0.0\u00b0 Aries")
+    assert s["moon_phase"] == {"deg": 180, "display": "180\u00b0", "key": "full", "name": "Full Moon"}
+    assert vigil.forbidden_words_in(json.dumps(s)) == []
+
+
+# Real sky on synthetic dates after 2026-11-01 (astronomy only; no market data). References: Mercury is
+# retrograde from 2026-10-24 to 2026-11-13 (stations), new Moon 2026-12-09 00:52 UTC, full Moon
+# 2026-12-24 01:28 UTC (published almanac dates; checked here against the ephemeris to within the day).
+
+
+def test_real_sky_snapshot_reference_dates(ephemeris) -> None:
+    snap = vigil.SkySnapshot(ephemeris)
+    full = snap(date(2026, 12, 23))  # instant 2026-12-24 00:00, 1.5 h before the full Moon
+    assert full["moon_phase"]["key"] == "full" and abs(full["moon_phase"]["deg"] - 180) <= 2
+    new = snap(date(2026, 12, 8))  # instant 2026-12-09 00:00, about 1 h before the new Moon
+    assert new["moon_phase"]["key"] == "new" and min(new["moon_phase"]["deg"], 360 - new["moon_phase"]["deg"]) <= 2
+    merc = lambda d: next(b for b in snap(d)["bodies"] if b["body"] == "mercury")["retrograde"]  # noqa: E731
+    assert merc(date(2026, 11, 5)) is True and merc(date(2026, 11, 20)) is False
+    assert json.loads(json.dumps(full)) == full
+
+
+def test_real_rule_positions_after_go_live(ephemeris) -> None:
+    rule_set = rules_mod.parse_rule_file((REPO / "rules" / "astrologer.yaml").read_text(encoding="utf-8"),
+                                         source="rules/astrologer.yaml")
+    idx = _index_days(date(2026, 11, 1), date(2026, 11, 30))
+    rs = vigil.RuleSky(ephemeris, rule_set, pad_days=40)
+    frames = rs(idx)
+    assert list(frames) == [r.id for r in rule_set.rules]
+    merc = frames["mercury-retrograde-short"]["position"]
+    assert set(merc.loc["2026-11-01":"2026-11-10"]) == {"SHORT"}
+    assert set(merc.loc["2026-11-16":"2026-11-30"]) == {"FLAT"}
+    for rid, f in frames.items():
+        assert f.index.equals(idx) and set(f["position"]) <= {"LONG", "FLAT", "SHORT"}, rid
+    # a value never depends on the cached context: a shorter request and a later start agree
+    again = rs(idx[:10])
+    fresh = vigil.RuleSky(ephemeris, rule_set, pad_days=5)(idx[12:])
+    for rid in frames:
+        pd.testing.assert_frame_equal(again[rid], frames[rid].iloc[:10])
+        pd.testing.assert_frame_equal(fresh[rid], frames[rid].iloc[12:])
+
+
+def test_real_sky_features_after_go_live(ephemeris) -> None:
+    f = vigil.SkyFeatures(ephemeris, start=pd.Timestamp("2026-11-01", tz="UTC"))
+    idx = _index_days(date(2026, 12, 1), date(2027, 1, 31))
+    X = f(idx)
+    assert tuple(X.columns) == machine.FEATURE_NAMES and X.index.equals(idx) and (X.dtypes == np.float32).all()
+    other = vigil.SkyFeatures(ephemeris, start=pd.Timestamp("2027-01-01", tz="UTC"))(idx[31:])
+    pd.testing.assert_frame_equal(other, X.iloc[31:])
+    assert np.isfinite(X.to_numpy()).all()
 
 
 # ------------------------------------------------------------------ task 14: secret and endpoint scan

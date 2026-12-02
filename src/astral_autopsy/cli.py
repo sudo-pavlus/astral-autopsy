@@ -448,8 +448,8 @@ def _add_machine_dev(subparsers: argparse._SubParsersAction) -> None:
 # ---------------------------------------------------------------------------- live-update (the Vigil)
 
 _VIGIL_ROOT = _REPO_ROOT  # every live-update path is resolved against this root (tests point it at a tmp tree)
-# The network transport for ``vigil.fetch``. None: no downloader is configured. Where the one urllib
-# transport lives needs a steering approval (owner item, .kiro/specs/vigil/tasks.md, task 5).
+# The network transport for ``vigil.fetch`` and the ephemeris download. None: the default
+# ``vigil_store.UrllibTransport()`` (the Vigil's only network code); tests patch in a fake.
 _LIVE_TRANSPORT = None
 _LIVE_OUT = Path("web") / "data" / "live"
 _LIVE_CACHE_FORBIDDEN = (Path("web"), Path(".kiro"), Path("data") / "sample")
@@ -505,9 +505,6 @@ def _cmd_live_update(args: argparse.Namespace) -> int:
     if hashlib.sha256(record.read_bytes()).hexdigest() != cfg.final_evaluation_sha256:
         return _live_stop(4, f"final evaluation record {cfg.final_evaluation_path} does not have the sha256 "
                              "written in the pre-registration file. Nothing was read and nothing was written.")
-    if not args.offline and _LIVE_TRANSPORT is None:
-        return _live_stop(4, "no network transport is configured: the downloader is an owner item (it needs a "
-                             "steering approval). Run with --offline to use only files already in the cache.")
     try:
         vigil.check_versions(cfg)
     except vigil.VigilConfigError as exc:
@@ -535,13 +532,60 @@ def _cmd_live_update(args: argparse.Namespace) -> int:
     except vigil.VigilConfigError as exc:
         return _live_stop(4, str(exc))
     # The Pre-live sources include the sealed test period: they are read only here, after every gate.
+    fetcher = None
+    transport = _LIVE_TRANSPORT if _LIVE_TRANSPORT is not None else vigil_store.UrllibTransport()
+    if not args.offline:
+        def fetcher(url: str):  # noqa: ANN202
+            return vigil.fetch(url, transport)
+    upstream = vigil_store.UpstreamCache(cache, fetcher)
     try:
-        vigil_store.load_prelive_sources(cfg, cache)
-    except NotImplementedError:
-        return _live_stop(4, "the Pre-live loader is not written yet (it is written after the final evaluation; "
-                             "owner item). Nothing was read and nothing was written.")
-    return _live_stop(4, "the live sky adapters are not wired yet (owner item, after the Pre-live loader). "
-                         "Nothing was written.")
+        pre = vigil_store.load_prelive_sources(cfg.goes_live_on, record_path=record,
+                                               record_sha256=cfg.final_evaluation_sha256, cache=upstream,
+                                               data_root=args.data_root, assets=cfg.assets)
+    except vigil_store.PreliveGateError as exc:
+        return _live_stop(4, f"{exc}. Nothing was written.")
+    except vigil_store.PreliveMissing as exc:
+        return _live_stop(2, f"{exc}. Nothing was written.")
+    except (OSError, ValueError, vigil.VigilDataError, vigil_store.market.MarketDataError) as exc:
+        return _live_stop(2, f"pre-live sources cannot be loaded: {exc}. Nothing was written.")
+    try:
+        eph, de421_sha = _live_ephemeris(None if args.offline else transport)
+    except (OSError, ValueError, vigil_store.TransportError, RuntimeError) as exc:
+        return _live_stop(4, f"ephemeris: {exc}. Nothing was written.")
+    from astral_autopsy import report, rules
+
+    rule_set = rules.parse_rule_file(_live_path(cfg.astrologer_path).read_bytes().decode("utf-8"),
+                                     source=cfg.astrologer_path)
+    rule_sky = vigil.RuleSky(eph, rule_set)
+    features = vigil.SkyFeatures(eph)
+    versions = vigil.runtime_versions()
+    genesis = {a: vigil.genesis_body(cfg, a, prereg_bytes, versions=versions, de421_sha256=de421_sha,
+                                     prelive_files=pre.files[a]) for a in cfg.assets}
+    try:
+        for a in cfg.assets:
+            vigil.check_genesis_inputs(ledgers[a], genesis[a], asset=a)
+    except vigil_store.LedgerError as exc:
+        return _live_stop(3, str(exc))
+    mi = {a: vigil.MachineInputs(prelive=pre.ohlc[a], features=features) for a in cfg.assets}
+    dev_share = vigil.active_share(rule_sky, report.dev_days())
+    return live_update_core(cfg, prereg_bytes, ledgers, upstream, rule_sky, mi, genesis, dev_share=dev_share,
+                            sky_snapshot=vigil.SkySnapshot(eph), out=out, prereg_path=args.prereg)
+
+
+def _live_ephemeris(transport):  # noqa: ANN001, ANN202
+    """The loaded de421 and its sha256. With a transport, a missing file is downloaded through it (the
+    Vigil's one network path); without one (``--offline``), it must already be in the sky cache."""
+    from astral_autopsy import sky_ephemeris, vigil_store
+
+    cache_dir = sky_ephemeris.resolve_cache_dir()
+    path = cache_dir / sky_ephemeris.DE421_FILENAME
+    if not path.is_file():
+        if transport is None:
+            raise ValueError(f"{path} is missing and --offline opens no connection")
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        vigil_store.ensure_ephemeris(cache_dir, transport)
+    eph = sky_ephemeris.load_ephemeris(cache_dir)
+    return eph, vigil_store.file_sha256(path)
 
 
 def live_update_core(cfg, prereg_bytes: bytes, ledgers: dict, upstream, rule_positions, machine_inputs,
@@ -577,6 +621,9 @@ def _add_live_update(subparsers: argparse._SubParsersAction) -> None:
     p.add_argument("--out", default="web/data/live", help="live export directory (default: web/data/live)")
     p.add_argument("--cache", default="data/live-cache", help="download cache, gitignored (default: data/live-cache)")
     p.add_argument("--offline", action="store_true", help="use only files already in the cache; open no connection")
+    p.add_argument("--data-root", default=None,
+                   help="market data root with the Lab-range monthly kline files (default: the market module's "
+                        "resolution); read only after the final-evaluation gate")
     p.set_defaults(func=_cmd_live_update)
 
 

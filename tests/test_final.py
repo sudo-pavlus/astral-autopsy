@@ -434,9 +434,13 @@ def _calls_with_unseal_true() -> list[tuple[str, str]]:
 
 
 def test_ast_seal_is_lifted_in_one_function_only():
+    """The Seal is lifted in exactly two functions, both after the final evaluation: ``final.load_test_market``
+    (this module's single run) and ``vigil_store.load_prelive_sources`` (the Vigil's Pre-live loader, vigil
+    Requirement 3.3, gated on the final evaluation record). Nothing else, anywhere in the package."""
     calls = _calls_with_unseal_true()
-    assert sorted(set(calls)) == [("final.py", "load_test_market")]
-    assert len(calls) == 2  # load_ohlcv and load_funding, both inside load_test_market
+    assert sorted(set(calls)) == [("final.py", "load_test_market"), ("vigil_store.py", "load_prelive_sources")]
+    assert calls.count(("final.py", "load_test_market")) == 2  # load_ohlcv and load_funding
+    assert calls.count(("vigil_store.py", "load_prelive_sources")) == 1  # klines only, no sealed funding
 
 
 def test_ast_only_the_final_subcommand_calls_the_loader():
