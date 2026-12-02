@@ -313,25 +313,72 @@ The frozen-final-model design is withdrawn (pre-registration A3). The Test perio
 
 ## The Book of the Machine (Requirement 20; pre-registration section B, binding)
 
-Descriptive act-3 layer, Development period only, labelled in-sample, descriptive and untested. Never a Test, never in a Holm family. Not implemented yet.
+Descriptive act-3 layer, Development period only, labelled in-sample, descriptive and untested. Never a Test, never in a Holm family. Implemented in `src/astral_autopsy/book.py` (pure; no I/O, clock or global random state), tested in `tests/test_book.py`.
 
-- Cells (B1): 92 boolean day masks, 7 bodies × 12 tropical signs plus the Moon in the 8 phase names of the sky index, evaluated at the Decision instant `τ_t`. The body signs reuse the year-block longitudes of `sky_features` (only the Sun and Moon signs are features; the other five signs come from the same longitude call, so no new ephemeris path). The Moon phase name comes from the elongation with the sky index's octant boundaries.
-- Statistic (B2): `r_t = O(t+2)/O(t+1) − 1` on Days with a known `r_t` (the Label's own open pair, so it aligns with the fill convention). Per cell: `n`, `mean`, `t_stat = mean / (sd / √n)`, `ddof = 1`. `n < 20` is silent (B3); benefic `mean > 0`, malefic `mean < 0`, silent at `mean = 0` exactly; strong at `|t_stat| >= 2` (B4). A cell with `sd = 0` and `n >= 20` cannot arise from real prices; the code raises rather than divide by zero.
-- Doctrine text (B5): template-based in `seance`, from strong cells ordered by `|t_stat|` (ties by cell order), at most 7 sentences, then the `final-dev` Horoscope text, with the fixed label "in-sample, descriptive, not tested".
-- Chance Books (B6): the same procedure on `r` circularly shifted against the sky calendar, offsets as the report's circular-shift null (`MIN_SHIFT_DAYS = 30`, no correlation cap), seeds `book|chance|<asset>|dev|display`. Three Books in a fixed order; the real Book's slot is drawn from `book|order|<asset>|dev|display` and exported as the reveal. The browser only displays it.
-- Anything there? (B7): strong-cell count of the real Book against 1000 Chance Books (offsets without replacement, seeds `book|strong|<asset>|dev|descriptive`); export the real count, the Chance median and `(k + 1) / (N + 1)`. No verdict.
-- Doctrine over time (B8): from the 36 walk-forward trees, per body named in a rule, the months in which its implied direction changes.
-- Placement: a pure function in `machine` (cells, statistics) with the shift draws done by `report` helpers, so the circular-shift code is shared; `export` writes it under an `in_sample`/`descriptive` label.
+### What makes it hard
+
+1. **Look-ahead at window ends.** `r_t` needs `O(t+2)`. A Book learned "up to 2021-12-31" that computed returns on the full frame would use the 2022-01-01 open for `r` of 2021-12-30. The window slices the opens to `[start, end]` *before* computing any return, so `r_t` exists only for `t + 2 <= end`; a property test perturbs every 2022 open and checks the 2020–21 Book is bit-identical, and a second test checks the 2021-12-31 open *is* used (the window is not shorter than pinned).
+2. **The Seal.** The development Book's last return needs the 2023-12-31 open; nothing may reach 2024. Every public function of `book` refuses an input frame whose index holds a Day on or after 2024-01-01 (`ValueError`, "sealed"), so no Test-period date can be read, even by accident.
+3. **Chance Books must differ only by alignment.** The same code path (`_stats`) computes the real Book and every Chance Book; only the return vector is rotated, so cell counts `n` are identical across the three Books (tested).
+4. **Float edge cases.** A loud cell (`n >= 20`) with all-equal returns would give an `sd` that is tiny but not exactly 0 and an absurd `t`; the values are compared (as `report.sharpe` does) and the code raises. `mean = 0` exactly is silent (tested with exact ±0.5 returns).
+5. **Three draws, three keys.** The two Chance offsets, the reveal slot and the 1000 strong-cell offsets each come from their own pre-registered key, so none depends on run order.
+
+### Functions
+
+- `sky_cells(machine.decision_longitudes(eph, days))` → int8 frame `sun..saturn` (sign `min(floor(lon/30), 11)`, as the Machine's `sun_sign`/`moon_sign`, checked bit for bit against `machine._year_block`) and `moon_phase` (index 0..7). `machine.decision_longitudes` is a new additive function that reuses the year-block longitude call of `sky_features` (`_year_lons`, factored out unchanged).
+- `cell_masks(cells)` → `(92, T)` booleans in `CELLS` order (`sun:aries` … `saturn:pisces`, then `moon_phase:new` … `moon_phase:waning_crescent`).
+- `decision_returns(opens)` → `r_t = O(t+2)/O(t+1) − 1`, NaN on the last two Days.
+- `learn_book(cells, opens, *, asset, start, end, kind)` and `book_from_returns(cells, r, *, asset)` → `Book` of 92 `CellStat` (`n`, `mean`, `sd` with `ddof = 1`, `t_stat = mean / (sd / √n)`, `label`, `strong`).
+- `book_trio(cells, opens, *, asset)` → `BookTrio` (real + two Chance Books in display order, `real_slot`); `real_slot(asset)`; `shift_offsets(K, key, n)`.
+- `strong_cell_comparison(cells, opens, *, asset, n=1000)` → real count, the 1000 Chance counts, median, `k`, `(k + 1)/(N + 1)`.
+- `doctrine_sentences(book)`, `cell_sentence(cell, asset)`, `doctrine(book, tree_rules)`.
+- `doctrine_timeline(trees)`, `body_direction(tree, body)`.
+
+### Interpretations (where section B leaves a choice; the more conservative reading was taken)
+
+1. **Moon phase cells (B1).** "The 8 phase names of the sky index" uses the export's sky-index formula unchanged: `d = floor(e + 0.5) mod 360` of the float64 elongation `e` at `τ_t`, index `((2d + 45) div 90) mod 8`, names `new, waxing_crescent, first_quarter, waxing_gibbous, full, waning_gibbous, last_quarter, waning_crescent`. The formula is re-implemented in `book` (it may not import `export`) and checked on hand values at every boundary.
+2. **Window (B2).** "The window" of the development Book is the Days `t` with `2020-01-01 <= t` and `t + 2 <= 2023-12-31` (1459 returns); only opens of `[start, end]` are read.
+3. **Strong (B4).** Only a non-silent cell can be strong (`n >= 20`, `mean != 0`, `|t| >= 2`). B4 does not say so explicitly; the reading that never lets a 5-day cell into the doctrine was taken. Silent cells keep their `n`, `mean`, `sd`, `t` for display but never vote.
+4. **Chance shifts (B6, B7).** The vector of the `K` known returns is rotated against the cells of the same `K` Days (`r'_t = r_{(t−k) mod K}`, `numpy.roll`, the report's convention); admissible `30 <= k <= K − 30`, no correlation cap (as B6 says); one `rng.choice(adm, size, replace=False)` from the key's Generator, as `report.null_offsets`; every admissible offset if there are fewer than requested (synthetic short windows only; the development window has 1400).
+5. **Reveal (B6).** `real_slot = rng.choice(3)` with `rng = default_rng(test_seed_sequence("book|order|<asset>|dev|display"))`, the report's one-`choice`-per-key convention; the two Chance Books fill the other slots in the drawn order of their offsets. The trio export hides `kind` and offsets except inside `reveal`.
+6. **Doctrine (B5).** "The depth-3 tree" is the `final-dev` in-sample tree of the same asset (its Horoscope texts). Sentences carry their numbers ("When Mercury walks through Taurus, Bitcoin rises (mean +1.00% a day over 22 days, t = 2.29)."). A Sun cell adds that the Sun's sign is the calendar season (pre-registration A6). The tree rules are attached to the real Book's doctrine only; the Chance Books carry their cell sentences only (attaching the real tree to them would be false). If no cell is strong, one sentence says so.
+7. **Timeline (B8).** The implied direction of a body in one monthly tree is the sign of `Σ position × (n1 + n0)` over the Learned rules whose conditions name the body: `benefic` (> 0), `malefic` (< 0), `neutral` (= 0), `absent` (no rule names it). Features name bodies as: `moon_elong_*`, `moon_sign` → Moon; `sun_sign` → Sun; `retro_<b>` → `b`; `asp_<a>_<b>_*` → both; the eclipse distances name no body. A change is any month whose state differs from the previous month's, reported as `direction_change`, `appears` or `disappears`.
+
+### Hand-computed example (tests/test_book.py, `hand`)
+
+30 Days from 2020-01-01; `r = 0.03` for `t = 0..10`, `−0.01` for `t = 11..21`, `−0.02` for `t = 22..27` (28 known returns). Sun Aries, Venus Pisces, Mars Gemini, Saturn Aquarius all 30 Days; Mercury Taurus on Days 0..21, Gemini after; Jupiter Aries on Days 0..18, Taurus after; Moon sign `(i div 3) mod 12`; phase full on Days 0..7, waning gibbous after.
+
+| Cell | n | mean | t | label |
+|---|---|---|---|---|
+| Sun Aries (and Venus, Mars, Saturn) | 28 | 1/280 | 0.8598 | benefic |
+| Mercury Taurus | 22 | 0.01 | √(21/4) = 2.2913 | benefic, **strong** |
+| waning gibbous | 20 | −0.007 | −√(0.01862/0.00522) = −1.8887 | malefic (n = 20 is loud) |
+| Jupiter Aries | 19 | | | silent (boundary) |
+| Mercury Gemini, Jupiter Taurus, full, every Moon sign | ≤ 9 | | | silent |
+
+Votes on its own Days: 5 (Days 0..7), 4 (8..21), 3 (22..29). On three other Days with the cells (Mercury Taurus + waning gibbous), (waning gibbous), (Sun Aries + Mercury Taurus): 0, −1, +2 → FLAT, SHORT, LONG.
 
 ## The prophecy test (Requirement 21; pre-registration section C, binding)
 
-A separate pre-registered family of two tests (one per asset, each at 0.05, no Holm across them, per section D). Not implemented yet.
+A separate pre-registered family of two tests (one per asset, each at 0.05, no Holm across them, per section D). Implemented as `book.prophecy_test(cells, ohlcv, funding, *, asset, n_null=1000)`.
 
-- Learn (C1): the Book of section B on Days with `t + 2 <= 2021-12-31` from 2020-01-01. Apply to 2022-01-01..2023-12-31: each Day every non-silent cell that holds votes +1 benefic, −1 malefic; LONG if the sum is positive, SHORT if negative, FLAT at zero. Futures 1x, the same engine, costs and funding.
-- Metric and null (C2): annualised Sharpe over all Days of 2022-01-01..2023-12-31 including FLAT Days, the report's circular-shift null on that Position series with `N = 1000`, `MIN_SHIFT_DAYS = 30`, `MAX_SHIFT_CORRELATION = 0.5`, seeds `book|prophecy|<asset>|futures|1|dev2223|direction`, one-sided `p = (k + 1) / (N + 1)`. Held only if `p < 0.05`. Evaluated with the report's `evaluate_rule` machinery but outside `DEFAULT_FAMILY`.
-- If held (C3): freeze the whole-Development-period Book for that asset and commit it before the seal is lifted; one exploratory test-period prophecy test, run once with the final evaluation, reported apart from the m = 12 family. If not held (C4): no test-period prophecy test for that asset.
-- Reporting (C5): sign agreement between the 2020–21 Book and a 2022–23 Book, and which cell kinds drove the result, stating plainly when slow bodies or the Sun's sign (the season) drive it.
-- Guard (C6): `test_machine_never_unseals_and_book_keys_stay_out_of_the_family` fails if a `book|` or prophecy key enters `DEFAULT_FAMILY` or m changes from 12.
+- **Learn (C1):** `learn_book(..., start=2020-01-01, end=2021-12-31)`: Days with `t + 2 <= 2021-12-31` (729 returns).
+- **Apply (C1):** every non-silent cell that holds on Day `t` (2022-01-01..2023-12-31, 730 Days) votes ±1; `numpy.sign` of the sum is the position code.
+- **Engine and metric (C1, C2):** a Positions frame with `rule_id = "book-prophecy"` through `engine.run` on the OHLCV and daily funding of 2022-01-01..2023-12-31 only, `EngineConfig("futures", 1)` with the default costs (other settings are refused). Sharpe by `report.run_metrics` over the 729 daily returns of that run, FLAT Days included.
+- **Null (C2):** `report.circular_shift_null(codes, market, cfg, "book|prophecy|<asset>|futures|1|dev2223|direction", n_null=1000)`: the report's own code, so `MIN_SHIFT_DAYS = 30`, `MAX_SHIFT_CORRELATION = 0.5` and the seed derivation are shared. `report.p_value` gives `p = (k + 1)/(N + 1)`; `held = Fraction(k + 1, N + 1) < 1/20`, compared exactly.
+- **C5:** `sign_keep(learn, late)` with `late` = the Book of Days `2022-01-01 <= t`, `t + 2 <= 2023-12-31`; and `driver_breakdown(learn, cells of 2022–23)`.
+- **C3/C4:** `next_step` text from `held`. The frozen whole-development Book of C3 is the real Book of the trio (same procedure, `t + 2 <= 2023-12-31`); its commit before the seal is lifted is a later, manual step. No test-period code exists.
+- **C6:** `test_guard_book_and_prophecy_keys_stay_out_of_the_family` (tests/test_book.py) and the earlier `test_machine_never_unseals_and_book_keys_stay_out_of_the_family` (tests/test_machine.py).
+
+### Interpretations
+
+8. **Prophecy account.** The 2022–23 run is its own engine account that starts FLAT on 2022-01-01, as each Period is (paper-engine resolved decision 1); the Decision of 2023-12-31 is never filled, so no 2024 open is needed. If the 730 positions are all equal, the circular-shift null is degenerate: the test is reported `untestable` and **not held**.
+9. **Sign keep (C5).** "Keeps its sign" = the same label in the 2022–23 Book. A labelled cell that is silent in 2022–23 is counted apart (`n_silent_late`) and does not keep its sign.
+10. **Driver breakdown (C5), defined before any real number.** Groups: Sun; Moon (its 12 sign cells and 8 phase cells); fast inner planets (Mercury, Venus, Mars); slow planets (Jupiter, Saturn). For each group, `vote_sum` = the sum over the 730 Days of the votes of that group's cells, `n_votes` = the number of votes cast, and `share = vote_sum / total vote sum` (signed: a share can be negative or above 1 when groups cancel; `None` when the total is 0). The text names a group as "driving" the result only when its `|vote_sum|` is the largest, with no tie; for the slow planets and the Sun it says plainly that they are date/regime labels or the season.
+
+### The `machine-dev` CLI step
+
+`python -m astral_autopsy machine-dev --date YYYY-MM-DD [--out-dir results] [--data-root ...]` loads only `[DEV_START, DEV_END)` market data, the ephemeris, `sky.detect` over `[τ_first − 400 d, τ_last + 400 d)` (Req 3.7; astronomy only), the Feature matrix and the decision longitudes, then `cli.machine_dev_payload` (pure orchestration): per asset the walk-forward, the four dev Tests through `report.evaluate_rule` with `label_shuffle_null` (N = 1000), the in-sample run (labelled `in_sample`), the trio and reveal, the doctrine, the strong-cell comparison, the timeline and the prophecy test. It writes `results/machine-dev-<date>.json` atomically; the date comes from `--date`, never from the clock. The four Machine Verdicts are written before the Holm family is applied (`holm_applied: false`, `family_member` flags the two futures keys); merging them into the m = 12 family is the dev report's job (task 11). Stage timings are logged and stored in `meta.stage_seconds` (Req 15). Tested on synthetic development-length data only (`n_null = 2`, `n_strong = n_prophecy = 10`); never run on real data before the next run.
 
 ## Runtime
 

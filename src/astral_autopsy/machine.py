@@ -339,13 +339,22 @@ def _event_span(events: Sequence[Any]) -> str:
     return f"events span {ts[0].isoformat()} .. {ts[-1].isoformat()}"
 
 
-def _year_block(ephemeris: Any, year: int) -> np.ndarray:
-    """Longitude-based features (columns 0..17) for every Day of one UTC calendar year, float64."""
+def _year_lons(ephemeris: Any, year: int) -> tuple[int, dict[str, np.ndarray]]:
+    """Longitudes of the seven bodies at tau_t, tau_t - 1 h and tau_t + 1 h for every Day of one UTC year.
+
+    Returns ``(n, lon)``: ``lon[b][:n]`` at tau_t, ``[n:2n]`` at tau_t - 1 h, ``[2n:]`` at tau_t + 1 h.
+    """
     first = datetime(year, 1, 1, tzinfo=_UTC)
     n = (datetime(year + 1, 1, 1, tzinfo=_UTC) - first).days
     taus = [first + timedelta(days=i + 1) for i in range(n)]  # tau_t = 00:00 UTC of Day t+1
     times = taus + [t - RETRO_HALF_WINDOW for t in taus] + [t + RETRO_HALF_WINDOW for t in taus]
     lon = {b: np.asarray(sky.ecliptic_longitudes(ephemeris, b, times), dtype=np.float64) for b in _LON_BODIES}
+    return n, lon
+
+
+def _year_block(ephemeris: Any, year: int) -> np.ndarray:
+    """Longitude-based features (columns 0..17) for every Day of one UTC calendar year, float64."""
+    n, lon = _year_lons(ephemeris, year)
     at = {b: v[:n] for b, v in lon.items()}
     cols: list[np.ndarray] = []
     e = _norm360(at["moon"] - at["sun"])
@@ -404,6 +413,31 @@ def sky_features(ephemeris: Any, days: pd.DatetimeIndex, events: Sequence[sky.Sk
         raise RuntimeError("sky_features produced a non-finite value")
     idx = pd.DatetimeIndex(days, name="ts_utc")
     return pd.DataFrame(X, index=idx, columns=list(FEATURE_NAMES))
+
+
+DECISION_LONGITUDE_COLUMNS: tuple[str, ...] = tuple(f"lon_{b}" for b in _LON_BODIES)
+
+
+def decision_longitudes(ephemeris: Any, days: pd.DatetimeIndex) -> pd.DataFrame:
+    """Longitudes (float64 degrees in [0, 360)) of the seven bodies at each Day's Decision instant.
+
+    Added for the Book of the Machine (pre-registration B1): the same year-block call as
+    ``sky_features``, so ``floor(lon_sun / 30)`` and ``floor(lon_moon / 30)`` equal its ``sun_sign``
+    and ``moon_sign`` bit for bit. Columns ``DECISION_LONGITUDE_COLUMNS``; takes no market data.
+    """
+    days = _check_days(days)
+    sec = days.as_unit("ns").asi8 // 10**9
+    years = days.year.to_numpy()
+    out = np.empty((len(days), len(_LON_BODIES)), dtype=np.float64)
+    for y in np.unique(years).tolist():
+        n, lon = _year_lons(ephemeris, int(y))
+        sel = np.flatnonzero(years == y)
+        jan1 = int(pd.Timestamp(datetime(int(y), 1, 1, tzinfo=_UTC)).value // 10**9)
+        rows = (sec[sel] - jan1) // _DAY_S
+        for j, b in enumerate(_LON_BODIES):
+            out[sel, j] = lon[b][:n][rows]
+    idx = pd.DatetimeIndex(days, name="ts_utc")
+    return pd.DataFrame(out, index=idx, columns=list(DECISION_LONGITUDE_COLUMNS))
 
 
 # ---------------------------------------------------------------------------- labels (Req 4)

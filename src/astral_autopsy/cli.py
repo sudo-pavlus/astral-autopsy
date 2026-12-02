@@ -245,6 +245,167 @@ def _add_build(subparsers: argparse._SubParsersAction) -> None:
     p.set_defaults(func=_cmd_build)
 
 
+# ---------------------------------------------------------------------------- machine-dev
+
+MACHINE_DEV_LABEL = (
+    "Development period 2020-01-01..2023-12-31 only; the test period is sealed and was not read. The Machine's "
+    "four Tests are Verdicts before the Holm family is applied (its two futures keys join the m = 12 family in "
+    "the dev report). The Book, its Chance Books, the strong-cell comparison and the timeline are in-sample, "
+    "descriptive and untested. The prophecy test is a separate pre-registered family, one test per asset."
+)
+
+
+def machine_dev_payload(
+    *,
+    ohlcv: dict,
+    funding: dict,
+    X,
+    longitudes,
+    n_null: int | None = None,
+    n_strong: int | None = None,
+    n_prophecy: int | None = None,
+    timer: "_StageTimer | None" = None,
+) -> dict:
+    """Orchestrate the Machine, the Book and the prophecy on development-period frames (no I/O).
+
+    ``n_null``, ``n_strong`` and ``n_prophecy`` default to the pre-registered N = 1000; the CLI never
+    passes them. Every frame must cover exactly the Development Days.
+    """
+    import contextlib
+
+    import numpy as np
+    import pandas as pd
+
+    from astral_autopsy import book, engine, machine, report
+    from astral_autopsy.engine import EngineConfig
+
+    n_null = report.N_NULL if n_null is None else n_null
+    n_strong = book.N_STRONG_NULL if n_strong is None else n_strong
+    n_prophecy = report.N_NULL if n_prophecy is None else n_prophecy
+    stage = timer if timer is not None else (lambda name: contextlib.nullcontext())
+    days = report.dev_days()
+    report._check_dev_index("X", X.index)
+    report._check_dev_index("longitudes", longitudes.index)
+    cells = book.sky_cells(longitudes)
+    out: dict = {"machine": {}, "book": {}, "prophecy": {}}
+    for a in ohlcv:
+        report._check_dev_index(f"ohlcv {a}", ohlcv[a].index)
+        report._check_dev_index(f"funding {a}", funding[a].index)
+        y = machine.labels(ohlcv[a])
+        with stage(f"{a} walk-forward"):
+            wf = machine.walk_forward(X, y)
+        sig = machine.to_signal(wf, days)
+        verdicts = {}
+        for mode in ("futures", "spot"):
+            cfg = EngineConfig(mode=mode, leverage=1)
+            with stage(f"{a} {mode} null"):
+                v = report.evaluate_rule(
+                    oracle="machine", rule_id=machine.MACHINE_RULE_ID, asset=a, positions=sig, ohlcv=ohlcv[a],
+                    funding=funding[a], cfg=cfg, period="dev", null_fn=report.label_shuffle_null(
+                        X, y, real_codes=np.asarray(wf.codes)), n_null=n_null,
+                    buy_and_hold=report.buy_and_hold(ohlcv[a], funding[a], cfg),
+                )
+            d = v.to_dict()
+            d["family_member"] = v.test_key in report.DEFAULT_FAMILY
+            d["holm_applied"] = False
+            verdicts[mode] = d
+        ins = machine.in_sample(X, y)
+        cfg_f = EngineConfig(mode="futures", leverage=1)
+        res = engine.run(ohlcv[a], ins.signal.to_positions_frame(), funding[a], cfg_f)
+        ins_d = ins.to_dict()
+        ins_d["metrics"] = report.run_metrics(res, np.asarray(ins.codes))
+        out["machine"][a] = {"walk_forward": wf.to_dict(), "verdicts": verdicts, "in_sample": ins_d}
+        opens = ohlcv[a]["open"]
+        with stage(f"{a} book"):
+            trio = book.book_trio(cells, opens, asset=a)
+            real = trio.books[trio.real_slot]
+            strong = book.strong_cell_comparison(cells, opens, asset=a, n=n_strong)
+        out["book"][a] = {
+            "trio": trio.to_dict(),
+            "doctrine": book.doctrine(real, [r.text for r in ins.tree.rules]),
+            "doctrine_tree_model_id": ins.tree.model_id,
+            "strong_cells": strong.to_dict(),
+            "timeline": book.doctrine_timeline(wf.trees),
+        }
+        with stage(f"{a} prophecy"):
+            out["prophecy"][a] = book.prophecy_test(cells, ohlcv[a], funding[a], asset=a,
+                                                    n_null=n_prophecy).to_dict()
+    out["meta"] = {
+        "disclaimer": report.DISCLAIMER,
+        "label": MACHINE_DEV_LABEL,
+        "period": {"name": "dev", "start_utc": "2020-01-01T00:00:00Z", "end_utc_exclusive": "2024-01-01T00:00:00Z"},
+        "n_null": int(n_null), "n_strong": int(n_strong), "n_prophecy": int(n_prophecy),
+        "preregistration": "docs/preregistration-2026-12-02-machine.md",
+        "constants": {
+            "SILENT_MIN_DAYS": book.SILENT_MIN_DAYS, "STRONG_ABS_T": book.STRONG_ABS_T,
+            "MIN_SHIFT_DAYS": book.MIN_SHIFT_DAYS, "MAX_SHIFT_CORRELATION": report.MAX_SHIFT_CORRELATION,
+            "PROPHECY_ALPHA": "1/20", "REPORT_BASE_SEED": report.REPORT_BASE_SEED,
+            "MACHINE_TREE_SEED": machine.MACHINE_TREE_SEED,
+        },
+        "seed_keys": {a: list(book.book_keys(a)) for a in ohlcv},
+        "family": {"keys": list(report.DEFAULT_FAMILY), "m": len(report.DEFAULT_FAMILY)},
+        "versions": {"numpy": np.__version__, "pandas": pd.__version__, "sklearn": machine.SKLEARN_VERSION},
+    }
+    return out
+
+
+def _cmd_machine_dev(args: argparse.Namespace) -> int:
+    """The Machine, the Book and the prophecy on the Development period (loads only [DEV_START, DEV_END))."""
+    import json
+    from datetime import date, timedelta
+
+    from astral_autopsy import machine, market, report, sky, sky_ephemeris
+
+    if _log.getEffectiveLevel() > logging.INFO:
+        _log.setLevel(logging.INFO)
+    try:
+        stamp = date.fromisoformat(args.date).isoformat()
+    except ValueError:
+        _log.error("--date %r must be an ISO date YYYY-MM-DD", args.date)
+        return 2
+    try:
+        target = _check_out_path(Path(args.out_dir) / f"machine-dev-{stamp}.json")
+    except ValueError as exc:
+        _log.error("%s", exc)
+        return 2
+    t0, t1 = market.DEV_START, market.DEV_END
+    ohlcv, funding = {}, {}
+    try:
+        for sym in market.SYMBOLS:
+            _log.info("loading %s development candles and funding", sym)
+            ohlcv[sym] = market.load_ohlcv(sym, t0, t1, data_root=args.data_root)
+            funding[sym] = market.daily_funding(market.load_funding(sym, t0, t1, data_root=args.data_root), t0, t1)
+    except Exception as exc:  # any loader failure: no partial output
+        _log.error("market data could not be loaded: %s", exc)
+        return 3
+    timer = _StageTimer()
+    with timer("sky"):
+        eph = sky_ephemeris.load_ephemeris()
+        days = report.dev_days()
+        margin = timedelta(days=machine.ECLIPSE_MARGIN_DAYS)
+        first_tau = days[0].to_pydatetime() + timedelta(days=1)
+        last_tau = days[-1].to_pydatetime() + timedelta(days=1)
+        events = sky.detect(eph, first_tau - margin, last_tau + margin)
+        X = machine.sky_features(eph, days, events)
+        lons = machine.decision_longitudes(eph, days)
+    payload = machine_dev_payload(ohlcv=ohlcv, funding=funding, X=X, longitudes=lons, timer=timer)
+    payload["meta"]["stage_seconds"] = {name: round(s, 1) for name, s in timer.stages}
+    _write_atomic(target, json.dumps(payload, sort_keys=True, indent=1, allow_nan=False) + "\n")
+    _log.info("wrote %s in %.1f s", target, timer.total())
+    return 0
+
+
+def _add_machine_dev(subparsers: argparse._SubParsersAction) -> None:
+    p = subparsers.add_parser(
+        "machine-dev",
+        help="the Machine, the Book of the Machine and the prophecy test on 2020-2023; never touches the test period",
+    )
+    p.add_argument("--date", required=True, help="run date YYYY-MM-DD for the file name (never read from the clock)")
+    p.add_argument("--out-dir", default="results", help="directory of machine-dev-<date>.json (default: results)")
+    p.add_argument("--data-root", default=None, help="market data root (default: the market module's resolution)")
+    p.set_defaults(func=_cmd_machine_dev)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m astral_autopsy",
@@ -255,6 +416,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_sample(subparsers)
     _add_dev_report(subparsers)
     _add_build(subparsers)
+    _add_machine_dev(subparsers)
     return parser
 
 
