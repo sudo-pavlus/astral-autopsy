@@ -1,0 +1,286 @@
+# Menu of sky states (act 5b, "Your own belief"). PRE-REGISTERED, descriptive only.
+#
+# Committed on 2026-12-03 before any menu code ran and before any menu result existed. The 12 Astrologer and
+# Machine tests and their test-period results were already known; the menu was specified on 2026-12-01
+# (.kiro/specs/menu/) before any result. Combos are never in the Holm family and never receive a verdict.
+# Selection rule for the "best of the menu" scene and the test-period block: docs/preregistration-2026-12-03-menu.md
+# Not financial advice. Paper trading only.
+
+version: 1
+preregistered_on: "2026-12-03"
+n_null: 500
+orb_deg: 3.0
+min_active_days: 10
+mappings: [long-in, short-in, long-in-short-out, short-in-long-out]
+states:
+  - id: waxing-moon
+    group: moon
+    label: "Waxing Moon"
+    help_text: "From each New Moon until the next Full Moon, about two weeks of every month."
+    from_to:
+      - {from: {kind: moon_phase, subtype: new}, to: {kind: moon_phase, subtype: full}}
+  - id: waning-moon
+    group: moon
+    label: "Waning Moon"
+    help_text: "From each Full Moon until the next New Moon."
+    complement_of: waxing-moon
+    from_to:
+      - {from: {kind: moon_phase, subtype: full}, to: {kind: moon_phase, subtype: new}}
+  - id: moon-new-to-first-quarter
+    group: moon
+    label: "New Moon to first quarter"
+    help_text: "From each New Moon until the next first-quarter Moon, about a week."
+    from_to:
+      - {from: {kind: moon_phase, subtype: new}, to: {kind: moon_phase, subtype: first_quarter}}
+  - id: moon-first-quarter-to-full
+    group: moon
+    label: "First quarter to Full Moon"
+    help_text: "From each first-quarter Moon until the next Full Moon."
+    from_to:
+      - {from: {kind: moon_phase, subtype: first_quarter}, to: {kind: moon_phase, subtype: full}}
+  - id: moon-full-to-last-quarter
+    group: moon
+    label: "Full Moon to last quarter"
+    help_text: "From each Full Moon until the next last-quarter Moon."
+    from_to:
+      - {from: {kind: moon_phase, subtype: full}, to: {kind: moon_phase, subtype: last_quarter}}
+  - id: moon-last-quarter-to-new
+    group: moon
+    label: "Last quarter to New Moon"
+    help_text: "From each last-quarter Moon until the next New Moon."
+    from_to:
+      - {from: {kind: moon_phase, subtype: last_quarter}, to: {kind: moon_phase, subtype: new}}
+  - id: bright-moon
+    group: moon
+    label: "Bright half of the month"
+    help_text: "The bright half of the month: from each first-quarter Moon until the next last-quarter Moon."
+    from_to:
+      - {from: {kind: moon_phase, subtype: first_quarter}, to: {kind: moon_phase, subtype: last_quarter}}
+  - id: dark-moon
+    group: moon
+    label: "Dark half of the month"
+    help_text: "The dark half of the month: from each last-quarter Moon until the next first-quarter Moon."
+    complement_of: bright-moon
+    from_to:
+      - {from: {kind: moon_phase, subtype: last_quarter}, to: {kind: moon_phase, subtype: first_quarter}}
+  - id: new-moon-days
+    group: moon
+    label: "Days of the New Moon"
+    help_text: "Days whose close is within 24 hours of a New Moon."
+    around: {event: {kind: moon_phase, subtype: new}, days_before: 1, days_after: 1}
+  - id: full-moon-days
+    group: moon
+    label: "Days of the Full Moon"
+    help_text: "Days whose close is within 24 hours of a Full Moon."
+    around: {event: {kind: moon_phase, subtype: full}, days_before: 1, days_after: 1}
+  - id: mercury-retrograde
+    group: mercury
+    label: "Mercury retrograde"
+    help_text: "While Mercury appears to move backward against the stars, three to four times a year for about three weeks."
+    from_to:
+      - {from: {kind: mercury_retrograde, subtype: start}, to: {kind: mercury_retrograde, subtype: end}}
+  - id: mercury-direct
+    group: mercury
+    label: "Mercury direct"
+    help_text: "Whenever Mercury is not retrograde."
+    complement_of: mercury-retrograde
+    from_to:
+      - {from: {kind: mercury_retrograde, subtype: end}, to: {kind: mercury_retrograde, subtype: start}}
+  - id: mercury-stations
+    group: mercury
+    label: "Mercury stations"
+    help_text: "Days whose close is within 3 days (72 hours) of a Mercury station, when it seems to stand still."
+    around: {event: {kind: mercury_retrograde}, days_before: 3, days_after: 3}
+  - id: venus-retrograde
+    group: planets
+    label: "Venus retrograde"
+    help_text: "Days on which Venus's position along the zodiac moved backward since the previous day; this happens about every year and a half, for about six weeks."
+    retrograde: venus
+  - id: mars-retrograde
+    group: planets
+    label: "Mars retrograde"
+    help_text: "Days on which Mars's position along the zodiac moved backward since the previous day; this happens about every two years, for about two and a half months."
+    retrograde: mars
+  - id: jupiter-retrograde
+    group: planets
+    label: "Jupiter retrograde"
+    help_text: "Days on which Jupiter's position along the zodiac moved backward since the previous day; this happens every year, for about four months."
+    retrograde: jupiter
+  - id: saturn-retrograde
+    group: planets
+    label: "Saturn retrograde"
+    help_text: "Days on which Saturn's position along the zodiac moved backward since the previous day; this happens every year, for about four months."
+    retrograde: saturn
+  - id: uranus-retrograde
+    group: planets
+    label: "Uranus retrograde"
+    help_text: "Days on which Uranus's position along the zodiac moved backward since the previous day; this happens every year, for about five months."
+    retrograde: uranus
+  - id: neptune-retrograde
+    group: planets
+    label: "Neptune retrograde"
+    help_text: "Days on which Neptune's position along the zodiac moved backward since the previous day; this happens every year, for about five months."
+    retrograde: neptune
+  - id: pluto-retrograde
+    group: planets
+    label: "Pluto retrograde"
+    help_text: "Days on which Pluto's position along the zodiac moved backward since the previous day; this happens every year, for about five months."
+    retrograde: pluto
+  - id: lunar-eclipse-window
+    group: eclipses
+    label: "Lunar eclipse window"
+    help_text: "From 3 days (72 hours) before to 3 days after each lunar eclipse, endpoints included. Eclipses are predicted years ahead, so this is not hindsight."
+    around: {event: {kind: lunar_eclipse}, days_before: 3, days_after: 3}
+  - id: venus-jupiter-conjunction
+    group: aspects
+    label: "Venus and Jupiter conjunct"
+    help_text: "While Venus and Jupiter are within the orb of the same zodiac degree."
+    while_aspect: {bodies: [venus, jupiter], angles: [0]}
+  - id: venus-jupiter-harmonious
+    group: aspects
+    label: "Venus and Jupiter in harmony"
+    help_text: "While Venus and Jupiter are within the orb of a sextile (60 degrees) or trine (120 degrees)."
+    while_aspect: {bodies: [venus, jupiter], angles: [60, 120]}
+  - id: venus-jupiter-hard
+    group: aspects
+    label: "Venus and Jupiter in a hard aspect"
+    help_text: "While Venus and Jupiter are within the orb of a square (90 degrees) or opposition (180 degrees)."
+    while_aspect: {bodies: [venus, jupiter], angles: [90, 180]}
+  - id: mars-saturn-conjunction
+    group: aspects
+    label: "Mars and Saturn conjunct"
+    help_text: "While Mars and Saturn are within the orb of the same zodiac degree."
+    while_aspect: {bodies: [mars, saturn], angles: [0]}
+  - id: mars-saturn-harmonious
+    group: aspects
+    label: "Mars and Saturn in harmony"
+    help_text: "While Mars and Saturn are within the orb of a sextile (60 degrees) or trine (120 degrees)."
+    while_aspect: {bodies: [mars, saturn], angles: [60, 120]}
+  - id: mars-saturn-hard
+    group: aspects
+    label: "Mars and Saturn in a hard aspect"
+    help_text: "While Mars and Saturn are within the orb of a square (90 degrees) or opposition (180 degrees)."
+    while_aspect: {bodies: [mars, saturn], angles: [90, 180]}
+  - id: jupiter-saturn-conjunction
+    group: aspects
+    label: "Jupiter and Saturn conjunct"
+    help_text: "While Jupiter and Saturn are within the orb of the same zodiac degree (the Great Conjunction of December 2020 is the only one in 2020 to 2023)."
+    while_aspect: {bodies: [jupiter, saturn], angles: [0]}
+  - id: sun-fire
+    group: sun_signs
+    label: "Sun in fire signs"
+    help_text: "While the Sun is in a fire sign (Aries, Leo, Sagittarius); about three months a year."
+    from_to:
+      - {from: {kind: sun_ingress, subtype: aries}, to: {kind: sun_ingress, subtype: taurus}}
+      - {from: {kind: sun_ingress, subtype: leo}, to: {kind: sun_ingress, subtype: virgo}}
+      - {from: {kind: sun_ingress, subtype: sagittarius}, to: {kind: sun_ingress, subtype: capricorn}}
+  - id: sun-earth
+    group: sun_signs
+    label: "Sun in earth signs"
+    help_text: "While the Sun is in a earth sign (Taurus, Virgo, Capricorn); about three months a year."
+    from_to:
+      - {from: {kind: sun_ingress, subtype: taurus}, to: {kind: sun_ingress, subtype: gemini}}
+      - {from: {kind: sun_ingress, subtype: virgo}, to: {kind: sun_ingress, subtype: libra}}
+      - {from: {kind: sun_ingress, subtype: capricorn}, to: {kind: sun_ingress, subtype: aquarius}}
+  - id: sun-air
+    group: sun_signs
+    label: "Sun in air signs"
+    help_text: "While the Sun is in a air sign (Gemini, Libra, Aquarius); about three months a year."
+    from_to:
+      - {from: {kind: sun_ingress, subtype: gemini}, to: {kind: sun_ingress, subtype: cancer}}
+      - {from: {kind: sun_ingress, subtype: libra}, to: {kind: sun_ingress, subtype: scorpio}}
+      - {from: {kind: sun_ingress, subtype: aquarius}, to: {kind: sun_ingress, subtype: pisces}}
+  - id: sun-water
+    group: sun_signs
+    label: "Sun in water signs"
+    help_text: "While the Sun is in a water sign (Cancer, Scorpio, Pisces); about three months a year."
+    from_to:
+      - {from: {kind: sun_ingress, subtype: cancer}, to: {kind: sun_ingress, subtype: leo}}
+      - {from: {kind: sun_ingress, subtype: scorpio}, to: {kind: sun_ingress, subtype: sagittarius}}
+      - {from: {kind: sun_ingress, subtype: pisces}, to: {kind: sun_ingress, subtype: aries}}
+  - id: sun-cardinal
+    group: sun_signs
+    label: "Sun in cardinal signs"
+    help_text: "While the Sun is in a cardinal sign (Aries, Cancer, Libra, Capricorn); about four months a year."
+    from_to:
+      - {from: {kind: sun_ingress, subtype: aries}, to: {kind: sun_ingress, subtype: taurus}}
+      - {from: {kind: sun_ingress, subtype: cancer}, to: {kind: sun_ingress, subtype: leo}}
+      - {from: {kind: sun_ingress, subtype: libra}, to: {kind: sun_ingress, subtype: scorpio}}
+      - {from: {kind: sun_ingress, subtype: capricorn}, to: {kind: sun_ingress, subtype: aquarius}}
+  - id: sun-fixed
+    group: sun_signs
+    label: "Sun in fixed signs"
+    help_text: "While the Sun is in a fixed sign (Taurus, Leo, Scorpio, Aquarius); about four months a year."
+    from_to:
+      - {from: {kind: sun_ingress, subtype: taurus}, to: {kind: sun_ingress, subtype: gemini}}
+      - {from: {kind: sun_ingress, subtype: leo}, to: {kind: sun_ingress, subtype: virgo}}
+      - {from: {kind: sun_ingress, subtype: scorpio}, to: {kind: sun_ingress, subtype: sagittarius}}
+      - {from: {kind: sun_ingress, subtype: aquarius}, to: {kind: sun_ingress, subtype: pisces}}
+  - id: sun-mutable
+    group: sun_signs
+    label: "Sun in mutable signs"
+    help_text: "While the Sun is in a mutable sign (Gemini, Virgo, Sagittarius, Pisces); about four months a year."
+    from_to:
+      - {from: {kind: sun_ingress, subtype: gemini}, to: {kind: sun_ingress, subtype: cancer}}
+      - {from: {kind: sun_ingress, subtype: virgo}, to: {kind: sun_ingress, subtype: libra}}
+      - {from: {kind: sun_ingress, subtype: sagittarius}, to: {kind: sun_ingress, subtype: capricorn}}
+      - {from: {kind: sun_ingress, subtype: pisces}, to: {kind: sun_ingress, subtype: aries}}
+  - id: moon-fire
+    group: moon_signs
+    label: "Moon in fire signs"
+    help_text: "While the Moon is in a fire sign (Aries, Leo, Sagittarius); the Moon changes sign every two to three days."
+    from_to:
+      - {from: {kind: moon_sign_ingress, subtype: aries}, to: {kind: moon_sign_ingress, subtype: taurus}}
+      - {from: {kind: moon_sign_ingress, subtype: leo}, to: {kind: moon_sign_ingress, subtype: virgo}}
+      - {from: {kind: moon_sign_ingress, subtype: sagittarius}, to: {kind: moon_sign_ingress, subtype: capricorn}}
+  - id: moon-earth
+    group: moon_signs
+    label: "Moon in earth signs"
+    help_text: "While the Moon is in a earth sign (Taurus, Virgo, Capricorn); the Moon changes sign every two to three days."
+    from_to:
+      - {from: {kind: moon_sign_ingress, subtype: taurus}, to: {kind: moon_sign_ingress, subtype: gemini}}
+      - {from: {kind: moon_sign_ingress, subtype: virgo}, to: {kind: moon_sign_ingress, subtype: libra}}
+      - {from: {kind: moon_sign_ingress, subtype: capricorn}, to: {kind: moon_sign_ingress, subtype: aquarius}}
+  - id: moon-air
+    group: moon_signs
+    label: "Moon in air signs"
+    help_text: "While the Moon is in a air sign (Gemini, Libra, Aquarius); the Moon changes sign every two to three days."
+    from_to:
+      - {from: {kind: moon_sign_ingress, subtype: gemini}, to: {kind: moon_sign_ingress, subtype: cancer}}
+      - {from: {kind: moon_sign_ingress, subtype: libra}, to: {kind: moon_sign_ingress, subtype: scorpio}}
+      - {from: {kind: moon_sign_ingress, subtype: aquarius}, to: {kind: moon_sign_ingress, subtype: pisces}}
+  - id: moon-water
+    group: moon_signs
+    label: "Moon in water signs"
+    help_text: "While the Moon is in a water sign (Cancer, Scorpio, Pisces); the Moon changes sign every two to three days."
+    from_to:
+      - {from: {kind: moon_sign_ingress, subtype: cancer}, to: {kind: moon_sign_ingress, subtype: leo}}
+      - {from: {kind: moon_sign_ingress, subtype: scorpio}, to: {kind: moon_sign_ingress, subtype: sagittarius}}
+      - {from: {kind: moon_sign_ingress, subtype: pisces}, to: {kind: moon_sign_ingress, subtype: aries}}
+  - id: moon-cardinal
+    group: moon_signs
+    label: "Moon in cardinal signs"
+    help_text: "While the Moon is in a cardinal sign (Aries, Cancer, Libra, Capricorn); the Moon changes sign every two to three days."
+    from_to:
+      - {from: {kind: moon_sign_ingress, subtype: aries}, to: {kind: moon_sign_ingress, subtype: taurus}}
+      - {from: {kind: moon_sign_ingress, subtype: cancer}, to: {kind: moon_sign_ingress, subtype: leo}}
+      - {from: {kind: moon_sign_ingress, subtype: libra}, to: {kind: moon_sign_ingress, subtype: scorpio}}
+      - {from: {kind: moon_sign_ingress, subtype: capricorn}, to: {kind: moon_sign_ingress, subtype: aquarius}}
+  - id: moon-fixed
+    group: moon_signs
+    label: "Moon in fixed signs"
+    help_text: "While the Moon is in a fixed sign (Taurus, Leo, Scorpio, Aquarius); the Moon changes sign every two to three days."
+    from_to:
+      - {from: {kind: moon_sign_ingress, subtype: taurus}, to: {kind: moon_sign_ingress, subtype: gemini}}
+      - {from: {kind: moon_sign_ingress, subtype: leo}, to: {kind: moon_sign_ingress, subtype: virgo}}
+      - {from: {kind: moon_sign_ingress, subtype: scorpio}, to: {kind: moon_sign_ingress, subtype: sagittarius}}
+      - {from: {kind: moon_sign_ingress, subtype: aquarius}, to: {kind: moon_sign_ingress, subtype: pisces}}
+  - id: moon-mutable
+    group: moon_signs
+    label: "Moon in mutable signs"
+    help_text: "While the Moon is in a mutable sign (Gemini, Virgo, Sagittarius, Pisces); the Moon changes sign every two to three days."
+    from_to:
+      - {from: {kind: moon_sign_ingress, subtype: gemini}, to: {kind: moon_sign_ingress, subtype: cancer}}
+      - {from: {kind: moon_sign_ingress, subtype: virgo}, to: {kind: moon_sign_ingress, subtype: libra}}
+      - {from: {kind: moon_sign_ingress, subtype: sagittarius}, to: {kind: moon_sign_ingress, subtype: capricorn}}
+      - {from: {kind: moon_sign_ingress, subtype: pisces}, to: {kind: moon_sign_ingress, subtype: aries}}
