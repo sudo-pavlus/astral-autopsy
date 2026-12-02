@@ -118,7 +118,19 @@ Görüntüler `docs/screenshots/design/03-*.jpg` dosyalarında.
   0.050.
 - **Süre:** `machine-dev` 272 saniye sürdü (bütçe 12 dakika); her null yaklaşık 65 saniye.
 
-## Açık sorular
+## Açık soruların kararları (2026-12-02, `docs/decisions-2026-12-02-machine-open.md`)
+
+Sahip bu üç kararı orkestratöre bıraktı:
+
+1. **Kehanet null'u:** izin verilen 671 dairesel kaydırmanın tamamı kullanılıyor; en küçük olası p 1/672.
+   - Bu, ön kayıttaki N = 1000'den bir sapma ve geliştirme sonucu görüldükten **sonra** belgelendi.
+   - Tam sayım, 1000 rastgele çekilişten daha katı.
+   - Sonuç buna bağlı değil: kehanet iki varlıkta da 0.05'ten çok uzak kaldı.
+2. **Conviction:** kalıcı olarak yalnızca tanımlayıcı; testi ve ailesi yok, hiçbir hükme girmiyor. Sonuçlar
+   görüldükten sonra test eklemek "çatallanan yol" olurdu.
+3. **Yaprak uyuşmazlığı:** açık kalıyor; koruma ve stres testi yerinde.
+
+## Açık sorular (kayıt için; yukarıda karara bağlandı)
 
 1. **Kehanetin null boyutu:** ön kayıt N = 1000 diyor. Ama 730 günlük bir seride yalnızca 671 izinli dairesel kaydırma
    var. Raporun mevcut kuralı bu durumda kaydırmaların hepsini birer kez kullanıyor (`circular_shift_exhaustive`).
