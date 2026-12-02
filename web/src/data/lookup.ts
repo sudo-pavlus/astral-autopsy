@@ -34,6 +34,24 @@ export function chancePath(ruleId: string, asset: Asset, mode: Mode): string {
   return `chance/astrologer/${ruleId}/${asset}-${mode}.json`;
 }
 
+/** The Machine's walk-forward run file (export R27). The caller checks `loader.has()`. */
+export function machineRunPath(asset: Asset, mode: Mode): string {
+  return `runs/machine/${asset}-${mode}.json`;
+}
+
+/** The Machine's Chance file at 1x (export R27). The caller checks `loader.has()`. */
+export function machineChancePath(asset: Asset, mode: Mode): string {
+  return `chance/machine/${asset}-${mode}.json`;
+}
+
+/** The act-3 file of the Machine (export R27). */
+export const MACHINE_ACT3_PATH = "machine/act3.json";
+
+/** Chance file of a certificate's Test, by its oracle. */
+export function chancePathFor(c: Pick<Certificate, "oracle" | "rule_id" | "asset" | "mode">): string {
+  return c.oracle === "machine" ? machineChancePath(c.asset, c.mode) : chancePath(c.rule_id, c.asset, c.mode);
+}
+
 /** A moon phase name from sky/index.json, which may be an `{id, name}` object or a string. */
 export function phaseLabel(entry: MoonPhaseName | undefined): string | undefined {
   if (entry === undefined) return undefined;

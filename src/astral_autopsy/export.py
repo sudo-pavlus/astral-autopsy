@@ -65,6 +65,8 @@ SCHEMA_RUN = "astral-autopsy/run"
 SCHEMA_CHANCE = "astral-autopsy/chance"
 SCHEMA_VERDICTS = "astral-autopsy/verdicts"
 SCHEMA_SKY_CHART = "astral-autopsy/sky-chart"
+SCHEMA_MACHINE_ACT3 = "astral-autopsy/machine-act3"
+MACHINE_ACT3_PATH = "machine/act3.json"
 # The d3-celestial licence travels as plain text next to the chart (BSD-3-Clause, clause 2). It is the
 # only Data file that is not JSON: it has no envelope, and its bytes are the catalogue's LICENSE file.
 SCHEMA_LICENCE = "astral-autopsy/licence-text"
@@ -112,6 +114,11 @@ BUDGETS: tuple[tuple[str, int, int], ...] = (
     (r"verdicts\.json", 80, 20),
     (r"sky/chart\.json", 91, 19),
     (r"sky/LICENSE-d3-celestial\.txt", 2, 1),
+    # The Machine (design R27): set from the first real Machine export, measured size plus 25 %, rounded up to
+    # the next KB (largest measured: run 150 762 / 14 819 B, Chance 114 697 / 33 830 B, act 3 110 026 / 21 825 B).
+    (r"runs/machine/[^/]+\.json", 185, 19),
+    (r"chance/machine/[^/]+\.json", 141, 42),
+    (r"machine/act3\.json", 135, 27),
 )
 GZIP_LEVEL = 6
 
@@ -130,6 +137,12 @@ AVAILABILITY: Mapping[str, str] = {
     "astrologer": "built", "chance_astrologer": "built", "verdicts": "built",
     "machine": "not_built", "chance_machine": "not_built", "menu": "not_built", "conviction": "not_built",
 }
+# With the Machine's development results (design R27): its runs, its Chance and the act-3 file exist.
+AVAILABILITY_MACHINE: Mapping[str, str] = {
+    **AVAILABILITY, "machine": "built", "chance_machine": "built", "machine_act3": "built",
+}
+MACHINE_NAME = "The Machine"
+MACHINE_RULE_ID = "machine"  # == machine.MACHINE_RULE_ID (the machine module is imported lazily: sklearn is heavy)
 
 ASSET_NAMES: Mapping[str, str] = {"BTCUSDT": "Bitcoin (BTCUSDT)", "ETHUSDT": "Ether (ETHUSDT)"}
 
@@ -150,6 +163,21 @@ def rule_name(rule_id: str) -> str:
         return RULE_NAMES[rule_id]
     words = rule_id.replace("-", " ")
     return words[:1].upper() + words[1:]
+
+
+def oracle_rule_name(oracle: str, rule_id: str) -> str:
+    """Display name of a Test's rule: "The Machine" for the Machine, else :func:`rule_name`."""
+    return MACHINE_NAME if oracle == "machine" else rule_name(rule_id)
+
+
+def machine_reason(reason_id: Any) -> dict[str, Any] | None:
+    """``{"model_id", "leaf"}`` of a Machine reason id ``machine_leaf:<model id>:<leaf>`` (None for none)."""
+    if not isinstance(reason_id, str):
+        return None
+    parts = reason_id.split(":")
+    if len(parts) != 3 or parts[0] != "machine_leaf":
+        raise ValueError(f"not a Machine reason id: {reason_id!r}")
+    return {"model_id": parts[1], "leaf": int(parts[2])}
 SIGN_NAMES = tuple(s.capitalize() for s in sky.SIGNS)
 BODY_NAMES = {b: b.capitalize() for b in sky.SUPPORTED_BODIES}
 MOON_PHASE_NAMES = (
@@ -183,7 +211,8 @@ class BuildConfig:
     stake_usdt: int = 10000  # == engine.DEFAULT_INITIAL_EQUITY
     rules_path: str = "rules/astrologer.yaml"
     sources_path: str = "docs/astrologer-sources.md"
-    reference_report: str | None = "results/dev-report-2026-12-01.json"
+    reference_report: str | None = "results/dev-report-2026-12-02.json"
+    machine_results: str | None = "results/machine-dev-2026-12-02.json"
 
     @property
     def start(self) -> datetime:
@@ -245,6 +274,26 @@ class SkyChartInputs:
 
 
 @dataclass(frozen=True)
+class MachineInputs:
+    """The Machine's development results for the export (design R27); no ephemeris, no file handle.
+
+    ``payload`` is the committed ``machine-dev`` JSON (walk-forward, in-sample tree, Book, prophecy);
+    the frames and codes below were regenerated from the sky through the machine module in
+    ``collect_inputs`` and checked there against the payload's stored codes. ``cloud_codes`` holds, per
+    ``"<asset>|<mode>"``, the position codes (n, T) of the first n Null draws of that Test, in drawn
+    order (the same draws whose Sharpe values the report stores).
+    """
+
+    payload: Mapping[str, Any]
+    sha256: str
+    path: str
+    positions: Mapping[str, pd.DataFrame]
+    in_sample_positions: Mapping[str, pd.DataFrame]
+    cloud_codes: Mapping[str, np.ndarray]
+    sklearn_version: str
+
+
+@dataclass(frozen=True)
 class BuildInputs:
     """Everything ``build_files`` needs; no ephemeris and no file handles (design "Public API")."""
 
@@ -267,17 +316,34 @@ class BuildInputs:
     ephemeris_sha256: str
     versions: Mapping[str, str]
     sky_chart: SkyChartInputs | None = None
+    machine: MachineInputs | None = None
 
     @property
     def stake(self) -> float:
         return float(self.config.stake_usdt)
 
+    def machine_verdicts(self) -> tuple[report.Verdict, ...]:
+        """The Machine's dev Verdicts (family fields applied) as ``report.Verdict`` values."""
+        return tuple(verdict_from_dict(d) for d in self.dev_report.machine_verdicts)
+
+    def all_verdicts(self) -> tuple[report.Verdict, ...]:
+        return tuple(self.dev_report.verdicts) + self.machine_verdicts()
+
     def verdict(self, rule_id: str, asset: str, mode: str, leverage: int = 1) -> report.Verdict:
-        key = report.test_key("astrologer", rule_id, asset, mode, leverage, "dev", "direction")
-        for v in self.dev_report.verdicts:
+        oracle = "machine" if rule_id == MACHINE_RULE_ID else "astrologer"
+        key = report.test_key(oracle, rule_id, asset, mode, leverage, "dev", "direction")
+        for v in self.all_verdicts() if oracle == "machine" else self.dev_report.verdicts:
             if v.test_key == key:
                 return v
         raise KeyError(f"no Verdict for {key}")
+
+    def frame(self, rule_id: str, asset: str) -> pd.DataFrame:
+        """The Positions frame of a rule (or of the Machine's walk-forward) on an asset."""
+        if rule_id == MACHINE_RULE_ID:
+            if self.machine is None:
+                raise KeyError("the Machine is not part of these inputs")
+            return self.machine.positions[asset]
+        return self.positions[(rule_id, asset)]
 
     def pair_orbs(self) -> dict[tuple[str, str], float]:
         out: dict[tuple[str, str], float] = {}
@@ -286,6 +352,34 @@ class BuildInputs:
                 if isinstance(w, rules.AspectWindow):
                     out.setdefault(tuple(w.bodies), float(w.orb_deg))
         return out
+
+
+def verdict_from_dict(d: Mapping[str, Any]) -> report.Verdict:
+    """A ``report.Verdict`` from its ``to_dict()`` form (the Machine's Verdicts arrive as dicts, report Req 11).
+
+    Every field is copied; nothing is recomputed. ``summary()`` of the rebuilt null equals the stored one
+    because the Sharpe values round-trip exactly through JSON.
+    """
+    n, det = d["null"], d["detection"]
+    null = report.NullResult(
+        method=n["method"], sharpes=report._ro(np.asarray(n["sharpes"], dtype=np.float64)),
+        offsets=report._ro(np.asarray(n["offsets"], dtype=np.int64)), n_admissible=int(n["n_admissible"]),
+        n_liquidated=int(n["n_liquidated"]), min_shift_days=int(n["min_shift_days"]),
+        max_shift_correlation=n["max_shift_correlation"], details=n.get("details"),
+    )
+    detection = report.DetectionLimits(
+        n_active=int(det["n_active"]), sigma_asset=det["sigma_asset"], mde_analytic=det["mde_analytic"],
+        m=int(det["m"]), k_max=int(det["k_max"]), s_star=det["s_star"], null_median=det["null_median"],
+        sd_real=det["sd_real"], mde_perm=det["mde_perm"], headline=det["headline"], reasons=tuple(det["reasons"]),
+    )
+    return report.Verdict(
+        test_key=d["test_key"], oracle=d["oracle"], rule_id=d["rule_id"], asset=d["asset"], mode=d["mode"],
+        leverage=int(d["leverage"]), period=d["period"], question=d["question"], dev=dict(d["dev"]), null=null,
+        p=float(d["p"]), k=int(d["k"]), n_null=int(d["n_null"]), beats=int(d["beats"]), rank_pct=d["rank_pct"],
+        in_family=bool(d["in_family"]), p_holm=d["p_holm"], holm_pass=d["holm_pass"], detection=detection,
+        buy_and_hold=d["buy_and_hold"], untestable=bool(d["untestable"]), untestable_reason=d["untestable_reason"],
+        warnings=tuple(d["warnings"]), status=d["status"],
+    )
 
 
 def _normalise(v: Any) -> Any:
@@ -716,6 +810,57 @@ _T: Mapping[str, str] = {
     "seance_synthetic_short": f"{{A}} and {{B}} lean toward a {{subtype}} but never touch{ELLIPSIS} still the spirits counsel selling.",
     "seance_none_long": "Something stirs in the heavens" + _BUY,
     "seance_none_short": "Something stirs in the heavens" + _SELL,
+    # ---- the Machine (design R27)
+    "seance_machine_long": "The Machine reads its own horoscope in the sky" + _BUY,
+    "seance_machine_short": "The Machine reads its own horoscope in the sky" + _SELL,
+    "verdict_dev_fail_machine": (
+        "Cause of death: chance. From {y0} to {y1}, the chance that a fake machine (the same training on price "
+        "moves rotated out of line with the sky) does at least as well (its one-sided p against Chance) is {p}. "
+        "Because {m} pre-registered tests were run, the bar is raised (the Holm correction): the corrected "
+        "p = {p_holm}, and it needed to be below 0.05. An oracle that fails the development stage cannot be "
+        "alive, whatever the sealed test period shows."
+    ),
+    "verdict_spot_mapped_machine": " In spot mode its SHORT days are held FLAT.",
+    "rank_machine": (
+        "Its score for steady gains (Sharpe ratio) of {S} beats {beats} of {n} fake machines (the same training "
+        "on rotated price moves); the middle fake machine scores {med}."
+    ),
+    "short_family_machine": (
+        "It beat {beats} of {n} fake machines. Chance a fake does as well: p = {p}; with the higher bar for "
+        "many tests (Holm): {p_holm}, which must be under 0.05 to pass."
+    ),
+    "short_descriptive_machine": (
+        "It beat {beats} of {n} fake machines. Chance a fake does as well: p = {p}, with no higher bar; no verdict."
+    ),
+    "family_machine": (
+        "{m} pre-registered tests share one Holm correction at 0.05: {n_astrologer} Astrologer tests and "
+        "{n_machine} Machine tests."
+    ),
+    "summary_machine_two": "Neither Machine test written down before testing clears the bar.",
+    "summary_machine_many": "None of the {n} Machine tests written down before testing clears the bar.",
+    "summary_machine_tail": (
+        " The smallest p (the chance a fake machine does as well) is {min_p}; with the higher bar for {m} tests "
+        "(Holm), every p is {min_p_holm}. To pass, the corrected p must be under 0.05."
+    ),
+    "summary_machine_tail_some": (
+        " The lowest p (the chance a fake machine does as well) is {min_p}; with the higher bar for {m} tests "
+        "(Holm), the lowest is {min_p_holm}. To pass, the corrected p must be under 0.05."
+    ),
+    "summary_machine_pass": (
+        "{k} of the {n} Machine tests written down before testing clear the higher bar for many tests (Holm) on "
+        "the development years; their sealed years are still unopened."
+    ),
+    "chance_method_machine": (
+        "Chance for the Machine is the same Machine retrained {n} times from scratch, each time with the up-or-down "
+        "labels of every monthly training window rotated by a random number of days (at least {min_shift}, "
+        "wrapping around the window), so that they no longer line up with the sky. Each fake machine trades the "
+        "same prices with the same costs."
+    ),
+    "chance_liquidated_machine": " {n_liq} of the {n} fake machines were liquidated at 1x.",
+    "chance_alt_machine": (
+        "{n_curves} of {n} fake-machine equity curves for the Machine on {asset_name} ({mode}, 1x), one point per "
+        "{step} days, log scale. The Machine's own curve ends at {final}; its Sharpe beats {beats} of {n}."
+    ),
 }
 
 _FORMATTER = string.Formatter()
@@ -776,15 +921,18 @@ def _years_text(cfg: BuildConfig) -> str:
 def certificate_texts(
     status: str, *, rule: str, asset: str, mode: str, S: str, beats: str, n: str, p: str, m: str,
     p_holm: str, med: str, exhaustive: bool, spot_mapped: bool, untestable: bool,
-    cfg: BuildConfig = DEFAULT_BUILD_CONFIG,
+    cfg: BuildConfig = DEFAULT_BUILD_CONFIG, oracle: str = "astrologer",
 ) -> dict[str, str]:
     """heading, cause_label, cause, verdict and rank texts of one certificate (design "Text rules")."""
     an = ASSET_NAMES[asset]
+    mach = oracle == "machine"
     y0, y1 = str(cfg.start.year), str((cfg.end - timedelta(days=1)).year)
     t0 = str(_parse_day(cfg.test_start).year)
     t1 = str((_parse_day(cfg.test_end_exclusive) - timedelta(days=1)).year)
     if untestable:
         rank = _render("rank_untestable")
+    elif mach:
+        rank = _render("rank_machine", S=S, beats=beats, n=n, med=med)
     else:
         rank = _render("rank_exhaustive" if exhaustive else "rank", S=S, beats=beats, n=n, med=med)
     if status == "dev_fail":
@@ -793,7 +941,7 @@ def certificate_texts(
             "cause_label": _render("cause_label_dev_fail"),
             "cause": _render("cause_dev_fail"),
             "verdict": _render("verdict_dev_fail_untestable") if untestable else _render(
-                "verdict_dev_fail", y0=y0, y1=y1, p=p, m=m, p_holm=p_holm),
+                "verdict_dev_fail_machine" if mach else "verdict_dev_fail", y0=y0, y1=y1, p=p, m=m, p_holm=p_holm),
         }
     elif status == "dev_pass":
         if untestable:
@@ -810,7 +958,7 @@ def certificate_texts(
         else:
             verdict = _render("verdict_descriptive", p=p)
             if spot_mapped:
-                verdict += _render("verdict_spot_mapped")
+                verdict += _render("verdict_spot_mapped_machine" if mach else "verdict_spot_mapped")
             cause = _render("cause_descriptive")
         out = {
             "heading": _render("heading_descriptive", rule=rule, asset_name=an, mode=mode),
@@ -825,10 +973,14 @@ def certificate_texts(
 
 
 def short_text(*, in_family: bool, untestable: bool, exhaustive: bool, beats: str, n: str, p: str,
-               p_holm: str) -> str:
+               p_holm: str, oracle: str = "astrologer") -> str:
     """``texts.short``: the one line shown on the certificate plate, from the same Display values."""
     if untestable:
         return _render("short_untestable")
+    if oracle == "machine":
+        if in_family and p_holm:
+            return _render("short_family_machine", beats=beats, n=n, p=p, p_holm=p_holm)
+        return _render("short_descriptive_machine", beats=beats, n=n, p=p)
     suffix = "_exhaustive" if exhaustive else ""
     if in_family and p_holm:
         return _render("short_family" + suffix, beats=beats, n=n, p=p, p_holm=p_holm)
@@ -851,11 +1003,27 @@ def detection_text(kind: str | None, *, d: str, n_active: str, m: str) -> str:
     return _render("detection_none")
 
 
-def family_text(*, m: str, n_astrologer: str, n_pending: str) -> str:
-    t = _render("family_first", m=m, n_astrologer=n_astrologer, n_pending=n_pending)
+def family_text(*, m: str, n_astrologer: str, n_pending: str, n_machine: str | None = None) -> str:
+    """The Family sentence. ``n_machine`` (the Machine tests in the Family) defaults to ``n_pending``, the
+    first export's case where every Machine test was pending."""
+    if n_machine is None:
+        t = _render("family_first", m=m, n_astrologer=n_astrologer, n_pending=n_pending)
+    else:
+        t = _render("family_machine", m=m, n_astrologer=n_astrologer, n_machine=n_machine)
     if n_pending != "0":
         t += _render("family_pending")
     return t
+
+
+def machine_summary_text(*, n: str, m: str, n_pass: int, min_p: str | None, min_p_holm: str | None) -> str:
+    """``oracle_summary_text.machine``, plain words first, from the Machine certificates' Display strings."""
+    if n_pass > 0:
+        return _render("summary_machine_pass", k=fmt_int(n_pass), n=n)
+    head = _render("summary_machine_two") if n == "2" else _render("summary_machine_many", n=n)
+    if min_p is None or min_p_holm is None:
+        return head
+    key = "summary_machine_tail" if min_p_holm == fmt_p4(1.0) else "summary_machine_tail_some"
+    return head + _render(key, min_p=min_p, m=m, min_p_holm=min_p_holm)
 
 
 _PHASE_WORDS = {"new": "new phase", "first_quarter": "first quarter", "full": "full phase", "last_quarter": "last quarter"}
@@ -865,6 +1033,8 @@ def seance_text(kind: str | None, subtype: str | None, bodies: Sequence[str], po
     """The séance line of a trade, chosen by its entry reason (kind, subtype, position); no numbers."""
     side = {"LONG": "long", "SHORT": "short"}[position]
     names = [BODY_NAMES.get(b, b) for b in bodies]
+    if kind == "machine":
+        return _render(f"seance_machine_{side}")
     if kind == "moon_phase" and subtype in _PHASE_WORDS:
         if subtype == "last_quarter" and side == "long":
             return _render("seance_wane_long")
@@ -1447,11 +1617,16 @@ def _years_label(start: datetime, end_exclusive: datetime) -> str:
 def _run_dev_block(
     *, rule_id: str, asset: str, mode: str, frame: pd.DataFrame, ohlcv: pd.DataFrame, funding: pd.DataFrame | None,
     leverages: Sequence[int], stake: float, years: str,
-    results: Mapping[int, engine.EngineResult] | None = None,
+    results: Mapping[int, engine.EngineResult] | None = None, name: str | None = None, machine: bool = False,
 ) -> tuple[dict[str, Any], dict[int, engine.EngineResult]]:
-    """The ``dev`` block of a run file (without the untestable fields) and the engine results per leverage."""
+    """The ``dev`` block of a run file (without the untestable fields) and the engine results per leverage.
+
+    ``machine``: the reasons are the Machine's horoscope rules (``machine_leaf:<model id>:<leaf>``), not sky
+    events; a trade then carries ``reason_rule`` ({model_id, leaf}) and null event ids (design R27).
+    """
     idx = ohlcv.index
     T = len(idx)
+    shown = name if name is not None else rule_id
     decision = report.position_codes(frame, "futures")
     codes = report.position_codes(frame, mode)
     held = np.concatenate(([0], codes[:-1])).astype(np.int64)
@@ -1489,8 +1664,14 @@ def _run_dev_block(
             "reason_event_id": _reason(first["entry_reason_event_id"]),
             "exit_reason_event_id": _reason(signal_exit["exit_reason_event_id"]) if signal_exit is not None else None,
         }
-        kind, subtype, bodies = _reason_meta(entry["reason_event_id"])
-        entry["seance_text"] = seance_text(kind, subtype, bodies, entry["position"])
+        if machine:
+            entry["reason_rule"] = machine_reason(entry["reason_event_id"])
+            entry["reason_event_id"] = None
+            entry["exit_reason_event_id"] = None
+            entry["seance_text"] = seance_text("machine", None, (), entry["position"])
+        else:
+            kind, subtype, bodies = _reason_meta(entry["reason_event_id"])
+            entry["seance_text"] = seance_text(kind, subtype, bodies, entry["position"])
         bl: dict[str, Any] = {}
         for L in results:
             tr = by_entry[L].get(s)
@@ -1542,7 +1723,7 @@ def _run_dev_block(
         }
         text = _render("run_summary", L=k, final=final, tr=s["total_return_display"], S=s["sharpe_display"],
                        mdd=s["max_drawdown_display"], trades=fmt_int(s["trade_count"]))
-        a_text = _render("run_alt", rule=rule_id, asset_name=an, mode=mode, L=k, years=years, final=final,
+        a_text = _render("run_alt", rule=shown, asset_name=an, mode=mode, L=k, years=years, final=final,
                          min=extent_display[k][0], max=extent_display[k][1])
         if liq is not None:
             text += _render("run_summary_liquidated", day=liquidation[k]["day"])
@@ -1703,13 +1884,14 @@ def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, An
     med = fmt_sharpe(v.null.summary()["median"]) if not untestable else None
     p = fmt_p(int(v.k), int(v.n_null)) if not untestable else None
     p_holm = fmt_p4(v.p_holm) if v.in_family and v.p_holm is not None else None
-    frame = inputs.positions[(v.rule_id, v.asset)]
+    frame = inputs.frame(v.rule_id, v.asset)
     spot_mapped = bool(v.mode == "spot" and (report.position_codes(frame, "futures") < 0).any())
+    name = oracle_rule_name(v.oracle, v.rule_id)
     texts = certificate_texts(
-        v.status, rule=rule_name(v.rule_id), asset=v.asset, mode=v.mode, S=S, beats=fmt_int(int(v.beats)),
+        v.status, rule=name, asset=v.asset, mode=v.mode, S=S, beats=fmt_int(int(v.beats)),
         n=fmt_int(int(v.n_null)), p=p or "", m=fmt_int(m), p_holm=p_holm or "", med=med or "",
         exhaustive=v.null.method == "circular_shift_exhaustive", spot_mapped=spot_mapped, untestable=untestable,
-        cfg=inputs.config,
+        cfg=inputs.config, oracle=v.oracle,
     )
     d = fmt_detection(value) if value is not None else None
     bar = None
@@ -1719,10 +1901,10 @@ def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, An
     texts["short"] = short_text(
         in_family=bool(v.in_family), untestable=untestable, exhaustive=v.null.method == "circular_shift_exhaustive",
         beats=fmt_int(int(v.beats)), n=fmt_int(int(v.n_null)),
-        p=fmt_p_value(int(v.k), int(v.n_null)) if not untestable else "", p_holm=p_holm or "",
+        p=fmt_p_value(int(v.k), int(v.n_null)) if not untestable else "", p_holm=p_holm or "", oracle=v.oracle,
     )
     return {
-        "test_key": v.test_key, "oracle": v.oracle, "rule_id": v.rule_id, "rule_name": rule_name(v.rule_id),
+        "test_key": v.test_key, "oracle": v.oracle, "rule_id": v.rule_id, "rule_name": name,
         "asset": v.asset, "mode": v.mode,
         "leverage": int(v.leverage), "question": v.question, "in_family": bool(v.in_family), "status": v.status,
         "untestable": untestable, "holm_pass": None if v.holm_pass is None else bool(v.holm_pass), "alive": None,
@@ -1816,21 +1998,37 @@ def holm_bar_sharpe(null_sharpes: Sequence[float] | np.ndarray, m: int, alpha: f
 
 
 def _ordered_verdicts(inputs: BuildInputs) -> list[report.Verdict]:
+    """Family members in Family order, then the descriptive Astrologer Tests (rule file, asset, mode order),
+    then the descriptive Machine Tests (asset, mode order)."""
     fam = inputs.dev_report.family
-    by_key = {v.test_key: v for v in inputs.dev_report.verdicts}
+    allv = inputs.all_verdicts()
+    by_key = {v.test_key: v for v in allv}
     out = [by_key[k] for k in fam.keys if k in by_key]
     rix = {r.id: i for i, r in enumerate(inputs.rule_set.rules)}
     aix = {a: i for i, a in enumerate(inputs.config.assets)}
     mix = {mo: i for i, mo in enumerate(inputs.config.modes)}
-    rest = [v for v in inputs.dev_report.verdicts if v.test_key not in fam.keys]
-    rest.sort(key=lambda v: (rix[v.rule_id], aix[v.asset], mix[v.mode]))
+    rest = [v for v in allv if v.test_key not in fam.keys]
+    rest.sort(key=lambda v: (v.oracle == "machine", rix.get(v.rule_id, len(rix)), aix[v.asset], mix[v.mode]))
     return out + rest
+
+
+def _oracle_summary(certs: Sequence[Mapping[str, Any]], oracle: str) -> tuple[list, int, str | None, str | None]:
+    """(in-family certificates of the oracle, number passing, smallest raw p display, smallest Holm p display)."""
+    fam = [c for c in certs if c["in_family"] and c["oracle"] == oracle]
+    n_pass = sum(1 for c in fam if c["holm_pass"])
+    testable = [c for c in fam if not c["untestable"] and c["notes"]["n_null"]]
+    raw = min(testable, key=lambda c: Fraction(c["notes"]["k"] + 1, c["notes"]["n_null"] + 1), default=None)
+    if raw is None:
+        return fam, n_pass, None, None
+    holm_min = min(Fraction(c["lines"]["p_holm"]) for c in fam if c["lines"]["p_holm"] is not None)
+    return fam, n_pass, fmt_p_value(raw["notes"]["k"], raw["notes"]["n_null"]), fmt_p4(float(holm_min))
 
 
 def _verdicts_payload(inputs: BuildInputs) -> dict[str, Any]:
     fam = inputs.dev_report.family
     m = int(fam.m)
     n_astro = sum(1 for k in fam.keys if k.startswith("astrologer|"))
+    n_mach = sum(1 for k in fam.keys if k.startswith("machine|"))
     n_pend = len(fam.pending)
     certs = [_certificate(inputs, v, m) for v in _ordered_verdicts(inputs)]
     astro = [c for c in certs if c["in_family"] and c["oracle"] == "astrologer"]
@@ -1847,19 +2045,528 @@ def _verdicts_payload(inputs: BuildInputs) -> dict[str, Any]:
         summary = summary_text(n=fmt_int(len(astro)), m=fmt_int(m), min_p=min_p_raw, min_p_holm=min_p_holm)
     else:
         summary = _render("summary_some_pass", k=fmt_int(n_pass), n=fmt_int(len(astro)))
+    texts: dict[str, Any] = {"astrologer": summary, "machine": None}
+    displays: dict[str, Any] = {"astrologer": summary_display}
+    counts: dict[str, Any] = {"astrologer": {"n_tests": len(astro), "n_pass": n_pass}}
+    mfam, m_pass, m_raw, m_holm = _oracle_summary(certs, "machine")
+    if mfam:
+        texts["machine"] = machine_summary_text(n=fmt_int(len(mfam)), m=fmt_int(m), n_pass=m_pass,
+                                                min_p=m_raw if m_pass == 0 else None,
+                                                min_p_holm=m_holm if m_pass == 0 else None)
+        displays["machine"] = {"min_p_raw_display": m_raw if m_pass == 0 else None,
+                               "min_p_holm_display": m_holm if m_pass == 0 else None}
+        counts["machine"] = {"n_tests": len(mfam), "n_pass": m_pass}
+    kn = {v.test_key: (int(v.k), int(v.n_null)) for v in inputs.all_verdicts() if v.in_family}
     return {
         "family": {
             "keys": list(fam.keys), "m": m, "alpha_display": "0.05", "family_complete": bool(fam.family_complete),
             "pending": list(fam.pending), "pending_owner": bool(fam.pending_owner),
-            "n_astrologer": n_astro, "n_pending": n_pend,
-            "holm_steps": holm_steps(fam, {v.test_key: (int(v.k), int(v.n_null))
-                                           for v in inputs.dev_report.verdicts if v.in_family}),
-            "text": family_text(m=fmt_int(m), n_astrologer=fmt_int(n_astro), n_pending=fmt_int(n_pend)),
+            "n_astrologer": n_astro, "n_pending": n_pend, "n_machine": n_mach,
+            "holm_steps": holm_steps(fam, kn),
+            "text": family_text(m=fmt_int(m), n_astrologer=fmt_int(n_astro), n_pending=fmt_int(n_pend),
+                                n_machine=fmt_int(n_mach) if n_pend == 0 else None),
         },
-        "oracle_summary_text": {"astrologer": summary, "machine": None},
-        "oracle_summary_display": {"astrologer": summary_display},
-        "oracle_summary_counts": {"astrologer": {"n_tests": len(astro), "n_pass": n_pass}},
+        "oracle_summary_text": texts,
+        "oracle_summary_display": displays,
+        "oracle_summary_counts": counts,
         "certificates": certs,
+    }
+
+
+# =============================================================================== the Machine (design R27)
+
+
+def machine_run_path(asset: str, mode: str) -> str:
+    return f"runs/machine/{asset}-{mode}.json"
+
+
+def machine_chance_path(asset: str, mode: str) -> str:
+    return f"chance/machine/{asset}-{mode}.json"
+
+
+def _machine_run_payload(inputs: BuildInputs, asset: str, mode: str
+                         ) -> tuple[dict[str, Any], dict[int, engine.EngineResult]]:
+    """``runs/machine/<asset>-<mode>.json``: the walk-forward positions through the engine at each leverage."""
+    cfg = inputs.config
+    dev, results = _run_dev_block(
+        rule_id=MACHINE_RULE_ID, asset=asset, mode=mode, frame=inputs.frame(MACHINE_RULE_ID, asset),
+        ohlcv=inputs.ohlcv[asset], funding=inputs.funding[asset], leverages=cfg.leverages(mode), stake=inputs.stake,
+        years=_years_label(cfg.start, cfg.end), name=MACHINE_NAME, machine=True,
+    )
+    v = inputs.verdict(MACHINE_RULE_ID, asset, mode)
+    dev["sample"] = "walk_forward"
+    dev["untestable"] = bool(v.untestable)
+    dev["untestable_text"] = _render("untestable") if v.untestable else None
+    doc = {"oracle": "machine", "rule_id": MACHINE_RULE_ID, "rule_name": MACHINE_NAME, "asset": asset,
+           "mode": mode, "dev": dev, "test": dict(SEALED)}
+    return doc, results
+
+
+def machine_null_returns(inputs: BuildInputs, asset: str, mode: str) -> tuple[np.ndarray, np.ndarray]:
+    """Daily returns (n, T - 1) and equity (n, T) of the Cloud's Null draws, exactly as the label null ran them:
+    the draws' own codes through one batched ``engine.returns_fast`` at 1x."""
+    if inputs.machine is None:
+        raise KeyError("the Machine is not part of these inputs")
+    cfg1 = engine.EngineConfig(mode=mode, leverage=1, initial_equity=inputs.stake)
+    mkt = engine.prepare_market(inputs.ohlcv[asset], inputs.funding[asset], cfg1)
+    codes = np.asarray(inputs.machine.cloud_codes[f"{asset}|{mode}"])
+    R = engine.returns_fast(mkt, codes, cfg1)
+    E = np.empty((codes.shape[0], codes.shape[1]), dtype=np.float64)
+    E[:, 0] = inputs.stake
+    E[:, 1:] = inputs.stake * np.cumprod(1.0 + R, axis=1)  # as report.null_equity_curves
+    return R, E
+
+
+def _machine_chance_payload(inputs: BuildInputs, asset: str, mode: str, run_1x: engine.EngineResult,
+                            bh: engine.EngineResult, bh_series: Mapping[str, Any]) -> dict[str, Any]:
+    """``chance/machine/<asset>-<mode>.json``: the Chance schema with the label-rotation null (1x)."""
+    cfg = inputs.config
+    v = inputs.verdict(MACHINE_RULE_ID, asset, mode)
+    if v.untestable or v.n_null == 0:
+        raise ValueError(f"{v.test_key}: the Machine's Chance has no draws")
+    an = ASSET_NAMES.get(asset, asset)
+    n_null = int(v.n_null)
+    real_disp = fmt_sharpe(v.dev["sharpe"])
+    n_txt, beats_txt = fmt_int(n_null), fmt_int(int(v.beats))
+    n_liq = int(v.null.n_liquidated)
+    mt = _render("chance_method_machine", n=n_txt, min_shift=fmt_int(int(v.null.min_shift_days)))
+    if mode == "futures":
+        mt += _render("chance_method_futures")
+    if n_liq:
+        mt += _render("chance_liquidated_machine", n_liq=fmt_int(n_liq), n=n_txt)
+    n = min(cfg.cloud_n_curves, n_null)
+    _, E = machine_null_returns(inputs, asset, mode)
+    if E.shape[0] != n:
+        raise ValueError(f"{v.test_key}: {E.shape[0]} cloud draws were regenerated, expected {n}")
+    di = day_index(cfg.n_days, cfg.cloud_step_days)
+    curves = [[milli(E[r, d] / inputs.stake) for d in di] for r in range(n)]
+    orc_m = _equity_multiples(run_1x, inputs.stake)
+    bh_m = _equity_multiples(bh, inputs.stake)
+    oracle = [milli(orc_m[d]) for d in di]
+    bhm = [milli(bh_m[d]) for d in di]
+    allpos = [x for row in curves for x in row] + oracle + bhm
+    final = fmt_multiple(orc_m[-1])
+    sh = [q(s, 3) for s in v.null.sharpes.tolist()]
+    med = fmt_sharpe(v.null.summary()["median"])
+    fut = mode == "futures"
+    dev = {
+        "period": "dev", "method": v.null.method, "n_null": n_null, "n_admissible": int(v.null.n_admissible),
+        "n_liquidated": n_liq, "beats": int(v.beats), "untestable": False, "real_sharpe_display": real_disp,
+        "buy_and_hold_caveat_text": bh_series["caveat_text"] if fut else None,
+        "buy_and_hold_funding_paid_display": bh_series["funding_paid_display"] if fut else None,
+        "buy_and_hold_liquidation_day": (bh_series["liquidation"]["day"] if bh_series["liquidation"] else None)
+        if fut else None,
+        "method_text": mt, "untestable_text": None, "sharpes": sh,
+        "histogram": histogram(sh, q(v.dev["sharpe"], 3), cfg.histogram_bins),
+        "median_display": med, "p_display": fmt_p(int(v.k), n_null),
+        "rank_text": _render("rank_machine", S=real_disp, beats=beats_txt, n=n_txt, med=med),
+        "cloud": {
+            "sample": "dev", "n_curves": n, "of": n_null, "step_days": cfg.cloud_step_days, "day_index": di,
+            "curves_milli": curves, "oracle_milli": oracle, "buy_and_hold_milli": bhm,
+            "extent_milli": [int(x) for x in _extent(allpos)], "offsets": [int(x) for x in v.null.offsets[:n]],
+            "offsets_kind": "rotation_numerator", "oracle_final_display": final,
+        },
+        "alt_text": _render("chance_alt_machine", n_curves=fmt_int(n), n=n_txt, asset_name=an, mode=mode,
+                            step=fmt_int(cfg.cloud_step_days), final=final, beats=beats_txt),
+    }
+    return {"test_key": v.test_key, "oracle": "machine", "rule_name": MACHINE_NAME, "dev": dev, "test": dict(SEALED)}
+
+
+# ---- act 3: the Machine writes a new astrology (machine/act3.json)
+
+_WHO = {"BTCUSDT": "Bitcoin", "ETHUSDT": "Ether"}
+_TITLE = {"sun": "the Sun", "moon": "the Moon", "mercury": "Mercury", "venus": "Venus", "mars": "Mars",
+          "jupiter": "Jupiter", "saturn": "Saturn"}
+_PHASE_CELL = {
+    "new": "a new Moon", "waxing_crescent": "a waxing crescent Moon", "first_quarter": "a first-quarter Moon",
+    "waxing_gibbous": "a waxing gibbous Moon", "full": "a full Moon", "waning_gibbous": "a waning gibbous Moon",
+    "last_quarter": "a last-quarter Moon", "waning_crescent": "a waning crescent Moon",
+}
+_QUADRANTS = ("waxing crescent", "waxing gibbous", "waning gibbous", "waning crescent")
+_VERB = {"LONG": "bets on a rise (LONG)", "SHORT": "bets on a fall (SHORT)", "FLAT": "stays out of the market (FLAT)"}
+_GROUP_NAMES = {"sun": "the Sun", "moon": "the Moon", "fast": "the fast inner planets (Mercury, Venus, Mars)",
+                "slow": "the slow planets (Jupiter, Saturn)"}
+_EPS_DEG = 1e-9
+
+
+def _cap(s: str) -> str:
+    return s[:1].upper() + s[1:]
+
+
+def _deg1(x: float) -> str:
+    return f"{float(x) % 360.0:.1f}°"
+
+
+def _quadrant(x: float) -> str:
+    return _QUADRANTS[min(int((float(x) % 360.0) // 90.0), 3)]
+
+
+def _arc_names(a: float, b: float) -> str:
+    """Quadrant name(s) of the arc [a, b): one name when both ends lie in the same quadrant."""
+    first, last = _quadrant(a), _quadrant(b - 1e-6)
+    return first if first == last else f"{first} to {last}"
+
+
+def _half_of(arcs: Sequence[tuple[float, float]]) -> str | None:
+    if all(a >= -_EPS_DEG and b <= 180.0 + _EPS_DEG for a, b in arcs):
+        return "waxes"
+    if all(a >= 180.0 - _EPS_DEG and b <= 360.0 + _EPS_DEG for a, b in arcs):
+        return "wanes"
+    return None
+
+
+def moon_text(arcs: Sequence[tuple[float, float]]) -> tuple[str, list[str]]:
+    """Plain words for the Moon's elongation arcs of a rule (from ``machine._elong_arcs``), and their numbers.
+
+    Arcs that lie in one half of the cycle read "while the Moon wanes, ..."; a wrap-around arc longer than half
+    the cycle is read through its complement ("anywhere except ..."); one quadrant name is not repeated.
+    """
+    arcs = [(float(a), float(b)) for a, b in arcs]
+    if not arcs:
+        return "the Moon's angle from the Sun is in an empty range", []
+    if len(arcs) == 1:
+        a, b = arcs[0]
+        for (ca, cb), word in (((0.0, 180.0), "waxes"), ((180.0, 360.0), "wanes")):
+            if abs(a - ca) <= 0.5 and abs(b - cb) <= 0.5:
+                return f"the Moon {word}", []
+        if b - a > 180.0:
+            c0, c1 = b % 360.0, a % 360.0
+            if c1 < c0:
+                c1 += 360.0
+            nums = [_deg1(c0), _deg1(c1)]
+            half = _half_of([(c0, c1)])
+            other = {"wanes": "it waxes, or it wanes outside that stretch",
+                     "waxes": "it wanes, or it waxes outside that stretch"}.get(half or "", "outside that stretch")
+            return (f"the Moon is anywhere except {nums[0]} to {nums[1]} from the Sun ({other})", nums)
+    nums = [s for a, b in arcs for s in (_deg1(a), _deg1(b))]
+    ranges = " or ".join(f"{_deg1(a)} to {_deg1(b)}" for a, b in arcs)
+    names: list[str] = []
+    for a, b in arcs:
+        nm = _arc_names(a, b)
+        if nm not in names:
+            names.append(nm)
+    half = _half_of(arcs)
+    lead = f"the Moon {half}, " if half else "the Moon is "
+    return f"{lead}{ranges} from the Sun ({' or '.join(names)})", nums
+
+
+def horoscope_rule(rule: Mapping[str, Any], *, n_fired: int, n_dev_days: int) -> dict[str, Any]:
+    """One readable horoscope rule of a fitted tree (from its exported bounds), with how often it fired."""
+    from astral_autopsy import machine
+
+    bounds = {f: (lo, hi) for f, (lo, hi) in rule["bounds"].items()}
+    parts: list[str] = []
+    nums: list[str] = []
+    uses_sun = "sun_sign" in bounds
+    for group, text in machine._render_parts(bounds):
+        if group == "elongation":
+            t, n = moon_text(machine._elong_arcs(bounds))
+            parts.append(t)
+            nums += n
+            continue
+        parts.append(text)
+        if group in ("days_since_lunar_eclipse", "days_to_lunar_eclipse"):
+            lo, hi = bounds[group]
+            nums += [f"{x:.1f}" for x in (lo, hi) if x is not None]
+        elif group.startswith("asp_"):
+            nums.append(_deg_text(sky.DEFAULT_ORB_DEG))
+    n_up, n_not = int(rule["n1"]), int(rule["n0"])
+    s = int(rule["strength"])
+    head = f"When {machine._join(parts)}, the Machine" if parts else "Whatever the sky shows, the Machine"
+    text = (f"{head} {_VERB[rule['position']]}, with strength {s} of 3. It held on {n_fired} of "
+            f"the {n_dev_days} development days; of its {n_up + n_not} training days, {n_up} went up.")
+    return {
+        "leaf": int(rule["leaf"]), "position": rule["position"], "strength": s, "strength_max": 3,
+        "n_fired": int(n_fired), "n_dev_days": int(n_dev_days), "n_training_days": n_up + n_not, "n_up": n_up,
+        "n_not_up": n_not, "sun_sign": bool(uses_sun), "conditions_display": nums, "rule_text": text,
+    }
+
+
+def _cell_name(cell: str) -> str:
+    body, place = cell.split(":")
+    if body == "moon_phase":
+        return _PHASE_CELL[place]
+    return f"{_TITLE[body]} in {SIGN_NAMES[sky.SIGNS.index(place)]}"
+
+
+def _book_sentence(c: Mapping[str, Any], asset: str) -> dict[str, Any]:
+    """One doctrine sentence of a strong cell, plain words first, with its own Display strings (B5)."""
+    from astral_autopsy import machine
+
+    body, place = c["cell"].split(":")
+    verb = "rises" if c["label"] == "benefic" else "bleeds"
+    who = _WHO.get(asset, asset)
+    mean_d, t_d = fmt_signed_pct(c["mean"]), fmt_num(c["t_stat"], 2)
+    if body == "moon_phase":
+        head = f"Under {_PHASE_CELL[place]}, {who} {verb}"
+    else:
+        head = f"When {_TITLE[body]} walks through {SIGN_NAMES[sky.SIGNS.index(place)]}, {who} {verb}"
+    text = f"{head}: on those {int(c['n'])} days it moved {mean_d} a day on average (t = {t_d})."
+    if body == "sun":
+        text += (" The Sun's sign is the calendar: this is the season from "
+                 f"{machine.SUN_SIGN_SEASONS[sky.SIGNS.index(place)]}, not an astrological effect.")
+    return {"cell": c["cell"], "n": int(c["n"]), "mean_display": mean_d, "t_display": t_d, "sentence_text": text}
+
+
+def _book_block(book: Mapping[str, Any], asset: str, max_sentences: int, t_strong: float) -> dict[str, Any]:
+    cells = book["cells"]
+    rows = [{"cell": c["cell"], "n": int(c["n"]),
+             "mean_display": fmt_signed_pct(c["mean"]) if c["mean"] is not None else None,
+             "label": c["label"], "strong": bool(c["strong"])} for c in cells]
+    strong = sorted((c for c in cells if c["strong"]), key=lambda c: -abs(c["t_stat"]))[:max_sentences]
+    thr = _deg_text(t_strong)[:-1]
+    out = {"book_number": int(book["slot"]) + 1, "n_strong": int(book["n_strong"]), "t_threshold_display": thr,
+           "cells": rows, "doctrine": [_book_sentence(c, asset) for c in strong]}
+    out["doctrine_empty_text"] = None if strong else (
+        f"No cell reaches |t| of at least {thr}: this Book declares no doctrine.")
+    return out
+
+
+def _median_display(x: float) -> str:
+    return fmt_int(int(x)) if float(x).is_integer() else fmt_num(x, 1)
+
+
+def _strong_block(sc: Mapping[str, Any], t_strong: float) -> dict[str, Any]:
+    real, k, n = int(sc["real_count"]), int(sc["k"]), int(sc["n_chance"])
+    share = Fraction(k + 1, n + 1)
+    thr = _deg_text(t_strong)[:-1]
+    med = _median_display(sc["chance_median"])
+    share_d = fmt_num(float(share), 2)
+    tail = (" By this count the real Book is ordinary among Books written on shifted dates." if share >= Fraction(1, 20)
+            else " Few Books written on shifted dates reach as many; this comparison is descriptive, not a test.")
+    text = (f"The real Book has {real} strong cells (|t| of at least {thr}). Books written the same way on prices "
+            f"shifted against the sky have a median of {med}; {k + 1} in {n + 1} reach at least as many, a share of "
+            f"{share_d}.{tail}")
+    return {"real_count": real, "k_plus_one": k + 1, "n_plus_one": n + 1, "n_chance": n, "median_display": med,
+            "share_display": share_d, "t_threshold_display": thr, "comparison_text": text}
+
+
+def _timeline_block(tl: Mapping[str, Any], n_models: int) -> dict[str, Any]:
+    events = []
+    for e in tl["events"]:
+        name = _cap(_TITLE[e["body"]])
+        month = e["month"]
+        if e["kind"] == "appears":
+            t = f"{name} entered the Machine's rules in {month}, as {e['to']}."
+        elif e["kind"] == "disappears":
+            t = f"{name} left the Machine's rules in {month}."
+        else:
+            t = f"{name} went from {e['from']} to {e['to']} in {month}."
+        events.append({"month_display": month, "body": e["body"], "from": e["from"], "to": e["to"],
+                       "kind": e["kind"], "event_text": t})
+    n_ev = len(events)
+    gloss = " (benefic: the rules that name it lean LONG; malefic: they lean SHORT)."
+    text = (f"Over the {n_models} monthly versions the doctrine changed {n_ev} times: a body entered or left the "
+            f"rules, or turned from benefic to malefic or back{gloss}" if n_ev else
+            f"Over the {n_models} monthly versions the doctrine never changed{gloss}")
+    return {"n_models": n_models, "n_events": n_ev, "events": events, "timeline_text": text}
+
+
+def _walk_forward_block(wf: Mapping[str, Any], timeline: Mapping[str, Any]) -> dict[str, Any]:
+    from astral_autopsy import book as B
+
+    months, counts, eclipse_months = [], {b: 0 for b in B.BOOK_BODIES}, 0
+    for mdl in wf["models"]:
+        feats = [c["feature"] for r in mdl["rules"] for c in r["conditions"]]
+        bodies = [b for b in B.BOOK_BODIES if any(b in B.FEATURE_BODIES[f] for f in feats)]
+        ecl = any(f.endswith("lunar_eclipse") for f in feats)
+        for b in bodies:
+            counts[b] += 1
+        eclipse_months += int(ecl)
+        pos = [r["position"] for r in mdl["rules"]]
+        months.append({"month_display": mdl["model_id"].removeprefix("wf-"), "n_rules": len(pos),
+                       "n_long": pos.count("LONG"), "n_short": pos.count("SHORT"), "bodies": bodies,
+                       "eclipse": bool(ecl)})
+    n = len(months)
+    sizes = [m["n_rules"] for m in months]
+    lo, hi = min(sizes), max(sizes)
+    first, last = months[0]["month_display"], months[-1]["month_display"]
+    each = f"Each version had {lo} rules." if lo == hi else f"Each version had {lo} to {hi} rules."
+    summary = (f"From {first} to {last} the Machine rewrote its horoscope {n} times, once a month, each time on "
+               f"every label known by then. {each}")
+    named = [(b, counts[b]) for b in B.BOOK_BODIES if counts[b]]
+    parts = [f"{_TITLE[b]} in {c}" for b, c in named] + ([f"the lunar eclipse calendar in {eclipse_months}"]
+                                                          if eclipse_months else [])
+    bodies_text = f"How many of the {n} versions name each part of the sky: " + ", ".join(parts) + "."
+    return {
+        "n_models": n, "first_month_display": first, "last_month_display": last, "min_rules": lo, "max_rules": hi,
+        "months": months,
+        "body_counts": [{"body": b, "n_months": c} for b, c in named],
+        "n_eclipse_months": eclipse_months,
+        "counts_display": [fmt_int(c) for _, c in named],
+        "summary_text": summary, "bodies_text": bodies_text,
+        "timeline": _timeline_block(timeline, n),
+    }
+
+
+def _prophecy_block(p: Mapping[str, Any], asset: str) -> dict[str, Any]:
+    who = _WHO.get(asset, asset)
+    learn_d, apply_d = "2020\u20132021", "2022\u20132023"
+    null = p["null"]
+    k, n = int(p["k"]), int(p["n_null"])
+    S, med = fmt_sharpe(p["sharpe"]), fmt_sharpe(null["median"])
+    p_val = fmt_p_value(k, n)
+    main = (f"Learned on {learn_d} and applied to {apply_d} (futures, 1x), the Book's votes on {who} score a "
+            f"Sharpe of {S}; the middle fake prophecy scores {med}. The chance that a fake does at least as well is "
+            f"p = {p_val}.")
+    held = bool(p["held"])
+    held_text = (f"It held for {who} on {apply_d}: p is below 0.05. That is the development years only; the sealed "
+                 "years decide." if held else
+                 f"It did not hold: p needed to be below 0.05. So no test-period prophecy is added for {who}; its "
+                 f"{apply_d} result is what Chance also produces.")
+    L, Sd, F = int(p["n_long_days"]), int(p["n_short_days"]), int(p["n_flat_days"])
+    N = L + Sd + F
+    labels = [c["label"] for c in p["learn_book"]["cells"]]
+    nb, nl = labels.count("benefic"), labels.count("benefic") + labels.count("malefic")
+    days_text = (f"It bet on a rise (LONG) on {L} days, on a fall (SHORT) on {Sd} and stayed out (FLAT) on {F} of "
+                 f"the {N} days; {nb} of the {nl} cells the {learn_d} Book labelled were benefic.")
+    sk = p["sign_keep"]
+    kept, flip, sil, lab = int(sk["n_kept"]), int(sk["n_flipped"]), int(sk["n_silent_late"]), int(sk["n_labelled"])
+    r = Fraction(kept, lab) if lab else Fraction(0)
+    coin = ("about as often as a coin flip would" if Fraction(2, 5) <= r <= Fraction(3, 5)
+            else "more often than a coin flip would" if r > Fraction(3, 5) else "less often than a coin flip would")
+    keep_text = (f"Of the {lab} cells that the {learn_d} Book labelled, {kept} kept their label in a Book learned on "
+                 f"{apply_d} alone, {flip} flipped and {sil} fell silent: they kept it {coin}.")
+    groups = p["drivers"]["groups"]
+    order = ("sun", "moon", "fast", "slow")
+    shares = [fmt_pct(groups[g]["share"], 1) if groups[g]["share"] is not None else None for g in order]
+    top = p["drivers"]["largest_group"]
+    if any(s is None for s in shares):
+        drivers_text = f"The votes of {apply_d} cancel out: no group of cells drives the result."
+    else:
+        drivers_text = f"Share of the {apply_d} votes: " + ", ".join(
+            f"{_GROUP_NAMES[g]} {s}" for g, s in zip(order, shares)) + "."
+        drivers_text += {
+            "moon": " The Moon's cells drive it most. Neither the slow planets nor the Sun drive it.",
+            "fast": " The fast inner planets drive it most. Neither the slow planets nor the Sun drive it.",
+            "sun": (" It is driven mostly by the Sun's sign, which is the calendar month: a season, not an "
+                    "astrological effect."),
+            "slow": (" It is driven mostly by the slow planets, whose cells are date labels: Jupiter and Saturn stay "
+                     "in one sign for about one and two and a half years."),
+        }.get(top or "", " No single group of cells drives it.")
+    n_adm, mins = int(null["n_admissible"]), int(null["min_shift_days"])
+    maxs = N - mins
+    planned = report.N_NULL
+    if null["method"] == "circular_shift_exhaustive" and n_adm == maxs - mins + 1:
+        null_text = (f"Chance here has {n} fake prophecies, not {planned}: a series of {N} days admits only {n_adm} "
+                     f"circular shifts of {mins} to {maxs} days, and each is used once, so the smallest possible p is "
+                     f"1/{n + 1}.")
+    elif null["method"] == "circular_shift_exhaustive":
+        null_text = (f"Chance here has {n} fake prophecies, not {planned}: a series of {N} days admits only {n_adm} "
+                     f"circular shifts of at least {mins} days that are not too similar to it, and each is used "
+                     f"once, so the smallest possible p is 1/{n + 1}.")
+    else:
+        null_text = f"Chance here has {n} fake prophecies: the same votes on shifted calendars."
+    return {
+        "family_text": "A separate pre-registered test, one per coin, never part of the twelve-test Holm family.",
+        "learn_display": learn_d, "apply_display": apply_d, "mode": "futures", "leverage": "1",
+        "sharpe_display": S, "median_display": med, "p_display": fmt_p(k, n), "p_value_display": p_val,
+        "k": k, "n_null": n, "n_plus_one": n + 1, "n_planned": planned, "n_admissible": n_adm,
+        "min_shift": mins, "max_shift": maxs, "method": null["method"], "held": held,
+        "n_long_days": L, "n_short_days": Sd, "n_flat_days": F, "n_apply_days": N, "n_benefic_learn": nb,
+        "n_labelled_learn": nl, "n_kept": kept, "n_flipped": flip, "n_silent_late": sil, "n_labelled": lab,
+        "shares_display": [s for s in shares if s is not None], "largest_group": top,
+        "prophecy_text": main, "held_text": held_text, "days_text": days_text, "keep_text": keep_text,
+        "drivers_text": drivers_text, "null_text": null_text,
+    }
+
+
+def _in_sample_block(inputs: BuildInputs, asset: str, res: engine.EngineResult) -> dict[str, Any]:
+    cfg = inputs.config
+    mult = _equity_multiples(res, inputs.stake)
+    eq = [q(x, 4) for x in mult]
+    codes = report.position_codes(inputs.machine.in_sample_positions[asset], "futures")
+    met = report.run_metrics(res, codes)
+    who = _WHO.get(asset, asset)
+    final, tr, S = fmt_multiple(mult[-1]), fmt_signed_pct(met["total_return"]), fmt_sharpe(met["sharpe"])
+    wf = fmt_sharpe(inputs.verdict(MACHINE_RULE_ID, asset, "futures").dev["sharpe"])
+    rises = (f"For {who} the in-sample curve rises: this is what fitting the same days produces, not a forecast."
+             if met["total_return"] > 0 else
+             f"For {who} the in-sample curve does not rise, even on the days the tree learned from.")
+    ext = _extent(eq)
+    return {
+        "sample": "in_sample", "label": "in_sample", "mode": "futures", "leverage": "1",
+        "start_day": cfg.period_start, "n_days": cfg.n_days, "equity": eq, "extent": ext,
+        "extent_display": [fmt_multiple(ext[0]), fmt_multiple(ext[1])],
+        "final_equity_display": final, "total_return_display": tr, "sharpe_display": S,
+        "walk_forward_sharpe_display": wf,
+        "caption_text": "In-sample: fitted and scored on the same days. It is not a test and never feeds a verdict.",
+        "note_text": (f"Fitted on every development day with a known label and scored on those same days, the final "
+                      f"tree ends at {final} ({tr}) with a Sharpe of {S}. {rises} Walk-forward, where each day is "
+                      f"decided by a tree that never saw it, the Machine scores {wf} (futures, 1x)."),
+    }
+
+
+def _act3_payload(inputs: BuildInputs, in_sample_runs: Mapping[str, engine.EngineResult]) -> dict[str, Any]:
+    """``machine/act3.json``: the Machine's new astrology (pre-registration B, C; machine Req 9, 13)."""
+    from astral_autopsy import book as B
+    from astral_autopsy import machine
+
+    cfg = inputs.config
+    pl = inputs.machine.payload
+    T = cfg.n_days
+    assets: dict[str, Any] = {}
+    reveal: dict[str, Any] = {}
+    first_month = machine.FIRST_MODEL_MONTH
+    for a in cfg.assets:
+        m = pl["machine"][a]
+        ins = m["in_sample"]
+        leaf = np.asarray(ins["leaf"], dtype=np.int64)
+        model = ins["model"]
+        rules_ = [horoscope_rule(r, n_fired=int(np.count_nonzero(leaf == int(r["leaf"]))), n_dev_days=T)
+                  for r in model["rules"]]
+        n_rows = int(model["n_train"])
+        bk = pl["book"][a]
+        trio = bk["trio"]
+        books = [_book_block(b, a, B.MAX_DOCTRINE_SENTENCES, B.STRONG_ABS_T) for b in trio["books"]]
+        slot = int(trio["reveal"]["real_slot"])
+        offs = [int(x) for x in trio["reveal"]["chance_offsets"]]
+        reveal[a] = {
+            "real_book_number": slot + 1, "chance_offsets_display": [fmt_int(x) for x in offs],
+            "reveal_text": (f"Book {slot + 1} is the real one. The other two were written the same way on prices "
+                            "shifted against the sky by " + " and ".join(fmt_int(x) for x in offs) + " days."),
+        }
+        assets[a] = {
+            "asset_name": ASSET_NAMES.get(a, a),
+            "horoscope": {
+                "model_id": model["model_id"], "n_rows": n_rows, "n_rules": len(rules_),
+                "intro_text": (f"The tree fitted on all {n_rows} development days with a known label writes "
+                               f"{len(rules_)} rules. They are in-sample, descriptive and untested."),
+                "rules": rules_,
+            },
+            "in_sample": _in_sample_block(inputs, a, in_sample_runs[a]),
+            "walk_forward": _walk_forward_block(m["walk_forward"], bk["timeline"]),
+            "book": {"books": books, "strong_cells": _strong_block(bk["strong_cells"], B.STRONG_ABS_T)},
+            "prophecy": _prophecy_block(pl["prophecy"][a], a),
+        }
+    return {
+        "label_text": ("In-sample and descriptive unless a line says it was tested. The Machine's walk-forward tests "
+                       "are in its run, Chance and certificate files."),
+        "search_text": ("Any search through enough combinations of sky and price finds an astrology. The Chance "
+                        "Books and the 2022\u20132023 check show whether this one is more than that."),
+        "check_display": "2022\u20132023",
+        "model_text": (f"The Machine is a decision tree three levels deep that sees only the sky: {len(machine.FEATURE_NAMES)} "
+                       "sky features at each day's close, such as the Moon's angle from the Sun, the signs of the Sun "
+                       "and the Moon, which planets are retrograde, the aspects of three planet pairs and the days to "
+                       f"and from a lunar eclipse. It is retrained once a month from {first_month} on every label "
+                       "known by then, and it stays FLAT through its warm-up year 2020."),
+        "n_features": len(machine.FEATURE_NAMES), "first_month_display": first_month,
+        "moon_angle_text": ("The Moon's angle from the Sun (its elongation) is 0° at new Moon, 90° at first quarter, "
+                            "180° at full Moon and 270° at last quarter: from 0° to 180° the Moon waxes, from 180° to "
+                            "360° it wanes."),
+        "moon_angle_display": ["0°", "90°", "180°", "270°", "360°"],
+        "sun_sign_text": ("A rule on the Sun's sign is a rule on the calendar: the Sun enters each sign on nearly the "
+                          "same date every year, so it names a season, not an astrological effect."),
+        "probability_text": ("A rule's strength comes from the class-balanced share of up days among its training "
+                             "days, not from a calibrated probability: strength 1 below 55%, 2 from 55% to 60%, 3 "
+                             "from 60%."),
+        "probability_display": ["1", "2", "3", "55%", "60%"],
+        "books_text": ("Each coin has three Books, in a fixed order: one written on the real prices and two written "
+                       "the same way on prices shifted against the sky. Which one is real is stored apart and shown "
+                       "only on request."),
+        "assets": assets,
+        "book_reveal": reveal,
+        "test": dict(SEALED),
     }
 
 
@@ -1878,13 +2585,16 @@ def build_id(inputs: BuildInputs) -> str:
     """sha256 of the canonical JSON of the export inputs (design "build_id"); no time, host or path."""
     import astral_autopsy
 
+    extra: dict[str, Any] = {}
+    if inputs.machine is not None:  # the Machine's results are an input (design R27); absent: unchanged ids
+        extra = {"machine_results_sha256": inputs.machine.sha256, "sklearn": inputs.machine.sklearn_version}
     return sha256_hex(canonical_json({
         "contract_version": inputs.config.contract_version, "package_version": astral_autopsy.__version__,
         "config_sha256": config_sha256(inputs.config), "rules_sha256": inputs.rules_bytes_sha256,
         "sources_sha256": inputs.sources_sha256, "reference_report_sha256": inputs.reference_sha256,
         "ephemeris_sha256": inputs.ephemeris_sha256,
         "market_files": [[p, h] for p, h in sorted(inputs.market_files)],
-        "versions": dict(inputs.versions),
+        "versions": dict(inputs.versions), **extra,
     }))
 
 
@@ -1913,6 +2623,8 @@ def _manifest_payload(inputs: BuildInputs, files: Sequence[dict[str, Any]]) -> d
             "n_market_files": len(inputs.market_files), **{k: str(v) for k, v in inputs.versions.items()},
             **({"catalogue_path": CATALOGUE_DIR, "catalogue_sha256": inputs.sky_chart.catalogue_sha256}
                if inputs.sky_chart is not None else {}),
+            **({"machine_results_sha256": inputs.machine.sha256,
+                "sklearn": inputs.machine.sklearn_version} if inputs.machine is not None else {}),
         },
         "disclaimer": {"full": list(DISCLAIMER_FULL), "short": DISCLAIMER_SHORT},
         "periods": {
@@ -1926,7 +2638,7 @@ def _manifest_payload(inputs: BuildInputs, files: Sequence[dict[str, Any]]) -> d
                   "display": f"{commission} commission + {slippage} slippage per fill"},
         "sky": {"covered_start_day": f"{min(cfg.sky_years):04d}-01-01", "covered_end_day": f"{last_sky:04d}-12-31",
                 "instant_utc": cfg.sky_instant_utc, "frame": "geocentric, tropical ecliptic of date"},
-        "availability": dict(AVAILABILITY),
+        "availability": dict(AVAILABILITY_MACHINE if inputs.machine is not None else AVAILABILITY),
         "methods": {
             "fills_text": _render("methods_fills"),
             "costs_text": _render("methods_costs", commission=commission, slippage=slippage),
@@ -1979,6 +2691,18 @@ def build_files(inputs: BuildInputs) -> dict[str, bytes]:
                                                    market_doc["buy_and_hold"][key]))
     docs["events/dev.json"] = (SCHEMA_EVENTS, _events_payload(
         cfg, inputs.events, inputs.rule_pairs, inputs.pair_orbs(), referenced_event_ids(run_docs), inputs.event_lons))
+    if inputs.machine is not None:
+        for a in cfg.assets:
+            for mode in cfg.modes:
+                doc, results = _machine_run_payload(inputs, a, mode)
+                docs[machine_run_path(a, mode)] = (SCHEMA_RUN, doc)
+                key = f"{a}|{mode}"
+                docs[machine_chance_path(a, mode)] = (SCHEMA_CHANCE, _machine_chance_payload(
+                    inputs, a, mode, results[1], bh[key], market_doc["buy_and_hold"][key]))
+        ins_runs = {a: engine.run(inputs.ohlcv[a], inputs.machine.in_sample_positions[a], inputs.funding[a],
+                                  engine.EngineConfig(mode="futures", leverage=1, initial_equity=inputs.stake))
+                    for a in cfg.assets}
+        docs[MACHINE_ACT3_PATH] = (SCHEMA_MACHINE_ACT3, _act3_payload(inputs, ins_runs))
     docs["verdicts.json"] = (SCHEMA_VERDICTS, _verdicts_payload(inputs))
     if inputs.sky_chart is not None:
         docs[CHART_PATH] = (SCHEMA_SKY_CHART, _sky_chart_payload(cfg, inputs.sky_chart))
@@ -2002,8 +2726,12 @@ _SCHEMA_OF = (
     (r"astrologer/rules\.json", SCHEMA_RULES), (r"runs/astrologer/[^/]+/[^/]+\.json", SCHEMA_RUN),
     (r"chance/astrologer/[^/]+/[^/]+\.json", SCHEMA_CHANCE), (r"verdicts\.json", SCHEMA_VERDICTS),
     (r"sky/chart\.json", SCHEMA_SKY_CHART), (r"sky/LICENSE-d3-celestial\.txt", SCHEMA_LICENCE),
+    (r"runs/machine/[^/]+\.json", SCHEMA_RUN), (r"chance/machine/[^/]+\.json", SCHEMA_CHANCE),
+    (r"machine/act3\.json", SCHEMA_MACHINE_ACT3),
 )
 _REQUIRED: Mapping[str, tuple[str, ...]] = {
+    SCHEMA_MACHINE_ACT3: ("label_text", "search_text", "model_text", "moon_angle_text", "sun_sign_text",
+                          "probability_text", "books_text", "assets", "book_reveal", "test"),
     SCHEMA_SKY_CHART: ("frame", "star_epoch", "notes", "source", "limits", "stars", "lines", "labels", "bodies"),
     SCHEMA_MANIFEST: ("contract_version", "package_version", "fixture", "inputs", "disclaimer", "periods",
                       "test_period", "stake", "costs", "sky", "availability", "methods", "files"),
@@ -2106,6 +2834,18 @@ def _check_shapes(path: str, doc: Any, problems: list[Problem]) -> None:
                 for x in arr] + doc["moon_phase_deg"] + doc["moon_phase_name"]
         if not all(type(x) is int for x in vals):
             bad("sky values must be integers")
+    elif schema == SCHEMA_MACHINE_ACT3:
+        for a, blk in doc["assets"].items():
+            miss = [k for k in ("asset_name", "horoscope", "in_sample", "walk_forward", "book", "prophecy") if k not in blk]
+            if miss:
+                bad(f"assets.{a} misses keys {miss}")
+                continue
+            if blk["in_sample"].get("sample") != "in_sample" or not _decimals_ok(blk["in_sample"]["equity"], 4):
+                bad(f"assets.{a}.in_sample must be labelled in_sample with equity rounded to 4 decimals")
+            if len(blk["book"]["books"]) != 3 or any("real_slot" in b or "offset" in b for b in blk["book"]["books"]):
+                bad(f"assets.{a}.book must hold three Books without the reveal")
+            if a not in doc["book_reveal"]:
+                bad(f"book_reveal misses {a}")
     elif schema == SCHEMA_SKY_CHART:
         ints = [x for s in doc["stars"] for x in s[:3]] + [x for ln in doc["lines"] for seg in ln["segments"]
                                                            for p in seg for x in p]
@@ -2248,6 +2988,11 @@ def seal_scan(files: Mapping[str, bytes], cfg: BuildConfig) -> list[Problem]:
                 liq = s.get("liquidation")
                 if liq is not None and not liq.get("day", "9999") < cfg.test_start:
                     bad(file, ("buy_and_hold", key, "liquidation", "day"), "liquidation day after the period")
+        elif schema == SCHEMA_MACHINE_ACT3:
+            for a, blk in (doc.get("assets") or {}).items():
+                eq = (blk.get("in_sample") or {}).get("equity", [])
+                if len(eq) != T:
+                    bad(file, ("assets", a, "in_sample", "equity"), f"in-sample equity must have {T} values")
         elif schema == SCHEMA_CHANCE:
             c = (doc.get("dev") or {}).get("cloud")
             if c is not None:
@@ -2284,6 +3029,13 @@ def cloud_gate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]
         if c is None or c["n_curves"] != n or off.tolist() != [int(x) for x in v.null.offsets[:n]]:
             problems.append(Problem("cloud_gate", path, "cloud offsets are not the first n_curves drawn offsets"))
             continue
+        if rule_id == MACHINE_RULE_ID:
+            # the label null: the regenerated draws' own codes, through the same batched engine call
+            R, _ = machine_null_returns(inputs, asset, mode)
+            S = np.asarray(report.sharpe(R))
+            if R.shape[0] != n or S.tolist() != np.asarray(v.null.sharpes[:n]).tolist():
+                problems.append(Problem("cloud_gate", path, "cloud Sharpe values differ from the null's"))
+            continue
         cfg1 = engine.EngineConfig(mode=mode, leverage=1, initial_equity=inputs.stake)
         mkt = engine.prepare_market(inputs.ohlcv[asset], inputs.funding[asset], cfg1)
         codes = report.position_codes(inputs.positions[(rule_id, asset)], mode)
@@ -2294,10 +3046,45 @@ def cloud_gate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]
 
 
 def _parse_run_path(path: str) -> tuple[str, str, str]:
+    """(rule id, asset, mode) of a run or Chance path; the Machine's rule id is ``machine``."""
+    m = re.fullmatch(r"(?:runs|chance)/machine/([A-Z]+)-(spot|futures)\.json", path)
+    if m is not None:
+        return MACHINE_RULE_ID, m[1], m[2]
     m = re.fullmatch(r"(?:runs|chance)/astrologer/([^/]+)/([A-Z]+)-(spot|futures)\.json", path)
     if m is None:
         raise ValueError(f"not a run or Chance path: {path}")
     return m[1], m[2], m[3]
+
+
+def machine_gate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]:
+    """The Machine's regenerated walk-forward and in-sample codes equal the committed machine-dev codes, and the
+    in-sample run's metrics equal the stored ones (design R27)."""
+    if inputs.machine is None:
+        return [Problem("machine_gate", p, "Machine files without Machine inputs") for p in sorted(files)
+                if p.startswith(("runs/machine/", "chance/machine/", "machine/"))]
+    problems = []
+    pl = inputs.machine.payload["machine"]
+    for a in inputs.config.assets:
+        codes = report.position_codes(inputs.machine.positions[a], "futures").tolist()
+        if codes != pl[a]["walk_forward"]["codes"]:
+            problems.append(Problem("machine_gate", machine_run_path(a, "futures"),
+                                    "walk-forward codes differ from the machine-dev results"))
+        ins = inputs.machine.in_sample_positions[a]
+        icodes = report.position_codes(ins, "futures")
+        if icodes.tolist() != pl[a]["in_sample"]["codes"]:
+            problems.append(Problem("machine_gate", MACHINE_ACT3_PATH, f"{a}: in-sample codes differ"))
+            continue
+        res = engine.run(inputs.ohlcv[a], ins, inputs.funding[a],
+                         engine.EngineConfig(mode="futures", leverage=1, initial_equity=inputs.stake))
+        met = report.run_metrics(res, icodes)
+        want = pl[a]["in_sample"]["metrics"]
+        if any(met[k] != want[k] for k in ("sharpe", "total_return", "max_drawdown", "trade_count")):
+            problems.append(Problem("machine_gate", MACHINE_ACT3_PATH, f"{a}: in-sample metrics differ"))
+    for p in (MACHINE_ACT3_PATH, *(f(a, mo) for f in (machine_run_path, machine_chance_path)
+                                   for a in inputs.config.assets for mo in inputs.config.modes)):
+        if p not in files:
+            problems.append(Problem("machine_gate", p, "a Machine file is missing"))
+    return problems
 
 
 def run_gate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]:
@@ -2307,7 +3094,7 @@ def run_gate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]:
         doc = json.loads(files[path])
         rule_id, asset, mode = _parse_run_path(path)
         v = inputs.verdict(rule_id, asset, mode)
-        frame = inputs.positions[(rule_id, asset)]
+        frame = inputs.frame(rule_id, asset)
         res = engine.run(inputs.ohlcv[asset], frame, inputs.funding[asset],
                          engine.EngineConfig(mode=mode, leverage=1, initial_equity=inputs.stake))
         met = report.run_metrics(res, report.position_codes(frame, mode))
@@ -2417,13 +3204,13 @@ def text_scopes(path: str, doc: Mapping[str, Any], rule_set: rules.RuleSet | Non
         c = d.get("cloud") or {}
         allowed = _toks(d["real_sharpe_display"], d["median_display"], d["p_display"], d["n_null"], d["n_admissible"],
                         d.get("beats"), c.get("n_curves"), c.get("of"), c.get("step_days"),
-                        c.get("oracle_final_display"), d.get("buy_and_hold_funding_paid_display"))
+                        c.get("oracle_final_display"), d.get("buy_and_hold_funding_paid_display"), d.get("n_liquidated"))
         days = [d.get("buy_and_hold_liquidation_day")]
         for k in ("method_text", "rank_text", "alt_text", "untestable_text", "buy_and_hold_caveat_text"):
             add(f"dev.{k}", d.get(k), allowed, days)
     elif schema == SCHEMA_VERDICTS:
         fam = doc["family"]
-        add("family.text", fam["text"], _toks(fam["m"], fam["n_astrologer"], fam["n_pending"]))
+        add("family.text", fam["text"], _toks(fam["m"], fam["n_astrologer"], fam["n_pending"], fam.get("n_machine")))
         counts = doc.get("oracle_summary_counts", {})
         sdisp = doc.get("oracle_summary_display", {})
         p_holms = [c["lines"]["p_holm"] for c in doc["certificates"]]
@@ -2438,7 +3225,37 @@ def text_scopes(path: str, doc: Mapping[str, Any], rule_set: rules.RuleSet | Non
                             n["n_active"], n.get("n_liquidated"))
             for k, t in c["texts"].items():
                 add(f"certificates[{i}].texts.{k}", t, allowed)
+    elif schema == SCHEMA_MACHINE_ACT3:
+        _object_scopes(doc, "", add)
     return out
+
+
+def _object_tokens(d: Mapping[str, Any]) -> set[str]:
+    """The numbers an object's own texts may use: its ``*_display`` strings (or lists of them) and its ints."""
+    out: set[str] = set()
+    for k, v in d.items():
+        if k.endswith("_display"):
+            for s in (v if isinstance(v, list) else [v]):
+                if isinstance(s, str):
+                    out.update(numbers_in(s))
+        elif isinstance(v, int) and not isinstance(v, bool):
+            out.add(str(v))
+    return out
+
+
+def _object_scopes(node: Any, jp: str, add: Callable[..., None]) -> None:
+    """Every ``*_text`` string of a nested document, scoped to the object that holds it (act 3, design R27)."""
+    if isinstance(node, dict):
+        allowed = _object_tokens(node)
+        for k, v in node.items():
+            p = f"{jp}.{k}" if jp else k
+            if k.endswith("_text") and isinstance(v, str):
+                add(p, v, allowed)
+            else:
+                _object_scopes(v, p, add)
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            _object_scopes(v, f"{jp}[{i}]", add)
 
 
 def text_problems(files: Mapping[str, bytes], rule_set: rules.RuleSet | None) -> list[Problem]:
@@ -2517,6 +3334,7 @@ def validate(files: Mapping[str, bytes], inputs: BuildInputs) -> list[Problem]:
     problems += seal_scan(files, inputs.config)
     problems += cloud_gate(files, inputs)
     problems += run_gate(files, inputs)
+    problems += machine_gate(files, inputs)
     problems += reference_problems(files)
     problems += text_problems(files, inputs.rule_set)
     problems += budget_problems(files)
@@ -2685,9 +3503,14 @@ def collect_inputs(
             if cfg.reference_report is not None:
                 ref_bytes = (repo_root / cfg.reference_report).read_bytes()
                 reference, ref_sha = json.loads(ref_bytes), sha256_hex(ref_bytes)
+            mpayload, msha, mverdicts = None, None, ()
+            if cfg.machine_results is not None:
+                mbytes = (repo_root / cfg.machine_results).read_bytes()
+                mpayload, msha = json.loads(mbytes), sha256_hex(mbytes)
+                mverdicts = report.machine_dev_verdicts(mpayload)
         except ExportError:
             raise
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             raise ExportError(4, f"an input file could not be read or failed its checks: {exc}") from exc
     with stage("ephemeris"):
         eph_path = _ephemeris_file()
@@ -2708,8 +3531,19 @@ def collect_inputs(
             for sym in cfg.assets:
                 positions[(rule.id, sym)] = sig.to_positions_frame()
     with stage("dev report"):
-        dev = stats(report.DevInputs(ohlcv=ohlcv, funding=funding, positions=positions, rules_path=cfg.rules_path,
-                                     rules_sha256=sha256_hex(raw)))
+        msource = {"path": cfg.machine_results, "sha256": msha} if mpayload is not None else None
+        try:
+            dev = stats(report.DevInputs(ohlcv=ohlcv, funding=funding, positions=positions, rules_path=cfg.rules_path,
+                                         rules_sha256=sha256_hex(raw), machine_verdicts=mverdicts,
+                                         machine_source=msource))
+        except ValueError as exc:
+            if mpayload is None:
+                raise
+            raise ExportError(4, f"the machine-dev results do not fit this report: {exc}") from exc
+    mach = None
+    if mpayload is not None:
+        with stage("machine"):
+            mach = machine_inputs(cfg, mpayload, msha, eph, days, ohlcv)
     with stage("sky snapshots"):
         sky_years = {y: sky_year_lons(eph, y) for y in cfg.sky_years}
     with stage("sky chart"):
@@ -2735,8 +3569,44 @@ def collect_inputs(
         sources_sha256=sha256_hex(src_bytes), ohlcv=ohlcv, funding=funding, positions=positions,
         events=tuple(ctx.events), rule_pairs=tuple(ctx.pairs), event_lons=lons, sky_years=sky_years,
         dev_report=dev, reference=reference, reference_sha256=ref_sha, market_files=files,
-        ephemeris_sha256=eph_sha, versions=_versions(), sky_chart=sky_chart,
+        ephemeris_sha256=eph_sha, versions=_versions(), sky_chart=sky_chart, machine=mach,
     )
+
+
+def machine_inputs(cfg: BuildConfig, payload: Mapping[str, Any], sha: str, eph: Any, days: pd.DatetimeIndex,
+                   ohlcv: Mapping[str, pd.DataFrame]) -> MachineInputs:
+    """Regenerate the Machine from the sky (design R27) and check it against the committed machine-dev results.
+
+    The features, walk-forward, in-sample tree and the first ``cloud_n_curves`` Null draws of each Test are
+    recomputed through the machine module exactly as ``machine-dev`` computed them (same events span, labels,
+    plan, seeds and numerators). Any code that differs from the stored codes stops the export (code 6).
+    """
+    from astral_autopsy import machine
+
+    margin = timedelta(days=machine.ECLIPSE_MARGIN_DAYS)
+    first_tau = days[0].to_pydatetime() + timedelta(days=1)
+    last_tau = days[-1].to_pydatetime() + timedelta(days=1)
+    events = sky.detect(eph, first_tau - margin, last_tau + margin)
+    X = machine.sky_features(eph, days, events)
+    positions, in_sample, clouds = {}, {}, {}
+    for a in cfg.assets:
+        block = payload["machine"][a]
+        y = machine.labels(ohlcv[a])
+        wf = machine.walk_forward(X, y)
+        if wf.codes.tolist() != block["walk_forward"]["codes"]:
+            raise ExportError(6, f"{a}: the regenerated walk-forward differs from {cfg.machine_results}")
+        positions[a] = machine.to_signal(wf, days).to_positions_frame()
+        ins = machine.in_sample(X, y)
+        if ins.codes.tolist() != block["in_sample"]["codes"]:
+            raise ExportError(6, f"{a}: the regenerated in-sample tree differs from {cfg.machine_results}")
+        in_sample[a] = ins.signal.to_positions_frame()
+        for mode in cfg.modes:
+            null = block["verdicts"][mode]["null"]
+            n = min(cfg.cloud_n_curves, len(null["sharpes"]))
+            codes, _ = machine.null_codes(X, y, np.asarray(null["offsets"][:n], dtype=np.int64))
+            clouds[f"{a}|{mode}"] = report._ro(codes)
+    return MachineInputs(payload=payload, sha256=sha, path=str(cfg.machine_results), positions=positions,
+                         in_sample_positions=in_sample, cloud_codes=clouds, sklearn_version=machine.SKLEARN_VERSION)
 
 
 def read_catalogue(folder: Path) -> dict[str, Any]:

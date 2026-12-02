@@ -347,12 +347,12 @@
           <path d="M60 8V26M60 94V112M8 60H26M94 60H112M23 23L36 36M84 84L97 97M97 23L84 36M36 84L23 97"></path>
           <path d="M60 42V60L72 70"></path>
         </svg>
-        <p class="plate__lead">The Machine has not yet spoken. It has not been built.</p>
+        <p class="plate__lead">The Machine has been tested. Its act is being staged.</p>
         <details class="more more--centered">
           <summary class="more__summary">The details</summary>
           <div class="more__body">
-            <p class="plate__body" id="machine-status">Its wires are laid out on the table, but no current has passed through it yet.</p>
-            <p>When it wakes, it will learn its own horoscope from the sky, one day at a time, and its curves will be labelled with the days they were scored on.</p>
+            <p class="plate__body" id="machine-status">Its tests and their Chance are in acts IV and V.</p>
+            <p>Its own act, with the horoscope it learned from the sky and its curves labelled with the days they were scored on, will follow.</p>
           </div>
         </details>
       </div>
@@ -459,11 +459,13 @@
 
           <article class="step" data-step="3">
             <p class="step__eyebrow">The Machine's fakes</p>
-            <p class="step__lead">The Machine will face its own fakes: the same training, on price moves shuffled at random.</p>
+            <p class="step__lead">The Machine faced its own fakes: the same training, with the price moves of every training window rotated so that they no longer line up with the sky.</p>
+            <div id="chance-machine"><p class="step__summary">The Machine's crowd of fakes is being read.</p></div>
             <details class="more">
               <summary class="more__summary">The details</summary>
               <div class="more__body">
-                <p id="chance-machine">The Machine has not been built.</p>
+                <div id="chance-machine-details"></div>
+                <p>Each fake machine is the same Machine trained again from scratch on the same sky, but with the up-or-down days of every training window slid along so that they no longer match the sky. Its trades then run on the same prices with the same costs.</p>
               </div>
             </details>
             <p class="step__next"><a href="#autopsy">The Autopsy</a></p>
@@ -536,7 +538,7 @@
           <h3>How the autopsy works</h3>
           <p>The development period runs from 2020 to 2023. The test period, from 2024 to October 2026, is opened once, at the end, after every rule and every setting was fixed. A position decided at the close of a day is filled at the next day's open, and each fill pays commission and slippage.</p>
           <p>Futures are simulated on the spot daily candles, with the historical funding of the perpetual contract. The funding events of each day are charged on that day, which is a documented approximation of their exact times.</p>
-          <p>Chance is the same rule on shifted calendars: its daily positions are slid along the period by a random number of days, wrapping around, and run again on the same prices with the same costs. The p-value is one-sided. One Holm correction covers the whole pre-registered family, so testing many rules does not make one of them look lucky.</p>
+          <p>Chance is the same rule on shifted calendars: its daily positions are slid along the period by a random number of days, wrapping around, and run again on the same prices with the same costs. For the Machine, Chance is the same Machine retrained from scratch with the up-or-down labels of each training window rotated out of line with the sky. The p-value is one-sided. One Holm correction covers the whole pre-registered family, so testing many rules does not make one of them look lucky.</p>
           <p>Each certificate also states a detection limit: the smallest daily edge this autopsy could have seen with its number of active days and its Chance spread. A smaller edge, if one exists, would pass unnoticed.</p>
           <h3>From this build</h3>
           <div id="closing-build"><p class="placeholder-note">The lab's own words are loaded with the data.</p></div>

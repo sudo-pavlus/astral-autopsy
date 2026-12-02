@@ -78,8 +78,10 @@ if (fs.existsSync(manifestPath)) {
     // the sky map's stars, lines and the bodies' latitudes (export R26: first real export + 25 %)
     [/^sky\/chart\.json$/, 91, 19, false],
     [/^sky\/LICENSE-d3-celestial\.txt$/, 2, 1, false],
-    [/^machine\/[^/]+\.json$/, 200, 60, true],
-    [/^chance\/machine\/[^/]+\.json$/, 100, 35, true],
+    // the Machine (export R27: first real Machine export + 25 %, rounded up to the next KB)
+    [/^runs\/machine\/[^/]+\.json$/, 185, 19, true],
+    [/^chance\/machine\/[^/]+\.json$/, 141, 42, true],
+    [/^machine\/act3\.json$/, 135, 27, true],
     [/^menu\/index\.json$/, 40, 8, false],
     [/^menu\/combos\/[^/]+\.json$/, 80, 25, true],
   ];

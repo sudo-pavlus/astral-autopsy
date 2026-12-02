@@ -180,8 +180,9 @@ Budgets are per file (raw / gzip) in the sealed state; the evaluated state is al
 | `runs/astrologer/<rule>/<asset>-<mode>.json` | 20 | 120 KB / 35 KB | 2.4 MB / 700 KB | on selection |
 | `chance/astrologer/<rule>/<asset>-<mode>.json` | 20 | 142 KB / 55 KB | 2.8 MB / 1.1 MB | act 4, on selection |
 | `verdicts.json` | 1 | 80 KB / 20 KB | 80 KB / 20 KB | act 5 |
-| `machine/<asset>.json` (provisional) | 2 | 200 KB / 60 KB | 400 KB / 120 KB | act 3 |
-| `chance/machine/<asset>.json` (provisional) | 2 | 100 KB / 35 KB | 200 KB / 70 KB | act 4 |
+| `runs/machine/<asset>-<mode>.json` | 4 | 185 KB / 19 KB (measured 151 / 15 KB + 25 %) | about double | acts 3, 4 |
+| `machine/act3.json` | 1 | 135 KB / 27 KB (measured 110 / 22 KB + 25 %) | unchanged | act 3 |
+| `chance/machine/<asset>-<mode>.json` | 4 | 141 KB / 42 KB (measured 115 / 34 KB + 25 %) | about double | act 4 |
 | `menu/index.json` | 1 | 40 KB / 8 KB | 40 KB / 8 KB | act 5 |
 | `menu/combos/<combo_id>.json` | ≈180 | 80 KB / 25 KB | 14.4 MB / 4.5 MB | one per selection |
 | **Data total** | | | **≤ 20 MB / 6.5 MB** (evaluated ≤ 32 MB) | |

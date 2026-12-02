@@ -58,6 +58,15 @@ const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | 
     ["buy_and_hold", "object"],
   ],
   "astral-autopsy/astrologer-rules": [["rules", "array"]],
+  "astral-autopsy/machine-act3": [
+    ["label_text", "string"],
+    ["search_text", "string"],
+    ["model_text", "string"],
+    ["moon_angle_text", "string"],
+    ["assets", "object"],
+    ["book_reveal", "object"],
+    ["test.status", "string"],
+  ],
   "astral-autopsy/sky-chart": [
     ["frame", "string"],
     ["star_epoch", "string"],
@@ -188,6 +197,23 @@ export function checkFile<S extends SchemaName>(
     const certs = getPath(data, "certificates") as unknown[];
     const bad = certs.findIndex((c) => !isObject(c) || !isObject(c["texts"]) || typeof c["texts"]["short"] !== "string");
     if (bad >= 0) return fail("shape", `${path}: certificate ${bad} has no texts.short line.`);
+  }
+  if (expected === "astral-autopsy/machine-act3") {
+    const assets = getPath(data, "assets") as Record<string, unknown>;
+    for (const [a, blk] of Object.entries(assets)) {
+      const ok =
+        isObject(blk) &&
+        isObject(blk["in_sample"]) &&
+        blk["in_sample"]["sample"] === "in_sample" &&
+        Array.isArray(blk["in_sample"]["equity"]) &&
+        typeof blk["in_sample"]["caption_text"] === "string" &&
+        isObject(blk["horoscope"]) &&
+        Array.isArray(blk["horoscope"]["rules"]) &&
+        isObject(blk["book"]) &&
+        Array.isArray(blk["book"]["books"]) &&
+        isObject(blk["prophecy"]);
+      if (!ok) return fail("shape", `${path}: the act-3 block of ${a} is incomplete (in-sample curve, horoscope, Books or prophecy).`);
+    }
   }
   if (sealed && "test" in data && !isSealed(data["test"])) {
     return fail("unsealed", `${path}: the test period is sealed, but this file carries a test block that is not sealed.`);

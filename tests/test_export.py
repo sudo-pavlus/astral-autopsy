@@ -50,7 +50,8 @@ def test_build_config_matches_constants() -> None:
     assert cfg.event_kinds == ("moon_phase", "mercury_retrograde", "lunar_eclipse", "aspect")
     assert cfg.rules_path == "rules/astrologer.yaml"
     assert cfg.sources_path == "docs/astrologer-sources.md"
-    assert cfg.reference_report == "results/dev-report-2026-12-01.json"
+    assert cfg.reference_report == "results/dev-report-2026-12-02.json"
+    assert cfg.machine_results == "results/machine-dev-2026-12-02.json"
     assert dataclasses.is_dataclass(cfg) and type(cfg).__dataclass_params__.frozen
 
 
@@ -647,7 +648,7 @@ def make_synth(T: int = SYNTH_T, *, funding_rate: float | None = None, ohlcv_ove
     days = day_index(T)
     cfg = dataclasses.replace(export.DEFAULT_BUILD_CONFIG, fixture=True, sky_years=(2020,),
                               period_end_exclusive=(days[-1] + timedelta(days=1)).strftime("%Y-%m-%d"),
-                              reference_report=None)
+                              reference_report=None, machine_results=None)
     rs = _synth_rule_set()
     if rule_ids is not None:
         rs = dataclasses.replace(rs, rules=tuple(r for r in rs.rules if r.id in rule_ids))
@@ -1435,7 +1436,7 @@ def test_loads_dev_range_only(tmp_path, monkeypatch) -> None:
     (tmp_path / "de421.bsp").write_bytes(b"x")
     for cfg in (export.DEFAULT_BUILD_CONFIG,
                 dataclasses.replace(export.DEFAULT_BUILD_CONFIG, fixture=True, period_end_exclusive="2020-04-01",
-                                    reference_report=None)):
+                                    reference_report=None, machine_results=None)):
         calls.clear()
         with pytest.raises(_StopAfterMarket):
             export.collect_inputs(cfg, data_root=tmp_path, repo_root=REPO)
@@ -1683,7 +1684,7 @@ def test_cli_missing_cache_exits_3_no_files(tmp_path) -> None:
 
 SAMPLE_ROOT = REPO / "data" / "sample"
 FIXTURE_CFG = dataclasses.replace(export.DEFAULT_BUILD_CONFIG, fixture=True, period_end_exclusive="2020-04-01",
-                                  sky_years=(2020,), reference_report=None)
+                                  sky_years=(2020,), reference_report=None, machine_results=None)
 
 
 def _fixture_stats(dev_inputs: report.DevInputs) -> report.DevReport:
@@ -1730,7 +1731,16 @@ def test_fixture_budgets_unscaled(fixture_build) -> None:
 # =============================================================================== task 14: committed web/data/
 
 WEB_DATA = REPO / "web" / "data"
-REFERENCE = REPO / "results" / "dev-report-2026-12-01.json"
+REFERENCE = REPO / "results" / "dev-report-2026-12-02.json"
+MACHINE_DEV = REPO / "results" / "machine-dev-2026-12-02.json"
+
+
+def _chance_path(oracle: str, rule: str, asset: str, mode: str) -> str:
+    return export.machine_chance_path(asset, mode) if oracle == "machine" else f"chance/astrologer/{rule}/{asset}-{mode}.json"
+
+
+def _run_path(oracle: str, rule: str, asset: str, mode: str) -> str:
+    return export.machine_run_path(asset, mode) if oracle == "machine" else f"runs/astrologer/{rule}/{asset}-{mode}.json"
 
 
 @pytest.fixture(scope="module")
@@ -1753,7 +1763,7 @@ def test_committed_matches_reference_report(committed, ref_view) -> None:
     assert ver["family"]["pending"] == rv["family.pending"]
     assert ver["family"]["family_complete"] == rv["family.family_complete"]
     assert ver["family"]["pending_owner"] == rv["family.pending_owner"]
-    assert len(ver["certificates"]) == len(ref["verdicts"]) == 20
+    assert len(ver["certificates"]) == len(ref["verdicts"]) == 24
     for c in ver["certificates"]:
         p = f"verdict.{c['test_key']}."
         for k in ("status", "holm_pass", "untestable", "in_family"):
@@ -1775,7 +1785,7 @@ def test_committed_matches_reference_report(committed, ref_view) -> None:
     for x in ref["verdicts"]:
         key, p = x["test_key"], f"verdict.{x['test_key']}."
         rule, asset, mode = x["rule_id"], x["asset"], x["mode"]
-        ch = json.loads(committed[f"chance/astrologer/{rule}/{asset}-{mode}.json"])
+        ch = json.loads(committed[_chance_path(x["oracle"], rule, asset, mode)])
         d = ch["dev"]
         assert ch["test_key"] == key and ch["test"] == {"status": "sealed"}
         assert (d["method"], d["n_null"], d["n_admissible"]) == (rv[p + "null.method"], rv[p + "n_null"],
@@ -1789,7 +1799,7 @@ def test_committed_matches_reference_report(committed, ref_view) -> None:
             nc = d["cloud"]["n_curves"]
             assert nc == min(100, x["n_null"]) and d["cloud"]["offsets"] == rv[p + "null.offsets"][:nc]
             assert d["histogram"]["real_x"] == rv[p + "dev.sharpe_q3"]
-        run = json.loads(committed[f"runs/astrologer/{rule}/{asset}-{mode}.json"])["dev"]
+        run = json.loads(committed[_run_path(x["oracle"], rule, asset, mode)])["dev"]
         s = run["summary"]["1"]
         assert s["sharpe_display"] == rv[p + "dev.sharpe_display"]
         assert s["total_return_display"] == rv[p + "dev.total_return_display"]
@@ -1829,11 +1839,12 @@ def test_committed_manifest_hashes(committed) -> None:
                                        if export.schema_for(p) not in export.TEXT_SCHEMAS}, probs)
     assert probs == []
     man = json.loads(committed["manifest.json"])
-    assert len(man["files"]) == 55 == len(committed) - 1  # 53 + sky/chart.json + its licence text
+    assert len(man["files"]) == 64 == len(committed) - 1  # 53 + the sky chart and its licence + 9 Machine files
     for f in man["files"]:
         assert hashlib.sha256(committed[f["path"]]).hexdigest() == f["sha256"] and len(committed[f["path"]]) == f["bytes"]
     assert man["inputs"]["rules_sha256"] == hashlib.sha256(RULE_FILE.read_bytes()).hexdigest()
     assert man["inputs"]["reference_report_sha256"] == hashlib.sha256(REFERENCE.read_bytes()).hexdigest()
+    assert man["inputs"]["machine_results_sha256"] == hashlib.sha256(MACHINE_DEV.read_bytes()).hexdigest()
     assert man["inputs"]["sources_sha256"] == hashlib.sha256(SOURCES_DOC.read_bytes()).hexdigest()
     for p, b in committed.items():
         if export.schema_for(p) in export.TEXT_SCHEMAS:
@@ -2020,7 +2031,7 @@ def test_committed_holm_steps_and_bars(committed) -> None:
         if not c["in_family"] or c["untestable"]:
             assert c["holm_bar_sharpe"] is None and c["holm_bar_sharpe_display"] is None
             continue
-        ch = json.loads(committed[f"chance/astrologer/{c['rule_id']}/{c['asset']}-{c['mode']}.json"])["dev"]
+        ch = json.loads(committed[_chance_path(c["oracle"], c["rule_id"], c["asset"], c["mode"])])["dev"]
         n, m = ch["n_null"], fam["m"]
         kmax = max(k for k in range(n + 1) if m * Fraction(k + 1, n + 1) < Fraction(1, 20))
         bar = c["holm_bar_sharpe"]
@@ -2167,3 +2178,368 @@ def test_committed_sky_chart(committed) -> None:
     assert ent[export.CHART_PATH]["bytes"] == len(committed[export.CHART_PATH])
     assert ent[export.LICENCE_PATH]["schema"] == export.SCHEMA_LICENCE
     assert man["inputs"]["catalogue_sha256"] == export.read_catalogue(CATALOGUE)["catalogue_sha256"]
+
+
+# =============================================================================== R27: the Machine (synthetic)
+
+SYNTH_MACHINE_N = 20  # Null draws per synthetic Machine Test (the real export uses the committed 1000)
+
+
+def _synth_features(days) -> "pd.DataFrame":
+    """A float32 sky-feature matrix with the Machine's 20 columns: synthetic, not the ephemeris."""
+    import pandas as pd
+
+    from astral_autopsy import machine
+
+    rng = np.random.default_rng(31)
+    T = len(days)
+    t = np.arange(T, dtype=np.float64)
+    elong = np.radians((t * 12.19 + 40.0) % 360.0)
+    cols = {
+        "moon_elong_sin": np.sin(elong), "moon_elong_cos": np.cos(elong),
+        "moon_sign": np.floor((t * 13.2 % 360.0) / 30.0), "sun_sign": np.floor(((t + 280.0) % 365.0) / 30.42),
+        **{f"retro_{b}": (rng.random(T) < 0.2).astype(float) for b in machine.RETRO_BODIES},
+    }
+    for name in machine.FEATURE_NAMES:
+        if name.startswith("asp_"):
+            cols[name] = (rng.random(T) < 0.1).astype(float)
+    cols["days_since_lunar_eclipse"] = (t + 20.0) % 177.0
+    cols["days_to_lunar_eclipse"] = 177.0 - cols["days_since_lunar_eclipse"]
+    return pd.DataFrame({n: cols[n].astype(np.float32) for n in machine.FEATURE_NAMES}, index=days)
+
+
+def _synth_cells(rng, kind_strong: int = 3) -> list[dict]:
+    from astral_autopsy import book as B
+
+    out = []
+    for i, cell in enumerate(B.CELLS):
+        body, place = cell.split(":")
+        n = int(rng.integers(0, 80))
+        if n < B.SILENT_MIN_DAYS:
+            mean = None if n == 0 else float(rng.normal(0, 0.004))
+            out.append({"cell": cell, "body": "moon" if body == "moon_phase" else body, "place": place, "n": n,
+                        "mean": mean, "sd": None, "t_stat": None, "label": "silent", "strong": False})
+            continue
+        mean = float(rng.normal(0, 0.004)) + (0.012 if i < kind_strong else 0.0)
+        t = mean / 0.03 * math.sqrt(n)
+        out.append({"cell": cell, "body": "moon" if body == "moon_phase" else body, "place": place, "n": n,
+                    "mean": mean, "sd": 0.03, "t_stat": t, "label": "benefic" if mean > 0 else "malefic",
+                    "strong": abs(t) >= 2})
+    return out
+
+
+def _synth_book_payload(rng, wf) -> tuple[dict, dict]:
+    from astral_autopsy import book as B
+
+    books = []
+    for slot in range(3):
+        cells = _synth_cells(rng, kind_strong=3 if slot == 1 else 0)
+        books.append({"slot": slot, "cells": cells, "n_strong": sum(c["strong"] for c in cells), "sentences": []})
+    bk = {
+        "trio": {"asset": "x", "books": books, "reveal": {"real_slot": 1, "seed_key": "k", "chance_offsets": [41, 377],
+                                                           "chance_seed_key": "c"}},
+        "strong_cells": {"real_count": books[1]["n_strong"], "n_chance": 50, "chance_median": 2.5, "k": 12,
+                         "share": "13/51", "share_float": 13 / 51},
+        "timeline": B.doctrine_timeline(wf.trees),
+    }
+    learn = _synth_cells(rng, kind_strong=10)
+    pro = {
+        "sharpe": 0.137, "null": {"method": "circular_shift_exhaustive", "n_admissible": 671, "median": -0.051,
+                                  "min_shift_days": 30},
+        "k": 300, "n_null": 671, "held": False, "n_long_days": 600, "n_short_days": 50, "n_flat_days": 80,
+        "learn_book": {"cells": learn},
+        "sign_keep": {"n_labelled": 70, "n_kept": 38, "n_flipped": 29, "n_silent_late": 3},
+        "drivers": {"groups": {"sun": {"share": 0.157}, "moon": {"share": 0.386}, "fast": {"share": 0.349},
+                               "slow": {"share": 0.108}}, "largest_group": "moon"},
+    }
+    return bk, pro
+
+
+def make_synth_machine(T: int = SYNTH_T):
+    """The synthetic build plus a Machine run through the real machine module on a short plan (min_rows 60)."""
+    from astral_autopsy import machine
+
+    base = make_synth(T)
+    cfg = base.config
+    days = base.ohlcv["BTCUSDT"].index
+    X = _synth_features(days)
+    plan = machine.refit_plan(days, first_month="2020-04", min_rows=60)
+    payload: dict = {"machine": {}, "book": {}, "prophecy": {}}
+    positions, ins_pos, clouds, mverdicts, ext = {}, {}, {}, [], {}
+    rng = np.random.default_rng(41)
+    for a in cfg.assets:
+        y = machine.labels(base.ohlcv[a])
+        wf = machine.walk_forward(X, y, plan=plan, min_rows=60)
+        sig = machine.to_signal(wf, days)
+        verdicts = {}
+        for mode in cfg.modes:
+            ecfg = engine.EngineConfig(mode=mode, leverage=1)
+            v = report.evaluate_rule(
+                oracle="machine", rule_id="machine", asset=a, positions=sig, ohlcv=base.ohlcv[a],
+                funding=base.funding[a], cfg=ecfg, period="dev", n_null=SYNTH_MACHINE_N,
+                null_fn=report.label_shuffle_null(X, y, real_codes=np.asarray(wf.codes), plan=plan, min_rows=60),
+                buy_and_hold=report.buy_and_hold(base.ohlcv[a], base.funding[a], ecfg))
+            verdicts[mode] = v.to_dict()
+            n = min(cfg.cloud_n_curves, v.n_null)
+            codes, _ = machine.null_codes(X, y, np.asarray(v.null.offsets[:n]), plan=plan, min_rows=60)
+            clouds[f"{a}|{mode}"] = codes
+            if mode == "futures":
+                ext[v.test_key] = (int(v.k), int(v.n_null))
+            mverdicts.append(v.to_dict())
+        ins = machine.in_sample(X, y, min_rows=60)
+        res = engine.run(base.ohlcv[a], ins.signal.to_positions_frame(), base.funding[a],
+                         engine.EngineConfig(mode="futures", leverage=1))
+        ins_d = ins.to_dict()
+        ins_d["metrics"] = report.run_metrics(res, np.asarray(ins.codes))
+        payload["machine"][a] = {"walk_forward": wf.to_dict(), "verdicts": verdicts, "in_sample": ins_d}
+        payload["book"][a], payload["prophecy"][a] = _synth_book_payload(rng, wf)
+        positions[a] = sig.to_positions_frame()
+        ins_pos[a] = ins.signal.to_positions_frame()
+    payload = json.loads(json.dumps(payload))  # the export reads the committed JSON form
+    fam = tuple(base.dev_report.family.keys) + tuple(ext)
+    final, summary = report.apply_family(base.dev_report.verdicts, fam, external=ext)
+    mfinal = tuple(report._with_family(json.loads(json.dumps(d)), summary) for d in mverdicts)
+    dev = dataclasses.replace(base.dev_report, family=summary, verdicts=final, machine_verdicts=mfinal)
+    mi = export.MachineInputs(payload=payload, sha256="9" * 64, path="synthetic", positions=positions,
+                              in_sample_positions=ins_pos, cloud_codes=clouds, sklearn_version=machine.SKLEARN_VERSION)
+    return dataclasses.replace(base, dev_report=dev, machine=mi)
+
+
+@pytest.fixture(scope="session")
+def synth_m():
+    return make_synth_machine()
+
+
+@pytest.fixture(scope="session")
+def synth_m_files(synth_m):
+    return export.build_files(synth_m)
+
+
+def test_machine_build_validates(synth_m, synth_m_files) -> None:
+    probs = export.validate(synth_m_files, synth_m)
+    assert [p for p in probs if not (p.kind == "budget" and p.path == "manifest.json")] == []
+    assert export.build_files(synth_m) == synth_m_files  # deterministic in process
+    want = {export.machine_run_path(a, m) for a in ("BTCUSDT", "ETHUSDT") for m in ("spot", "futures")}
+    want |= {export.machine_chance_path(a, m) for a in ("BTCUSDT", "ETHUSDT") for m in ("spot", "futures")}
+    assert want | {export.MACHINE_ACT3_PATH} <= set(synth_m_files)
+    man = json.loads(synth_m_files["manifest.json"])
+    assert man["availability"]["machine"] == "built" and man["availability"]["chance_machine"] == "built"
+    assert man["availability"]["machine_act3"] == "built" and man["availability"]["menu"] == "not_built"
+    assert man["inputs"]["machine_results_sha256"] == "9" * 64
+    assert export.build_id(synth_m) != export.build_id(dataclasses.replace(synth_m, machine=None))
+
+
+def test_machine_runs_match_verdicts(synth_m, synth_m_files) -> None:
+    for a in ("BTCUSDT", "ETHUSDT"):
+        for mode in ("spot", "futures"):
+            doc = json.loads(synth_m_files[export.machine_run_path(a, mode)])
+            assert doc["oracle"] == "machine" and doc["rule_name"] == "The Machine" and doc["test"] == {"status": "sealed"}
+            d = doc["dev"]
+            assert d["sample"] == "walk_forward" and d["leverages"] == (["1"] if mode == "spot" else ["1", "2", "3"])
+            v = synth_m.verdict("machine", a, mode)
+            s = d["summary"]["1"]
+            assert s["sharpe_display"] == export.fmt_sharpe(v.dev["sharpe"]) and s["trade_count"] == v.dev["trade_count"]
+            for t in d["trades"]:
+                assert t["reason_event_id"] is None and t["exit_reason_event_id"] is None
+                assert t["reason_rule"]["model_id"].startswith("wf-2020-") and isinstance(t["reason_rule"]["leaf"], int)
+                assert "Machine" in t["seance_text"] and export.numbers_in(t["seance_text"]) == []
+            if mode == "spot":
+                assert all(c >= 0 for c in _decode_rle(d["held"]))
+    assert export.run_gate(synth_m_files, synth_m) == [] and export.machine_gate(synth_m_files, synth_m) == []
+
+
+def test_machine_cloud_is_the_label_null(synth_m, synth_m_files) -> None:
+    from astral_autopsy import machine
+
+    for a in ("BTCUSDT", "ETHUSDT"):
+        for mode in ("spot", "futures"):
+            path = export.machine_chance_path(a, mode)
+            d = json.loads(synth_m_files[path])["dev"]
+            v = synth_m.verdict("machine", a, mode)
+            assert d["method"] == "label_shuffle" and d["n_null"] == SYNTH_MACHINE_N
+            assert d["sharpes"] == [export.q(x, 3) for x in v.null.sharpes]
+            c = d["cloud"]
+            assert c["offsets"] == [int(x) for x in v.null.offsets[: c["n_curves"]]] and c["offsets_kind"] == "rotation_numerator"
+            assert all(machine.ROTATION_U_MIN <= u <= machine.ROTATION_U_MAX for u in c["offsets"])
+            R, E = export.machine_null_returns(synth_m, a, mode)
+            assert report.sharpe(R).tolist() == v.null.sharpes[: c["n_curves"]].tolist()  # exact
+            assert c["curves_milli"][0] == [export.milli(E[0, i] / 10000.0) for i in c["day_index"]]
+            assert d["rank_text"].startswith("Its score for steady gains (Sharpe ratio) of")
+            assert "fake machines" in d["rank_text"] and d["real_sharpe_display"] in d["rank_text"]
+            assert d["method_text"].startswith(f"Chance for the Machine is the same Machine retrained {SYNTH_MACHINE_N} times")
+    assert export.cloud_gate(synth_m_files, synth_m) == []
+    # a cloud drawn from other numerators is caught
+    path = export.machine_chance_path("BTCUSDT", "futures")
+    bad = _mutate(synth_m_files, path, lambda doc: doc["dev"]["cloud"].__setitem__(
+        "offsets", doc["dev"]["cloud"]["offsets"][::-1]))
+    assert [p.kind for p in export.cloud_gate(bad, synth_m)] == ["cloud_gate"]
+    # regenerated codes that do not reproduce the null are caught too
+    mi = synth_m.machine
+    codes = {**mi.cloud_codes, "BTCUSDT|futures": -mi.cloud_codes["BTCUSDT|futures"]}
+    other = dataclasses.replace(synth_m, machine=dataclasses.replace(mi, cloud_codes=codes))
+    assert [p.path for p in export.cloud_gate(synth_m_files, other)] == [path]
+
+
+def test_machine_gate_detects_changed_codes(synth_m, synth_m_files) -> None:
+    mi = synth_m.machine
+    pl = json.loads(json.dumps(mi.payload))
+    codes = pl["machine"]["ETHUSDT"]["walk_forward"]["codes"]
+    codes[-1] = -1 if codes[-1] == 1 else 1
+    other = dataclasses.replace(synth_m, machine=dataclasses.replace(mi, payload=pl))
+    probs = export.machine_gate(synth_m_files, other)
+    assert probs and all(p.kind == "machine_gate" for p in probs)
+    pl2 = json.loads(json.dumps(mi.payload))
+    pl2["machine"]["BTCUSDT"]["in_sample"]["metrics"]["sharpe"] += 1e-9
+    assert export.machine_gate(synth_m_files, dataclasses.replace(synth_m, machine=dataclasses.replace(mi, payload=pl2)))
+
+
+def test_machine_certificates_and_family(synth_m, synth_m_files) -> None:
+    doc = _verdicts(synth_m_files)
+    fam = doc["family"]
+    assert fam["family_complete"] is True and fam["pending"] == [] and fam["n_machine"] == 2 and fam["m"] == 8
+    assert fam["text"] == "8 pre-registered tests share one Holm correction at 0.05: 6 Astrologer tests and 2 Machine tests."
+    keys = [c["test_key"] for c in doc["certificates"]]
+    assert keys[:8] == list(fam["keys"])
+    mach = [c for c in doc["certificates"] if c["oracle"] == "machine"]
+    assert [c["mode"] for c in mach] == ["futures", "futures", "spot", "spot"]
+    assert keys[-2:] == ["machine|machine|BTCUSDT|spot|1|dev|direction", "machine|machine|ETHUSDT|spot|1|dev|direction"]
+    by_key = {v.test_key: v for v in synth_m.all_verdicts()}
+    for c in mach:
+        v = by_key[c["test_key"]]
+        assert c["rule_name"] == "The Machine" and c["texts"]["heading"].endswith(f"{c['mode']}, 1x")
+        assert (c["status"], c["in_family"], c["holm_pass"]) == (v.status, v.in_family, v.holm_pass)
+        assert c["lines"]["p"] == export.fmt_p(v.k, v.n_null) and "fake machine" in c["texts"]["rank"]
+        assert "astrologer" not in (c["texts"]["short"] + c["texts"]["rank"]).lower()
+        if c["in_family"]:
+            assert "fake machine" in c["texts"]["verdict"] and "cannot be alive" in c["texts"]["verdict"]
+            assert c["texts"]["short"].endswith("which must be under 0.05 to pass.")
+    steps = fam["holm_steps"]
+    assert {s["test_key"] for s in steps} == set(fam["keys"]) and not any(s["pending"] for s in steps)
+    assert all(s["rule_name"] == "The Machine" for s in steps if s["oracle"] == "machine")
+    t = doc["oracle_summary_text"]["machine"]
+    assert t.startswith("Neither Machine test written down before testing clears the bar.") or "clear the higher" in t
+    assert doc["oracle_summary_counts"]["machine"]["n_tests"] == 2
+    assert export.text_problems(synth_m_files, synth_m.rule_set) == []
+
+
+def test_machine_summary_text_templates() -> None:
+    t = export.machine_summary_text(n="2", m="12", n_pass=0, min_p="0.7123", min_p_holm="1.0000")
+    assert t == ("Neither Machine test written down before testing clears the bar. The smallest p (the chance a fake "
+                 "machine does as well) is 0.7123; with the higher bar for 12 tests (Holm), every p is 1.0000. To "
+                 "pass, the corrected p must be under 0.05.")
+    assert export.machine_summary_text(n="3", m="12", n_pass=0, min_p=None, min_p_holm=None).startswith("None of the 3")
+    assert export.machine_summary_text(n="2", m="12", n_pass=1, min_p=None, min_p_holm=None).startswith("1 of the 2")
+    assert export.family_text(m="12", n_astrologer="10", n_pending="0", n_machine="2") == (
+        "12 pre-registered tests share one Holm correction at 0.05: 10 Astrologer tests and 2 Machine tests.")
+
+
+def test_moon_text_reads_naturally() -> None:
+    t, n = export.moon_text([(242.5, 251.4), (288.6, 297.5)])
+    assert t == "the Moon wanes, 242.5° to 251.4° or 288.6° to 297.5° from the Sun (waning gibbous or waning crescent)"
+    assert n == ["242.5°", "251.4°", "288.6°", "297.5°"]
+    t, n = export.moon_text([(251.4, 288.6)])
+    assert t == "the Moon wanes, 251.4° to 288.6° from the Sun (waning gibbous to waning crescent)"
+    t, n = export.moon_text([(219.1, 242.5)])
+    assert t.endswith("(waning gibbous)") and "waning gibbous to waning gibbous" not in t
+    # a wrap-around arc longer than half the cycle reads through its complement
+    t, n = export.moon_text([(320.9, 579.1)])
+    assert t == ("the Moon is anywhere except 219.1° to 320.9° from the Sun (it waxes, or it wanes outside that "
+                 "stretch)") and n == ["219.1°", "320.9°"]
+    assert export.moon_text([(0.2, 179.8)]) == ("the Moon waxes", [])
+    t, _ = export.moon_text([(150.0, 200.0)])
+    assert t == "the Moon is 150.0° to 200.0° from the Sun (waxing gibbous to waning gibbous)"
+
+
+def test_machine_act3_payload(synth_m, synth_m_files) -> None:
+    doc = json.loads(synth_m_files[export.MACHINE_ACT3_PATH])
+    assert doc["schema"] == "astral-autopsy/machine-act3" and doc["test"] == {"status": "sealed"}
+    assert doc["search_text"].startswith("Any search through enough combinations of sky and price finds an astrology.")
+    for a in ("BTCUSDT", "ETHUSDT"):
+        blk = doc["assets"][a]
+        ins = blk["in_sample"]
+        assert ins["sample"] == "in_sample" and ins["label"] == "in_sample" and len(ins["equity"]) == SYNTH_T
+        assert "not a test" in ins["caption_text"] and ins["sharpe_display"] in ins["note_text"]
+        pl = synth_m.machine.payload["machine"][a]["in_sample"]
+        assert ins["sharpe_display"] == export.fmt_sharpe(pl["metrics"]["sharpe"])
+        assert ("in-sample curve rises" in ins["note_text"]) == (pl["metrics"]["total_return"] > 0)
+        rules_ = blk["horoscope"]["rules"]
+        assert len(rules_) == len(pl["model"]["rules"]) and sum(r["n_fired"] for r in rules_) == SYNTH_T
+        for r in rules_:
+            assert r["rule_text"].startswith(("When ", "Whatever the sky shows")), r["rule_text"]
+            assert any(w in r["rule_text"] for w in ("bets on a rise", "bets on a fall", "stays out"))
+            for qd in ("waxing crescent", "waxing gibbous", "waning gibbous", "waning crescent"):
+                assert f"{qd} to {qd}" not in r["rule_text"]
+        books = blk["book"]["books"]
+        assert [b["book_number"] for b in books] == [1, 2, 3] and all(len(b["cells"]) == 92 for b in books)
+        assert all(set(b) == {"book_number", "n_strong", "t_threshold_display", "cells", "doctrine", "doctrine_empty_text"}
+                   for b in books)  # nothing in a Book says which one is real
+        assert doc["book_reveal"][a]["real_book_number"] == 2 and "41 and 377 days" in doc["book_reveal"][a]["reveal_text"]
+        for b in books:
+            for s in b["doctrine"]:
+                assert s["mean_display"] in s["sentence_text"] and s["t_display"] in s["sentence_text"]
+        p = blk["prophecy"]
+        assert p["p_display"] == export.fmt_p(300, 671) and p["held"] is False and "did not hold" in p["held_text"]
+        assert p["null_text"] == ("Chance here has 671 fake prophecies, not 1000: a series of 730 days admits only "
+                                  "671 circular shifts of 30 to 700 days, and each is used once, so the smallest "
+                                  "possible p is 1/672.")
+        assert "about as often as a coin flip" in p["keep_text"]
+        assert p["drivers_text"].endswith("The Moon's cells drive it most. Neither the slow planets nor the Sun drive it.")
+        wf = blk["walk_forward"]
+        assert wf["n_models"] == 4 and wf["first_month_display"] == "2020-04" and wf["last_month_display"] == "2020-07"
+        assert wf["timeline"]["n_events"] == len(wf["timeline"]["events"])
+    probs = export.text_problems(synth_m_files, synth_m.rule_set)
+    assert probs == []
+    # a planted number in an act-3 text is caught
+    bad = _mutate(synth_m_files, export.MACHINE_ACT3_PATH,
+                  lambda d: d["assets"]["BTCUSDT"]["prophecy"].__setitem__("held_text", "It held at 0.0123."))
+    assert [p.kind for p in export.text_problems(bad, synth_m.rule_set)] == ["text_numbers"]
+    # the seal scan covers the in-sample curve's length
+    bad = _mutate(synth_m_files, export.MACHINE_ACT3_PATH,
+                  lambda d: d["assets"]["ETHUSDT"]["in_sample"]["equity"].append(1.0))
+    assert any(p.kind == "seal" for p in export.seal_scan(bad, synth_m.config))
+
+
+def test_machine_files_absent_without_machine(synth_files) -> None:
+    assert not any(p.startswith(("runs/machine/", "chance/machine/", "machine/")) for p in synth_files)
+
+
+# =============================================================================== R27: the committed Machine files
+
+
+def test_committed_machine_matches_results(committed) -> None:
+    md = json.loads(MACHINE_DEV.read_bytes())
+    ref = {x["test_key"]: x for x in json.loads(REFERENCE.read_bytes())["verdicts"]}
+    man = json.loads(committed["manifest.json"])
+    assert man["availability"]["machine"] == "built" and man["availability"]["chance_machine"] == "built"
+    ver = json.loads(committed["verdicts.json"])
+    assert ver["family"]["family_complete"] is True and ver["family"]["pending"] == []
+    assert ver["family"]["n_machine"] == 2 and not any(s["pending"] for s in ver["family"]["holm_steps"])
+    assert ver["oracle_summary_text"]["machine"].startswith("Neither Machine test written down before testing clears")
+    for a in ("BTCUSDT", "ETHUSDT"):
+        for mode in ("spot", "futures"):
+            key = f"machine|machine|{a}|{mode}|1|dev|direction"
+            x = ref[key]
+            run = json.loads(committed[export.machine_run_path(a, mode)])["dev"]
+            assert run["summary"]["1"]["sharpe_display"] == export.fmt_sharpe(x["dev"]["sharpe"])
+            assert run["summary"]["1"]["trade_count"] == x["dev"]["trade_count"]
+            ch = json.loads(committed[export.machine_chance_path(a, mode)])["dev"]
+            assert ch["n_null"] == 1000 and ch["p_display"] == export.fmt_p(x["k"], x["n_null"])
+            assert ch["cloud"]["offsets"] == x["null"]["offsets"][:100]
+            assert ch["n_liquidated"] == x["null"]["n_liquidated"]
+            assert ch["sharpes"] == [export.q(s, 3) for s in md["machine"][a]["verdicts"][mode]["null"]["sharpes"]]
+    act3 = json.loads(committed[export.MACHINE_ACT3_PATH])
+    for a in ("BTCUSDT", "ETHUSDT"):
+        blk, pr = act3["assets"][a], md["prophecy"][a]
+        assert blk["prophecy"]["p_display"] == export.fmt_p(pr["k"], pr["n_null"])
+        assert blk["prophecy"]["n_null"] == 671 and "671" in blk["prophecy"]["null_text"]
+        assert blk["prophecy"]["held"] is pr["held"] is False
+        sc = md["book"][a]["strong_cells"]
+        assert blk["book"]["strong_cells"]["real_count"] == sc["real_count"]
+        assert act3["book_reveal"][a]["real_book_number"] == md["book"][a]["trio"]["reveal"]["real_slot"] + 1
+        ins = blk["in_sample"]
+        assert ins["sharpe_display"] == export.fmt_sharpe(md["machine"][a]["in_sample"]["metrics"]["sharpe"])
+        assert ins["sample"] == "in_sample" and len(ins["equity"]) == 1461
+    assert "does not rise" in act3["assets"]["BTCUSDT"]["in_sample"]["note_text"]
+    assert "in-sample curve rises" in act3["assets"]["ETHUSDT"]["in_sample"]["note_text"]
+    assert "Machine has not been built" not in committed["verdicts.json"].decode("utf-8")
+

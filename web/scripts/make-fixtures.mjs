@@ -12,7 +12,9 @@
 //
 // Coverage (Req 25.2 and the web task): a liquidated 3x futures run, a spot run with spot_mapped
 // that never trades, an untestable Chance file, a run with no Chance file, a synthetic aspect
-// window as a trade reason, a Family with pending Machine tests, descriptive spot certificates.
+// window as a trade reason, a complete Family with Machine certificates, descriptive spot
+// certificates, the Machine's runs and Chance on BTCUSDT (none on ETHUSDT: the missing state) and a
+// synthetic machine/act3.json.
 //
 // Run: node web/scripts/make-fixtures.mjs
 import crypto from "node:crypto";
@@ -403,7 +405,21 @@ const DECISIONS = {
     for (let i = TRINE_START; i < TRINE_START + TRINE_LEN; i++) d[i] = 1;
     return { decisions: d, reasons: new Map([[TRINE_START, [trineWindow, null]]]) };
   })(),
+  // The Machine (export R27): FLAT through the warm-up year, then seeded LONG/SHORT blocks of 3..20 days.
+  machine: (() => {
+    const mrand = mulberry32(20211231); // its own stream: the other fixtures keep their values
+    const d = new Array(T).fill(0);
+    let i = 366;
+    while (i < T) {
+      const len = 3 + Math.floor(mrand() * 18);
+      const code = mrand() < 0.55 ? 1 : -1;
+      for (let j = i; j < Math.min(T, i + len); j++) d[j] = code;
+      i += len;
+    }
+    return { decisions: d, reasons: new Map() };
+  })(),
 };
+RULE_NAME.machine = "The Machine";
 
 const runLength = (codes) => {
   const out = [];
@@ -483,6 +499,8 @@ function buildRun(ruleId, asset, mode, opts = {}) {
       };
     }
     const kindKey = startEv ? (startEv.synthetic ? `aspect_window:${pos}` : `${startEv.kind}:${startEv.subtype}:${pos}`) : "";
+    const isMachine = ruleId === "machine";
+    const machineMonth = dayStr(T0 + s - 1).slice(0, 7);
     trades.push({
       trade_id: trades.length, position: pos,
       entry_decision_day: dayStr(T0 + s - 1), entry_day: dayStr(T0 + s),
@@ -491,7 +509,10 @@ function buildRun(ruleId, asset, mode, opts = {}) {
       exit_fill_price_display: e === T - 1 ? null : fmtPrice(close[asset][e] * (code > 0 ? 0.9995 : 1.0005)),
       reason_event_id: startEv ? startEv.id : null,
       exit_reason_event_id: endEv && e !== T - 1 ? endEv.id : null,
-      seance_text: SEANCE[kindKey] ?? (pos === "LONG" ? "Something stirs in the heavens… the spirits counsel buying." : "Something stirs in the heavens… the spirits counsel selling."),
+      ...(isMachine ? { reason_rule: { model_id: `wf-${machineMonth}`, leaf: code > 0 ? 3 : 4 } } : {}),
+      seance_text: isMachine
+        ? `The Machine reads its own horoscope in the sky… the spirits counsel ${pos === "LONG" ? "buying" : "selling"}.`
+        : SEANCE[kindKey] ?? (pos === "LONG" ? "Something stirs in the heavens… the spirits counsel buying." : "Something stirs in the heavens… the spirits counsel selling."),
       by_leverage: by,
     });
   }
@@ -521,17 +542,18 @@ function buildRun(ruleId, asset, mode, opts = {}) {
   }
   const spotMapped = mode === "spot" && decisions.some((x) => x < 0);
   const untestable = held.every((x) => x === held[0]);
+  const isMachine = ruleId === "machine";
   const run = {
-    oracle: "astrologer", rule_id: ruleId, rule_name: RULE_NAME[ruleId], asset, mode,
+    oracle: isMachine ? "machine" : "astrologer", rule_id: ruleId, rule_name: RULE_NAME[ruleId], asset, mode,
     dev: {
-      period: "dev", sample: "dev", start_day: DEV.start_day, n_days: T,
+      period: "dev", sample: isMachine ? "walk_forward" : "dev", start_day: DEV.start_day, n_days: T,
       rule_positions: runLength(decisions), held: runLength(held), spot_mapped: spotMapped, leverages: levs,
       equity, extent, liquidation, summary, trades, alt_text: alt,
       untestable, untestable_text: untestable ? "Untestable: the rule held the same position on every day in this mode, so shifting its calendar changes nothing and Chance cannot be measured." : null,
     },
     test: SEALED,
   };
-  write(`runs/astrologer/${ruleId}/${asset}-${mode}.json`, "astral-autopsy/run", run);
+  write(isMachine ? `runs/machine/${asset}-${mode}.json` : `runs/astrologer/${ruleId}/${asset}-${mode}.json`, "astral-autopsy/run", run);
   return { run, codes, held, untestable };
 }
 
@@ -606,6 +628,53 @@ function buildChance(ruleId, asset, mode, built, realSharpe) {
 
 // ---------------------------------------------------------------- runs and chance files
 
+/** The Machine's Chance file (export R27), shaped like the export's: label-rotation null, numerators as offsets. */
+function buildMachineChance(asset, mode, built, realSharpe) {
+  const mrand = mulberry32(mode === "futures" ? 7101 : 7102);
+  const futures = mode === "futures";
+  const sharpes = Array.from({ length: N_NULL }, () => round((mrand() + mrand() + mrand() - 1.5) * 0.9, 3));
+  const real = round(realSharpe, 3);
+  const k = sharpes.filter((s) => s >= real).length;
+  const beats = N_NULL - k;
+  const med = median(sharpes);
+  const dayIdx = [];
+  for (let i = 0; i < T; i += 7) dayIdx.push(i);
+  if (dayIdx[dayIdx.length - 1] !== T - 1) dayIdx.push(T - 1);
+  const offsets = Array.from({ length: CLOUD_N }, () => 82192 + Math.floor(mrand() * (917808 - 82192 + 1)));
+  const curves = offsets.map((u) => {
+    const off = 30 + (u % (T - 60)); // a stand-in for a retrained Machine: its codes on another calendar
+    const shifted = built.codes.map((_, i) => built.codes[(i - off + T) % T]);
+    const { equity } = simulate(asset, heldOf(shifted), 1);
+    return dayIdx.map((i) => Math.round(equity[i] * 1000));
+  });
+  const oracle = dayIdx.map((i) => Math.round(built.run.dev.equity["1"][i] * 1000));
+  const bhm = dayIdx.map((i) => Math.round(bah[`${asset}|${mode}`].equity[i] * 1000));
+  const all = curves.flat().concat(oracle, bhm).filter((v) => v > 0);
+  const S = fmtNum(real, 2);
+  const nLiq = futures ? 3 : 0;
+  write(`chance/machine/${asset}-${mode}.json`, "astral-autopsy/chance", {
+    test_key: `machine|machine|${asset}|${mode}|1|dev|direction`, oracle: "machine", rule_name: "The Machine",
+    dev: {
+      period: "dev", method: "label_shuffle",
+      method_text: `Chance for the Machine is the same Machine retrained ${N_NULL} times from scratch, each time with the up-or-down labels of every monthly training window rotated by a random number of days (at least 30, wrapping around the window), so that they no longer line up with the sky. Each fake machine trades the same prices with the same costs.`
+        + (futures ? " Futures are simulated on spot candles with the perpetual's historical funding." : "")
+        + (nLiq ? ` ${nLiq} of the ${N_NULL} fake machines were liquidated at 1x.` : ""),
+      n_null: N_NULL, n_admissible: 835617, n_liquidated: nLiq, beats, untestable: false, untestable_text: null,
+      sharpes, histogram: histogram(sharpes, real), real_sharpe_display: S, median_display: fmtNum(med, 2), p_display: fmtP(k, N_NULL),
+      buy_and_hold_caveat_text: futures ? bah[`${asset}|${mode}`].caveat_text : null,
+      buy_and_hold_funding_paid_display: futures ? bah[`${asset}|${mode}`].funding_paid_display : null,
+      buy_and_hold_liquidation_day: futures ? bah[`${asset}|${mode}`].liquidation?.day ?? null : null,
+      rank_text: `Its score for steady gains (Sharpe ratio) of ${S} beats ${beats} of ${N_NULL} fake machines (the same training on rotated price moves); the middle fake machine scores ${fmtNum(med, 2)}.`,
+      cloud: { sample: "dev", n_curves: CLOUD_N, of: N_NULL, step_days: 7, day_index: dayIdx, curves_milli: curves, oracle_milli: oracle,
+        buy_and_hold_milli: bhm, extent_milli: [Math.min(...all), Math.max(...all)], offsets, offsets_kind: "rotation_numerator",
+        oracle_final_display: fmtMultiple(built.run.dev.equity["1"][T - 1]) },
+      alt_text: `${CLOUD_N} of ${N_NULL} fake-machine equity curves for the Machine on ${ASSET_NAME[asset]} (${mode}, 1x), one point per 7 days, log scale. The Machine's own curve ends at ${fmtMultiple(built.run.dev.equity["1"][T - 1])}; its Sharpe beats ${beats} of ${N_NULL}.`,
+    },
+    test: SEALED,
+  });
+  return { k, beats, med, real, S, nActive: built.held.filter((x) => x !== 0).length, sharpes };
+}
+
 const LIQ3 = 803;
 const waxF = buildRun("fixture-waxing-moon-long", "BTCUSDT", "futures", { liq3: LIQ3, sharpe: 0.31 });
 const waxS = buildRun("fixture-waxing-moon-long", "BTCUSDT", "spot", { sharpe: 0.27 });
@@ -618,6 +687,11 @@ const cWaxS = buildChance("fixture-waxing-moon-long", "BTCUSDT", "spot", waxS, 0
 const cMerF = buildChance("fixture-mercury-retrograde-short", "BTCUSDT", "futures", merF, -0.12);
 buildChance("fixture-mercury-retrograde-short", "BTCUSDT", "spot", merS, 0);
 void triF;
+// The Machine on BTCUSDT only: ETHUSDT has a certificate but no run or Chance file (the missing state).
+const macF = buildRun("machine", "BTCUSDT", "futures", { sharpe: -0.21 });
+const macS = buildRun("machine", "BTCUSDT", "spot", { sharpe: 0.05 });
+const cMacF = buildMachineChance("BTCUSDT", "futures", macF, -0.21);
+const cMacS = buildMachineChance("BTCUSDT", "spot", macS, 0.05);
 
 // ---------------------------------------------------------------- verdicts.json
 
@@ -631,8 +705,11 @@ const familyKeys = [
 ];
 const M = familyKeys.length;
 const N_ASTRO = 3;
-const N_PENDING = 2;
-const holm = [Math.min(1, ((cWaxF.k + 1) / (N_NULL + 1)) * M), Math.min(1, ((cMerF.k + 1) / (N_NULL + 1)) * M), 1];
+const N_PENDING = 0;
+const N_MACHINE = 2;
+// The ETHUSDT Machine Test has no Chance file in the fixtures; its certificate carries synthetic numbers.
+const cMacE = { k: 870, beats: 130, med: -0.02, real: -0.3, S: fmtNum(-0.3, 2), nActive: 1095 };
+const holm = [cWaxF.k, cMerF.k, 455, cMacF.k, cMacE.k].map((k) => Math.min(1, ((k + 1) / (N_NULL + 1)) * M));
 
 // export Req 19.3 (fixture version): the lowest null value that would clear m (k + 1) / (n + 1) < 0.05.
 function holmBar(sharpes) {
@@ -655,6 +732,7 @@ function cert(testKey, c, extra) {
   const p = fmtP(c.k, N_NULL);
   const pHolm = extra.p_holm;
   const bar = inFamily ? (extra.bar !== undefined ? extra.bar : holmBar(c.sharpes)) : null;
+  const fakes = oracle === "machine" ? "fake machines" : "shifted calendars";
   const texts = status === "descriptive"
     ? {
         heading: `Autopsy notes: ${RULE_NAME[rule_id]}, ${ASSET_NAME[asset]}, ${mode}, 1x`, cause_label: "Status", cause: "not in the pre-registered family; no verdict",
@@ -672,12 +750,12 @@ function cert(testKey, c, extra) {
     texts: {
       ...texts,
       detection: `This autopsy cannot see wounds smaller than ${fmtDetection(d)}: with ${c.nActive} active days and this Chance spread, a smaller true edge would on average fall short of the Holm bar for ${M} tests.`,
-      rank: `Its development Sharpe of ${c.S} beats ${c.beats} of ${N_NULL} shifted calendars; Chance's median is ${fmtNum(c.med, 2)}.`,
+      rank: `Its development Sharpe of ${c.S} beats ${c.beats} of ${N_NULL} ${fakes}; Chance's median is ${fmtNum(c.med, 2)}.`,
       short: inFamily
-        ? `It beat ${c.beats} of ${N_NULL} shifted calendars: p = ${p.split(" ")[0]} before the correction, ${fmtP4(pHolm)} after it.`
-        : `It beat ${c.beats} of ${N_NULL} shifted calendars: p = ${p.split(" ")[0]}, uncorrected; no verdict.`,
+        ? `It beat ${c.beats} of ${N_NULL} ${fakes}: p = ${p.split(" ")[0]} before the correction, ${fmtP4(pHolm)} after it.`
+        : `It beat ${c.beats} of ${N_NULL} ${fakes}: p = ${p.split(" ")[0]}, uncorrected; no verdict.`,
     },
-    notes: { k: c.k, n_null: N_NULL, n_admissible: 1300, n_active: c.nActive, n_liquidated: 0, method: "circular_shift", warnings: [], detection_fraction: d },
+    notes: { k: c.k, n_null: N_NULL, n_admissible: oracle === "machine" ? 835617 : 1300, n_active: c.nActive, n_liquidated: 0, method: oracle === "machine" ? "label_shuffle" : "circular_shift", warnings: [], detection_fraction: d },
     test: SEALED,
   };
 }
@@ -699,14 +777,16 @@ const flatCert = {
   notes: { k: null, n_null: 0, n_admissible: 0, n_active: 0, n_liquidated: 0, method: "circular_shift", warnings: ["fixture: the spot run is always FLAT"], detection_fraction: null },
   test: SEALED,
 };
-const minHolm = Math.min(...holm);
+const minHolm = Math.min(holm[0], holm[1], holm[2]);
+const minMacP = ((Math.min(cMacF.k, cMacE.k) + 1) / (N_NULL + 1)).toFixed(4);
+const minMacHolm = Math.min(holm[3], holm[4]);
 // smallest raw p among the testable in-family Astrologer certificates (k is the count at or above)
 const minRawK = Math.min(cWaxF.k, cMerF.k, cTri.k);
 const minRawP = ((minRawK + 1) / (N_NULL + 1)).toFixed(4);
 
 // export Req 19.1, 19.2 (fixture version): the Holm walk in rank order, pending members at p = 1.
 function holmSteps() {
-  const kOf = { [familyKeys[0]]: cWaxF.k, [familyKeys[1]]: cMerF.k, [familyKeys[2]]: cTri.k };
+  const kOf = { [familyKeys[0]]: cWaxF.k, [familyKeys[1]]: cMerF.k, [familyKeys[2]]: cTri.k, [familyKeys[3]]: cMacF.k, [familyKeys[4]]: cMacE.k };
   const items = familyKeys
     .map((tk) => {
       const pending = !(tk in kOf);
@@ -734,23 +814,133 @@ function holmSteps() {
 }
 write("verdicts.json", "astral-autopsy/verdicts", {
   family: {
-    keys: familyKeys, m: M, alpha_display: "0.05", family_complete: false, pending: familyKeys.slice(3), pending_owner: true,
-    n_astrologer: N_ASTRO, n_pending: N_PENDING, holm_steps: holmSteps(),
-    text: `${M} pre-registered tests share one Holm correction at 0.05: ${N_ASTRO} Astrologer tests and ${N_PENDING} Machine tests. The Machine is not built yet, so its tests count with p = 1; when it is built, the corrected p-values of the others can only stay the same or fall.`,
+    keys: familyKeys, m: M, alpha_display: "0.05", family_complete: true, pending: [], pending_owner: false,
+    n_astrologer: N_ASTRO, n_pending: N_PENDING, n_machine: N_MACHINE, holm_steps: holmSteps(),
+    text: `${M} pre-registered tests share one Holm correction at 0.05: ${N_ASTRO} Astrologer tests and ${N_MACHINE} Machine tests.`,
   },
   oracle_summary_text: {
     astrologer: `None of the ${N_ASTRO} pre-registered Astrologer tests passes the development stage. Even before the correction for ${M} tests, the smallest p is ${minRawP}; after it, ${fmtP4(minHolm) === "1.0000" ? "every p is" : "the smallest is"} ${fmtP4(minHolm)}.`,
-    machine: null,
+    machine: `Neither Machine test written down before testing clears the bar. The smallest p (the chance a fake machine does as well) is ${minMacP}; with the higher bar for ${M} tests (Holm), the lowest is ${fmtP4(minMacHolm)}. To pass, the corrected p must be under 0.05.`,
   },
-  oracle_summary_display: { astrologer: { min_p_raw_display: minRawP, min_p_holm_display: fmtP4(minHolm) } },
+  oracle_summary_display: {
+    astrologer: { min_p_raw_display: minRawP, min_p_holm_display: fmtP4(minHolm) },
+    machine: { min_p_raw_display: minMacP, min_p_holm_display: fmtP4(minMacHolm) },
+  },
   certificates: [
     cert(familyKeys[0], cWaxF, { p_holm: holm[0] }),
     cert(familyKeys[1], cMerF, { p_holm: holm[1] }),
     cert(familyKeys[2], cTri, { p_holm: holm[2], bar: 1.104 }),
+    cert(familyKeys[3], cMacF, { p_holm: holm[3] }),
+    cert(familyKeys[4], cMacE, { p_holm: holm[4], bar: 1.152 }),
     cert(key("astrologer", "fixture-waxing-moon-long", "BTCUSDT", "spot"), cWaxS, { in_family: false, status: "descriptive" }),
     flatCert,
+    cert(key("machine", "machine", "BTCUSDT", "spot"), cMacS, { in_family: false, status: "descriptive" }),
   ],
 });
+
+// ---------------------------------------------------------------- machine/act3.json (synthetic, BTCUSDT only)
+
+{
+  const arand = mulberry32(20231231);
+  const cellsOf = (bump) => {
+    const out = [];
+    const bodies = ["sun", "moon", "mercury", "venus", "mars", "jupiter", "saturn"];
+    for (const b of bodies) for (const s of SIGNS) out.push(`${b}:${s.toLowerCase()}`);
+    for (const [p] of PHASE_NAMES) out.push(`moon_phase:${p}`);
+    return out.map((cell, i) => {
+      const n = Math.floor(arand() * 160);
+      if (n < 20) return { cell, n, mean_display: n === 0 ? null : fmtSignedPct((arand() - 0.5) * 0.01), label: "silent", strong: false };
+      const mean = (arand() - 0.5) * 0.01 + (i < bump ? 0.01 : 0);
+      const t = (mean / 0.03) * Math.sqrt(n);
+      return { cell, n, mean_display: fmtSignedPct(mean), label: mean > 0 ? "benefic" : "malefic", strong: Math.abs(t) >= 2, t };
+    });
+  };
+  const bookOf = (num, bump) => {
+    const cells = cellsOf(bump);
+    const strong = cells.filter((c) => c.strong).sort((a, b) => Math.abs(b.t) - Math.abs(a.t)).slice(0, 7);
+    return {
+      book_number: num, n_strong: cells.filter((c) => c.strong).length, t_threshold_display: "2",
+      cells: cells.map(({ t, ...c }) => c),
+      doctrine: strong.map((c) => ({ cell: c.cell, n: c.n, mean_display: c.mean_display, t_display: fmtNum(c.t, 2),
+        sentence_text: `When the fixture's cell ${c.cell} holds, Bitcoin ${c.label === "benefic" ? "rises" : "bleeds"}: on those ${c.n} days it moved ${c.mean_display} a day on average (t = ${fmtNum(c.t, 2)}).` })),
+      doctrine_empty_text: strong.length ? null : "No cell reaches |t| of at least 2: this Book declares no doctrine.",
+    };
+  };
+  const ins = waxF.run.dev.equity["1"].map((v, i) => round(v * (1 + i / 4000), 4));
+  const months = [];
+  for (let y = 2021; y <= 2023; y++) for (let m = 1; m <= 12; m++) months.push(`${y}-${String(m).padStart(2, "0")}`);
+  const rule = (txt, pos, s, fired, up, train) => ({
+    leaf: 3 + fired % 5, position: pos, strength: s, strength_max: 3, n_fired: fired, n_dev_days: T, n_training_days: train,
+    n_up: up, n_not_up: train - up, sun_sign: false, conditions_display: ["251.4°", "288.6°"],
+    rule_text: `When ${txt}, the Machine ${pos === "LONG" ? "bets on a rise (LONG)" : "bets on a fall (SHORT)"}, with strength ${s} of 3. It held on ${fired} of the ${T} development days; of its ${train} training days, ${up} went up.`,
+  });
+  write("machine/act3.json", "astral-autopsy/machine-act3", {
+    label_text: "FIXTURE: synthetic act-3 data, not results. In-sample and descriptive unless a line says it was tested.",
+    search_text: "Any search through enough combinations of sky and price finds an astrology. The Chance Books and the 2022–2023 check show whether this one is more than that.",
+    check_display: "2022–2023",
+    model_text: "The Machine is a decision tree three levels deep that sees only the sky: 20 sky features at each day's close. It is retrained once a month from 2021-01 on every label known by then, and it stays FLAT through its warm-up year 2020.",
+    n_features: 20, first_month_display: "2021-01",
+    moon_angle_text: "The Moon's angle from the Sun (its elongation) is 0° at new Moon, 90° at first quarter, 180° at full Moon and 270° at last quarter: from 0° to 180° the Moon waxes, from 180° to 360° it wanes.",
+    moon_angle_display: ["0°", "90°", "180°", "270°", "360°"],
+    sun_sign_text: "A rule on the Sun's sign is a rule on the calendar: the Sun enters each sign on nearly the same date every year, so it names a season, not an astrological effect.",
+    probability_text: "A rule's strength comes from the class-balanced share of up days among its training days, not from a calibrated probability: strength 1 below 55%, 2 from 55% to 60%, 3 from 60%.",
+    probability_display: ["1", "2", "3", "55%", "60%"],
+    books_text: "Each coin has three Books, in a fixed order: one written on the real prices and two written the same way on prices shifted against the sky. Which one is real is stored apart and shown only on request.",
+    assets: {
+      BTCUSDT: {
+        asset_name: ASSET_NAME.BTCUSDT,
+        horoscope: {
+          model_id: "final-dev", n_rows: T - 2, n_rules: 2,
+          intro_text: `The tree fitted on all ${T - 2} development days with a known label writes 2 rules. They are in-sample, descriptive and untested.`,
+          rules: [
+            rule("the Moon wanes, 251.4° to 288.6° from the Sun (waning gibbous to waning crescent)", "LONG", 3, 154, 94, 154),
+            rule("the Moon is anywhere except 251.4° to 288.6° from the Sun (it waxes, or it wanes outside that stretch)", "SHORT", 1, 1307, 640, 1305),
+          ],
+        },
+        in_sample: {
+          sample: "in_sample", label: "in_sample", mode: "futures", leverage: "1", start_day: DEV.start_day, n_days: T,
+          equity: ins, extent: posExtent(ins), extent_display: posExtent(ins).map(fmtMultiple),
+          final_equity_display: fmtMultiple(ins[T - 1]), total_return_display: fmtSignedPct(ins[T - 1] - 1), sharpe_display: "0.61",
+          walk_forward_sharpe_display: fmtNum(-0.21, 2),
+          caption_text: "In-sample: fitted and scored on the same days. It is not a test and never feeds a verdict.",
+          note_text: `Fitted on every development day with a known label and scored on those same days, the final tree ends at ${fmtMultiple(ins[T - 1])} with a Sharpe of 0.61. Walk-forward, the Machine scores ${fmtNum(-0.21, 2)} (futures, 1x).`,
+        },
+        walk_forward: {
+          n_models: 36, first_month_display: "2021-01", last_month_display: "2023-12", min_rules: 4, max_rules: 7,
+          months: months.map((m, i) => ({ month_display: m, n_rules: 4 + (i % 4), n_long: 2, n_short: 2 + (i % 4), bodies: i % 3 ? ["moon"] : ["sun", "moon"], eclipse: i % 2 === 0 })),
+          body_counts: [{ body: "sun", n_months: 12 }, { body: "moon", n_months: 36 }], n_eclipse_months: 18, counts_display: ["12", "36"],
+          summary_text: "From 2021-01 to 2023-12 the Machine rewrote its horoscope 36 times, once a month, each time on every label known by then. Each version had 4 to 7 rules.",
+          bodies_text: "How many of the 36 versions name each part of the sky: the Sun in 12, the Moon in 36, the lunar eclipse calendar in 18.",
+          timeline: { n_models: 36, n_events: 2, timeline_text: "Over the 36 monthly versions the doctrine changed 2 times.", events: [
+            { month_display: "2021-03", body: "moon", from: "benefic", to: "malefic", kind: "direction_change", event_text: "The Moon went from benefic to malefic in 2021-03." },
+            { month_display: "2022-06", body: "sun", from: "absent", to: "malefic", kind: "appears", event_text: "The Sun entered the Machine's rules in 2022-06, as malefic." },
+          ] },
+        },
+        book: {
+          books: [bookOf(1, 0), bookOf(2, 4), bookOf(3, 0)],
+          strong_cells: { real_count: 6, k_plus_one: 410, n_plus_one: 1001, n_chance: 1000, median_display: "5", share_display: "0.41", t_threshold_display: "2",
+            comparison_text: "The real Book has 6 strong cells (|t| of at least 2). Books written the same way on prices shifted against the sky have a median of 5; 410 in 1001 reach at least as many, a share of 0.41. By this count the real Book is ordinary among Books written on shifted dates." },
+        },
+        prophecy: {
+          family_text: "A separate pre-registered test, one per coin, never part of the twelve-test Holm family.",
+          learn_display: "2020–2021", apply_display: "2022–2023", mode: "futures", leverage: "1",
+          sharpe_display: "0.12", median_display: fmtNum(-0.05, 2), p_display: fmtP(250, 671), p_value_display: fmtP(250, 671).split(" ")[0],
+          k: 250, n_null: 671, n_plus_one: 672, n_planned: 1000, n_admissible: 671, min_shift: 30, max_shift: 700, method: "circular_shift_exhaustive", held: false,
+          n_long_days: 600, n_short_days: 50, n_flat_days: 80, n_apply_days: 730, n_benefic_learn: 50, n_labelled_learn: 70,
+          n_kept: 37, n_flipped: 30, n_silent_late: 3, n_labelled: 70, shares_display: ["15.0%", "40.0%", "35.0%", "10.0%"], largest_group: "moon",
+          prophecy_text: `Learned on 2020–2021 and applied to 2022–2023 (futures, 1x), the Book's votes on Bitcoin score a Sharpe of 0.12; the middle fake prophecy scores ${fmtNum(-0.05, 2)}. The chance that a fake does at least as well is p = ${fmtP(250, 671).split(" ")[0]}.`,
+          held_text: "It did not hold: p needed to be below 0.05. So no test-period prophecy is added for Bitcoin; its 2022–2023 result is what Chance also produces.",
+          days_text: "It bet on a rise (LONG) on 600 days, on a fall (SHORT) on 50 and stayed out (FLAT) on 80 of the 730 days; 50 of the 70 cells the 2020–2021 Book labelled were benefic.",
+          keep_text: "Of the 70 cells that the 2020–2021 Book labelled, 37 kept their label in a Book learned on 2022–2023 alone, 30 flipped and 3 fell silent: they kept it about as often as a coin flip would.",
+          drivers_text: "Share of the 2022–2023 votes: the Sun 15.0%, the Moon 40.0%, the fast inner planets (Mercury, Venus, Mars) 35.0%, the slow planets (Jupiter, Saturn) 10.0%. The Moon's cells drive it most. Neither the slow planets nor the Sun drive it.",
+          null_text: "Chance here has 671 fake prophecies, not 1000: a series of 730 days admits only 671 circular shifts of 30 to 700 days, and each is used once, so the smallest possible p is 1/672.",
+        },
+      },
+    },
+    book_reveal: { BTCUSDT: { real_book_number: 2, chance_offsets_display: ["412", "905"], reveal_text: "Book 2 is the real one. The other two were written the same way on prices shifted against the sky by 412 and 905 days." } },
+    test: SEALED,
+  });
+}
 
 // ---------------------------------------------------------------- manifest.json (last)
 
@@ -766,7 +956,7 @@ const manifest = {
   costs: { commission: 0.001, slippage: 0.0005, display: "0.1% commission + 0.05% slippage per fill" },
   sky: { covered_start_day: COVER_START, covered_end_day: COVER_END, instant_utc: "00:00:00Z",
     frame: "geocentric, tropical ecliptic of date (FIXTURE: toy circular orbits, not the ephemeris)" },
-  availability: { astrologer: "built", chance_astrologer: "built", verdicts: "built", machine: "not_built", chance_machine: "not_built", menu: "not_built", conviction: "not_built" },
+  availability: { astrologer: "built", chance_astrologer: "built", verdicts: "built", machine: "built", chance_machine: "built", machine_act3: "built", menu: "not_built", conviction: "not_built" },
   methods: {
     fills_text: "Each day's position is decided at the day's close (00:00 UTC of the next day) and filled at the next day's open.",
     costs_text: "Every fill pays 0.1% commission and 0.05% slippage.",

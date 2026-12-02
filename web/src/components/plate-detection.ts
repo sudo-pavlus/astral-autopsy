@@ -83,7 +83,7 @@ export function detectionScene(cert: Certificate, dev: ChanceDev): DetectionPlat
       svg("text", { class: "plate-axis__label", x: tx, y: Y_BOT + 19, "text-anchor": "middle" }, tickLabel(t)),
     );
   }
-  axis.append(svg("text", { class: "plate-axis__label", x: (X0 + X1) / 2, y: Y_BOT + 38, "text-anchor": "middle" }, "score (Sharpe) of each fake astrologer"));
+  axis.append(svg("text", { class: "plate-axis__label", x: (X0 + X1) / 2, y: Y_BOT + 38, "text-anchor": "middle" }, `score (Sharpe) of each fake ${cert.oracle === "machine" ? "machine" : "astrologer"}`));
   root.append(axis);
 
   // the Holm bar

@@ -17,6 +17,7 @@ export const SUPPORTED = {
   "astral-autopsy/chance": [1],
   "astral-autopsy/verdicts": [1],
   "astral-autopsy/sky-chart": [1],
+  "astral-autopsy/machine-act3": [1],
 } as const satisfies Record<string, readonly number[]>;
 
 export type SchemaName = keyof typeof SUPPORTED;
@@ -250,6 +251,8 @@ export interface Trade {
   exit_fill_price_display: string | null;
   reason_event_id: string | null;
   exit_reason_event_id: string | null;
+  /** export R27: a Machine trade's reason is a horoscope rule (tree month and leaf), not a sky event. */
+  reason_rule?: { model_id: string; leaf: number } | null;
   seance_text: string;
   by_leverage: Partial<Record<LeverageKey, TradeAtLeverage>>;
 }
@@ -294,6 +297,9 @@ export interface Cloud {
   buy_and_hold_milli: number[];
   extent_milli: [number, number];
   offsets?: number[];
+  /** export R27: "rotation_numerator" for the Machine's label null (offsets are numerators u, not days). */
+  offsets_kind?: string;
+  oracle_final_display?: string;
   buy_and_hold_caveat_text?: string | null;
 }
 export interface ChanceDev {
@@ -302,6 +308,9 @@ export interface ChanceDev {
   method_text: string;
   n_null: number;
   n_admissible: number;
+  /** export R27: Chance runs liquidated at 1x (the Machine's Chance files). */
+  n_liquidated?: number;
+  beats?: number;
   untestable: boolean;
   untestable_text: string | null;
   sharpes: number[];
@@ -318,6 +327,8 @@ export interface ChanceDev {
 }
 export interface ChanceFile extends Envelope<"astral-autopsy/chance"> {
   test_key: string;
+  /** export R27: present on the Machine's Chance files ("machine"). */
+  oracle?: "astrologer" | "machine";
   rule_name: string;
   dev: ChanceDev;
   test: TestBlock;
@@ -388,6 +399,8 @@ export interface Family {
   pending_owner: boolean;
   n_astrologer?: number;
   n_pending?: number;
+  /** export R27: Machine tests in the Family (pending or not). */
+  n_machine?: number;
   /** export Req 19.1: the Holm walk, in the report's rank order (pending members last, p = 1). */
   holm_steps: HolmStep[];
   text: string;
@@ -453,8 +466,172 @@ export interface SkyChart extends Envelope<"astral-autopsy/sky-chart"> {
   bodies: { start_day: DayString; n_days: number; instant_utc: string; lat10: Record<string, number[]> };
 }
 
+// ---------- machine/act3.json (astral-autopsy/machine-act3, export R27) ----------
+// In-sample and descriptive unless a text says it was tested. Every number is a Display string or an
+// integer; every sentence is Generated text. The Book reveal (`book_reveal`) is stored apart from the Books.
+
+export interface HoroscopeRule {
+  leaf: number;
+  position: "LONG" | "SHORT" | "FLAT";
+  strength: number;
+  strength_max: number;
+  n_fired: number;
+  n_dev_days: number;
+  n_training_days: number;
+  n_up: number;
+  n_not_up: number;
+  /** true when the rule names the Sun's sign (a calendar season) */
+  sun_sign: boolean;
+  conditions_display: string[];
+  rule_text: string;
+}
+export interface InSampleSeries {
+  sample: "in_sample";
+  label: "in_sample";
+  mode: Mode;
+  leverage: LeverageKey;
+  start_day: DayString;
+  n_days: number;
+  equity: number[];
+  extent: [number, number];
+  extent_display: [string, string];
+  final_equity_display: string;
+  total_return_display: string;
+  sharpe_display: string;
+  walk_forward_sharpe_display: string;
+  caption_text: string;
+  note_text: string;
+}
+export interface WalkForwardMonth {
+  month_display: string;
+  n_rules: number;
+  n_long: number;
+  n_short: number;
+  bodies: string[];
+  eclipse: boolean;
+}
+export interface TimelineEvent {
+  month_display: string;
+  body: string;
+  from: string;
+  to: string;
+  kind: "appears" | "disappears" | "direction_change" | string;
+  event_text: string;
+}
+export interface WalkForwardSummary {
+  n_models: number;
+  first_month_display: string;
+  last_month_display: string;
+  min_rules: number;
+  max_rules: number;
+  months: WalkForwardMonth[];
+  body_counts: { body: string; n_months: number }[];
+  n_eclipse_months: number;
+  counts_display: string[];
+  summary_text: string;
+  bodies_text: string;
+  timeline: { n_models: number; n_events: number; events: TimelineEvent[]; timeline_text: string };
+}
+export interface BookCell {
+  cell: string;
+  n: number;
+  mean_display: string | null;
+  label: "benefic" | "malefic" | "silent";
+  strong: boolean;
+}
+export interface DoctrineSentence {
+  cell: string;
+  n: number;
+  mean_display: string;
+  t_display: string;
+  sentence_text: string;
+}
+export interface MachineBook {
+  book_number: number;
+  n_strong: number;
+  t_threshold_display: string;
+  cells: BookCell[];
+  doctrine: DoctrineSentence[];
+  doctrine_empty_text: string | null;
+}
+export interface StrongCells {
+  real_count: number;
+  k_plus_one: number;
+  n_plus_one: number;
+  n_chance: number;
+  median_display: string;
+  share_display: string;
+  t_threshold_display: string;
+  comparison_text: string;
+}
+export interface Prophecy {
+  family_text: string;
+  learn_display: string;
+  apply_display: string;
+  mode: Mode;
+  leverage: LeverageKey;
+  sharpe_display: string;
+  median_display: string;
+  p_display: string;
+  p_value_display: string;
+  k: number;
+  n_null: number;
+  n_plus_one: number;
+  n_planned: number;
+  n_admissible: number;
+  min_shift: number;
+  max_shift: number;
+  method: string;
+  held: boolean;
+  n_long_days: number;
+  n_short_days: number;
+  n_flat_days: number;
+  n_apply_days: number;
+  n_benefic_learn: number;
+  n_labelled_learn: number;
+  n_kept: number;
+  n_flipped: number;
+  n_silent_late: number;
+  n_labelled: number;
+  shares_display: string[];
+  largest_group: string | null;
+  prophecy_text: string;
+  held_text: string;
+  days_text: string;
+  keep_text: string;
+  drivers_text: string;
+  null_text: string;
+}
+export interface MachineAct3Asset {
+  asset_name: string;
+  horoscope: { model_id: string; n_rows: number; n_rules: number; intro_text: string; rules: HoroscopeRule[] };
+  in_sample: InSampleSeries;
+  walk_forward: WalkForwardSummary;
+  book: { books: MachineBook[]; strong_cells: StrongCells };
+  prophecy: Prophecy;
+}
+export interface MachineAct3 extends Envelope<"astral-autopsy/machine-act3"> {
+  label_text: string;
+  search_text: string;
+  check_display: string;
+  model_text: string;
+  n_features: number;
+  first_month_display: string;
+  moon_angle_text: string;
+  moon_angle_display: string[];
+  sun_sign_text: string;
+  probability_text: string;
+  probability_display: string[];
+  books_text: string;
+  assets: Partial<Record<Asset, MachineAct3Asset>>;
+  /** Which Book is real, per asset; shown only on request. */
+  book_reveal: Partial<Record<Asset, { real_book_number: number; chance_offsets_display: string[]; reveal_text: string }>>;
+  test: TestBlock;
+}
+
 export interface SchemaMap {
   "astral-autopsy/sky-chart": SkyChart;
+  "astral-autopsy/machine-act3": MachineAct3;
   "astral-autopsy/manifest": Manifest;
   "astral-autopsy/sky-index": SkyIndex;
   "astral-autopsy/sky-year": SkyYear;

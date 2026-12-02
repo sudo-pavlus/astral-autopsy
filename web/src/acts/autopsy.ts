@@ -7,7 +7,7 @@
 import { byId, el } from "../el";
 import type { Loader } from "../data/loader";
 import { whenNear } from "../data/loader";
-import { assetPlain, certificateGroups, chancePath, parseTestKey } from "../data/lookup";
+import { assetPlain, certificateGroups, chancePathFor, parseTestKey } from "../data/lookup";
 import type { Certificate, VerdictsFile } from "../data/types";
 import type { Store } from "../state";
 import { renderCertificate } from "../components/certificate";
@@ -64,7 +64,9 @@ function renderPlates(loader: Loader, store: Store, v: VerdictsFile): void {
         { class: "method-plate__legend" },
         el("li", {}, el("span", { class: "method-plate__swatch", "aria-hidden": "true" }), "one test's p"),
         el("li", {}, el("span", { class: "method-plate__swatch method-plate__swatch--line", "aria-hidden": "true" }), "the bar it must get under"),
-        el("li", {}, el("span", { class: "method-plate__swatch method-plate__swatch--sealed", "aria-hidden": "true" }), "not built yet, counts as p = 1"),
+        steps.some((s) => s.pending)
+          ? el("li", {}, el("span", { class: "method-plate__swatch method-plate__swatch--sealed", "aria-hidden": "true" }), "not built yet, counts as p = 1")
+          : null,
         el("li", {}, el("span", { class: "method-plate__swatch method-plate__swatch--fail", "aria-hidden": "true" }), "first miss: the walk stops"),
       ),
       built.table,
@@ -105,7 +107,7 @@ function renderPlates(loader: Loader, store: Store, v: VerdictsFile): void {
     const my = ++token;
     const c = certs[i]!;
     select.value = String(i);
-    const path = chancePath(c.rule_id, c.asset, c.mode);
+    const path = chancePathFor(c);
     if (!loader.has(path)) {
       det.setMessage(`No Chance file of ${c.rule_name || c.rule_id} on ${c.asset} is in the data.`);
       det.setNote(c.texts.detection ?? null);

@@ -83,7 +83,7 @@ export function renderCertificate(c: Certificate): HTMLElement {
     "dl",
     { class: "certificate__figures" },
     el("div", { class: "certificate__figure" }, el("dt", {}, "Its score (Sharpe), 2020–2023"), el("dd", { class: "num" }, l.dev_sharpe ?? "—")),
-    el("div", { class: "certificate__figure" }, el("dt", {}, "Middle fake astrologer"), el("dd", { class: l.chance_median ? "num" : "num is-empty" }, l.chance_median ?? "—")),
+    el("div", { class: "certificate__figure" }, el("dt", {}, c.oracle === "machine" ? "Middle fake machine" : "Middle fake astrologer"), el("dd", { class: l.chance_median ? "num" : "num is-empty" }, l.chance_median ?? "—")),
   );
 
   // Behind the expand: every other line of the certificate.
@@ -100,7 +100,7 @@ export function renderCertificate(c: Certificate): HTMLElement {
   const noteRows: [string, string | null][] = [
     ["Chance runs with a Sharpe at or above the rule's (k)", intText(n.k)],
     ["Chance runs (n_null)", intText(n.n_null)],
-    ["Admissible shifts", intText(n.n_admissible)],
+    [n.method === "label_shuffle" ? "Admissible rotation draws" : "Admissible shifts", intText(n.n_admissible)],
     ["Active days", intText(n.n_active)],
     ["Chance runs liquidated", intText(n.n_liquidated)],
     ["Method", n.method ? (METHOD[n.method] ?? n.method) : null],

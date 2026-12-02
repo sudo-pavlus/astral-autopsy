@@ -42,9 +42,10 @@ describe("static shell (index.html)", () => {
     expect(html.match(/<footer class="act__foot"><p>Entertainment only\. Not financial advice\. Paper trading only\./g)?.length).toBe(5);
   });
 
-  it("says in act 3 that the Machine has not yet spoken", () => {
+  it("says in act 3, in one plain line, that the Machine has been tested and its act is being staged", () => {
     const act3 = html.split('id="machine"')[1]?.split("</section>")[0] ?? "";
-    expect(act3).toContain("The Machine has not yet spoken.");
+    expect(act3).toContain("The Machine has been tested. Its act is being staged.");
+    expect(act3).not.toMatch(/not (yet )?been built|has not yet spoken/);
   });
 
   it("links a project favicon (no 404 on load) and keeps the stage ids the acts mount into", () => {

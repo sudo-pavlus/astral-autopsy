@@ -6,8 +6,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { dayIndex } from "../../src/data/dates";
-import { certificateGroups, chancePath, runPath, tradeAt } from "../../src/data/lookup";
-import type { ChanceFile, EventsFile, Manifest, MarketFile, RulesFile, RunFile, VerdictsFile } from "../../src/data/types";
+import { certificateGroups, chancePath, chancePathFor, MACHINE_ACT3_PATH, machineChancePath, machineRunPath, runPath, tradeAt } from "../../src/data/lookup";
+import { checkFile } from "../../src/data/guards";
+import type { ChanceFile, EventsFile, MachineAct3, Manifest, MarketFile, RulesFile, RunFile, VerdictsFile } from "../../src/data/types";
 
 const files = import.meta.glob("../fixtures/data/**/*.json", { eager: true, import: "default" }) as Record<string, unknown>;
 const get = <T>(p: string): T => files[`../fixtures/data/${p}`] as T;
@@ -20,7 +21,7 @@ const RULE_TRI = "fixture-jupiter-saturn-trine-long";
 
 describe("manifest additions of the export design", () => {
   it("declares availability and method texts", () => {
-    expect(manifest.availability).toMatchObject({ astrologer: "built", machine: "not_built", chance_machine: "not_built", menu: "not_built" });
+    expect(manifest.availability).toMatchObject({ astrologer: "built", machine: "built", chance_machine: "built", machine_act3: "built", menu: "not_built" });
     for (const k of ["fills_text", "costs_text", "futures_text", "funding_text", "leverage_text"]) {
       expect(typeof manifest.methods?.[k], k).toBe("string");
     }
@@ -127,32 +128,42 @@ describe("a synthetic aspect window as a trade reason", () => {
   });
 });
 
-describe("verdicts: Family order, pending Machine, descriptive spot certificates", () => {
+describe("verdicts: Family order, the Machine, descriptive spot certificates", () => {
   const v = get<VerdictsFile>("verdicts.json");
   const g = certificateGroups(v);
 
   it("lists the Family members in Family order, then the descriptive Tests", () => {
     const famKeys = v.family.keys.filter((k) => !v.family.pending.includes(k));
-    expect(g.astrologer.map((c) => c.test_key)).toEqual(famKeys);
+    expect([...g.astrologer, ...g.machine].map((c) => c.test_key)).toEqual(famKeys);
     expect(v.certificates.slice(0, famKeys.length).every((c) => c.in_family)).toBe(true);
     expect(g.descriptive.length).toBeGreaterThanOrEqual(2);
     expect(g.descriptive.every((c) => c.status === "descriptive" && c.mode === "spot" && c.lines.p_holm === null)).toBe(true);
     expect(g.descriptive.some((c) => c.untestable)).toBe(true);
+    expect(g.descriptive.some((c) => c.oracle === "machine")).toBe(true);
   });
 
-  it("has a pending Machine and no Machine certificate", () => {
-    expect(v.family.family_complete).toBe(false);
-    expect(v.family.pending.every((k) => k.startsWith("machine|"))).toBe(true);
-    expect(v.family.pending).toHaveLength(2);
-    expect(g.machine).toEqual([]);
+  it("has a complete Family with two Machine certificates and a Machine summary", () => {
+    expect(v.family.family_complete).toBe(true);
+    expect(v.family.pending).toEqual([]);
+    expect(v.family.n_machine).toBe(2);
+    expect(g.machine.map((c) => c.asset)).toEqual(["BTCUSDT", "ETHUSDT"]);
+    expect(g.machine.every((c) => c.rule_name === "The Machine" && c.mode === "futures")).toBe(true);
+    expect(v.oracle_summary_text["machine"]).toMatch(/^Neither Machine test/);
     expect(v.family.text).toContain(String(v.family.m));
+  });
+
+  it("finds each in-family certificate's Chance file by its oracle, or none (the missing state)", () => {
+    expect(chancePathFor(g.machine[0]!)).toBe(machineChancePath("BTCUSDT", "futures"));
+    expect(has(chancePathFor(g.machine[0]!))).toBe(true);
+    expect(has(chancePathFor(g.machine[1]!))).toBe(false);
+    expect(chancePathFor(g.astrologer[0]!)).toBe(chancePath(RULE_WAX, "BTCUSDT", "futures"));
   });
 
   it("carries the Holm walk in rank order, pending last, with one stop at the first failure (export Req 19)", () => {
     const steps = v.family.holm_steps;
     expect(steps.map((s) => s.rank)).toEqual(steps.map((_, i) => i + 1));
     expect([...steps.map((s) => s.test_key)].sort()).toEqual([...v.family.keys].sort());
-    expect(steps.slice(-v.family.pending.length).every((s) => s.pending && s.p === 1)).toBe(true);
+    expect(steps.filter((s) => s.pending)).toHaveLength(v.family.pending.length);
     expect(steps.every((s) => s.divisor === v.family.m - s.rank + 1)).toBe(true);
     const stop = steps.findIndex((s) => s.stops_here);
     expect(steps.filter((s) => s.stops_here)).toHaveLength(steps.every((s) => s.passes) ? 0 : 1);
@@ -172,5 +183,54 @@ describe("verdicts: Family order, pending Machine, descriptive spot certificates
       if (c.lines.p && c.texts.verdict) expect(c.texts.verdict, c.test_key).toContain(c.lines.p);
       if (c.lines.detection && c.texts.detection) expect(c.texts.detection, c.test_key).toContain(c.lines.detection);
     }
+  });
+});
+
+describe("the Machine's files (export R27)", () => {
+  it("has walk-forward runs on BTCUSDT whose trades cite horoscope rules, not sky events", () => {
+    for (const mode of ["spot", "futures"] as const) {
+      const run = get<RunFile>(machineRunPath("BTCUSDT", mode));
+      expect(run.oracle).toBe("machine");
+      expect(run.dev.sample).toBe("walk_forward");
+      expect(run.dev.trades.length).toBeGreaterThan(0);
+      for (const t of run.dev.trades) {
+        expect(t.reason_event_id).toBeNull();
+        expect(t.reason_rule?.model_id).toMatch(/^wf-\d{4}-\d{2}$/);
+      }
+      if (mode === "spot") expect(run.dev.held.every(([, , c]) => c >= 0)).toBe(true);
+    }
+    expect(has(machineRunPath("ETHUSDT", "futures"))).toBe(false);
+  });
+
+  it("has label-rotation Chance files with numerator offsets and the rank in words", () => {
+    const c = get<ChanceFile>(machineChancePath("BTCUSDT", "futures"));
+    expect(c.oracle).toBe("machine");
+    expect(c.dev.method).toBe("label_shuffle");
+    expect(c.dev.cloud?.offsets_kind).toBe("rotation_numerator");
+    expect(c.dev.cloud?.offsets?.every((u) => u >= 82192 && u <= 917808)).toBe(true);
+    expect(c.dev.rank_text).toContain(c.dev.real_sharpe_display!);
+    expect(c.dev.histogram!.counts.reduce((a, b) => a + b, 0)).toBe(c.dev.n_null);
+  });
+
+  it("has an act-3 file whose in-sample curve is labelled and whose Books hide the reveal", () => {
+    const a3 = get<MachineAct3>(MACHINE_ACT3_PATH);
+    const checked = checkFile(MACHINE_ACT3_PATH, a3, "astral-autopsy/machine-act3", manifest.build_id, true);
+    expect(checked.ok).toBe(true);
+    const b = a3.assets.BTCUSDT!;
+    expect(b.in_sample.sample).toBe("in_sample");
+    expect(b.in_sample.caption_text).toMatch(/not a test/);
+    expect(b.in_sample.equity).toHaveLength(1461);
+    expect(b.book.books.map((x) => x.book_number)).toEqual([1, 2, 3]);
+    expect(b.book.books.every((x) => x.cells.length === 92 && !("real_slot" in x))).toBe(true);
+    expect(a3.book_reveal.BTCUSDT?.real_book_number).toBe(2);
+    expect(b.prophecy.null_text).toContain(String(b.prophecy.n_null));
+    expect(b.horoscope.rules.every((r) => r.rule_text.includes(String(r.n_fired)))).toBe(true);
+  });
+
+  it("refuses an act-3 file without its in-sample label", () => {
+    const a3 = JSON.parse(JSON.stringify(get<MachineAct3>(MACHINE_ACT3_PATH))) as MachineAct3;
+    (a3.assets.BTCUSDT!.in_sample as unknown as Record<string, unknown>)["sample"] = "walk_forward";
+    const res = checkFile(MACHINE_ACT3_PATH, a3, "astral-autopsy/machine-act3", manifest.build_id, true);
+    expect(res.ok).toBe(false);
   });
 });

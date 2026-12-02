@@ -5,10 +5,10 @@
  * string, and the method text, all from the Chance file. Untestable Tests show their exported
  * reason instead (Req 9.7). The Leverage option never changes anything here (Req 9.8, 13.4).
  */
-import { byId } from "../el";
+import { byId, el } from "../el";
 import type { Loader } from "../data/loader";
 import { whenNear } from "../data/loader";
-import { assetPlain, availability, chancePath, modePlain, runPath, yearSpan } from "../data/lookup";
+import { assetPlain, availability, chancePath, machineChancePath, modePlain, runPath, yearSpan } from "../data/lookup";
 import type { Asset, ChanceFile, Mode, RuleEntry } from "../data/types";
 import type { Store } from "../state";
 import { observeSteps } from "../story/scroller";
@@ -63,11 +63,39 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
   place();
   wide.addEventListener("change", place);
 
-  // Machine panel (Req 9.6): only a neutral placeholder until its Chance data exists.
-  byId("chance-machine").textContent =
-    availability(loader.manifest, "chance_machine") === "built"
-      ? "The Machine's own crowd of fakes is in the data, but this theatre does not draw it yet."
-      : "The Machine has not been built yet, so its own crowd of fakes (the same training on shuffled price moves, called label-shuffled retraining) has not gathered.";
+  // Machine step (Req 9.6): the Machine's own Chance for the selected coin and market, from its Chance file.
+  const machineBox = byId("chance-machine");
+  const machineDetails = byId("chance-machine-details");
+  let machineToken = 0;
+  const renderMachine = async (): Promise<void> => {
+    const my = ++machineToken;
+    const s = store.get();
+    const para = (cls: string, text: string): HTMLElement => el("p", { class: cls }, text);
+    machineDetails.replaceChildren();
+    if (availability(loader.manifest, "chance_machine") !== "built") {
+      machineBox.replaceChildren(para("step__summary", "The Machine has not been built yet, so its own crowd of fakes (the same training on shuffled price moves, called label-shuffled retraining) has not gathered."));
+      return;
+    }
+    const path = machineChancePath(s.asset, s.mode);
+    if (!loader.has(path)) {
+      machineBox.replaceChildren(placeholderBlock(`No Chance file of the Machine was exported for ${assetPlain(s.asset)} in ${s.mode} mode.`));
+      return;
+    }
+    const res = await loader.load(path, "astral-autopsy/chance");
+    if (my !== machineToken) return;
+    if (!res.ok) {
+      machineBox.replaceChildren(errorBlock(res.error, () => void renderMachine()));
+      return;
+    }
+    const d = res.value.dev;
+    machineBox.replaceChildren(para("step__summary", d.rank_text ?? d.untestable_text ?? ""));
+    machineDetails.replaceChildren(
+      ...(d.p_display ? [para("num", `Chance that a fake machine does at least as well (one-sided p): ${d.p_display}`)] : []),
+      ...(d.median_display ? [para("num", `The middle fake machine's score (median Sharpe ratio): ${d.median_display}`)] : []),
+      para("step__quote", d.method_text),
+      el("p", {}, `${assetPlain(s.asset)}, ${modePlain(s.mode)}, no leverage (1x). The Machine's own act, with its in-sample curve and its horoscope, is still being staged.`),
+    );
+  };
 
   // ---- method plate: how Chance makes one shifted calendar
   const plate = createMethodPlate({
@@ -256,6 +284,8 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
   store.subscribe((n, p) => {
     if (n.ruleId !== p.ruleId || n.asset !== p.asset || n.mode !== p.mode) void load();
     else if (n.leverage !== p.leverage) syncLev();
+    if (n.asset !== p.asset || n.mode !== p.mode) void renderMachine();
   });
   void load();
+  void renderMachine();
 }

@@ -98,3 +98,9 @@ Rules for every task:
   - `sky.ecliptic_latitudes` and `sky.j2000_to_ecliptic_of_date` (additive helpers); `export.SkyChartInputs`, `read_catalogue`, `_sky_chart_payload`, the licence text file, shape and seal checks for both, budgets 91/19 KB and 2/1 KB.
   - Tests: `test_j2000_to_ecliptic_of_date_reference_stars`, `test_star_frame_matches_planet_frame`, `test_ecliptic_latitudes_bounds`, `test_ecliptic_latitude_at_total_lunar_eclipse` (test_sky.py); `test_sky_chart_payload_synthetic`, `test_sky_chart_rounding_helpers`, `test_sky_chart_build_validate_and_seal`, `test_read_catalogue_hashes`, `test_committed_sky_chart` (test_export.py).
   - _Requirements: 20.1–20.7_
+
+- [x] 16. The Machine's development results (R27, Req 21)
+  - `MachineInputs`, `machine_inputs` (regeneration and code gate), `verdict_from_dict`, Machine runs and Chance files, `_act3_payload`, `moon_text`, `horoscope_rule`, `machine_gate`, Machine certificates and summary, `family.n_machine`, availability, budgets; reference report switched to `results/dev-report-2026-12-02.json` (gate passed).
+  - Tests (synthetic Machine through the real machine module on a 200-day plan): `test_machine_build_validates`, `test_machine_runs_match_verdicts`, `test_machine_cloud_is_the_label_null`, `test_machine_gate_detects_changed_codes`, `test_machine_certificates_and_family`, `test_machine_summary_text_templates`, `test_moon_text_reads_naturally`, `test_machine_act3_payload`, `test_machine_files_absent_without_machine`; committed: `test_committed_machine_matches_results` and the updated reference, manifest and Holm-bar tests.
+  - Real export 2026-12-02 (this run): 65 files, 40 s (machine stage 29 s). The app design's budget table still lists the provisional Machine rows; it is not owned by this run and needs the same numbers.
+  - _Requirements: 21.1–21.7_
