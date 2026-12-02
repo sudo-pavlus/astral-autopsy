@@ -368,6 +368,9 @@ export interface Certificate {
   untestable: boolean;
   holm_pass: boolean | null;
   alive: boolean | null;
+  /** export Req 19.3: the lowest Chance Sharpe that would clear the first Holm step; null outside the Family. */
+  holm_bar_sharpe?: number | null;
+  holm_bar_sharpe_display?: string | null;
   lines: CertificateLines;
   texts: CertificateTexts;
   notes: CertificateNotes;
@@ -382,7 +385,25 @@ export interface Family {
   pending_owner: boolean;
   n_astrologer?: number;
   n_pending?: number;
+  /** export Req 19.1: the Holm walk, in the report's rank order (pending members last, p = 1). */
+  holm_steps: HolmStep[];
   text: string;
+}
+/** One step of the Holm walk (export Req 19.1, 19.2). Every value is exported; the Site only plots it. */
+export interface HolmStep {
+  test_key: string;
+  rank: number;
+  oracle: string;
+  rule_name: string;
+  asset: string;
+  p: number;
+  p_display: string;
+  divisor: number;
+  threshold: number;
+  threshold_display: string;
+  passes: boolean;
+  stops_here: boolean;
+  pending: boolean;
 }
 export interface OracleSummaryDisplay {
   /** Smallest uncorrected p among the oracle's in-family certificates, 4 decimals; null when some pass. */

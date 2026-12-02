@@ -7,6 +7,7 @@ import "./styles/base.css";
 import "./styles/acts.css";
 import "./styles/charts.css";
 import "./styles/autopsy.css";
+import "./styles/plates.css";
 
 import { byId } from "./el";
 import type { DataError } from "./data/guards";
@@ -76,7 +77,7 @@ async function boot(): Promise<void> {
   initAstrologer({ loader, store });
   initMachine(loader);
   initChance({ loader, store });
-  initAutopsy(loader);
+  initAutopsy(loader, store);
   initClosing(loader);
 }
 

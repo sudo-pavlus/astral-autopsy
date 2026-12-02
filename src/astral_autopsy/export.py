@@ -1541,6 +1541,9 @@ def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, An
         cfg=inputs.config,
     )
     d = fmt_detection(value) if value is not None else None
+    bar = None
+    if v.in_family and not untestable and int(v.n_null) > 0:
+        bar = holm_bar_sharpe(v.null.sharpes, m, inputs.dev_report.family.alpha)
     texts["detection"] = detection_text(kind, d=d or "", n_active=fmt_int(int(det.n_active)), m=fmt_int(m))
     texts["short"] = short_text(
         in_family=bool(v.in_family), untestable=untestable, exhaustive=v.null.method == "circular_shift_exhaustive",
@@ -1552,6 +1555,8 @@ def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, An
         "asset": v.asset, "mode": v.mode,
         "leverage": int(v.leverage), "question": v.question, "in_family": bool(v.in_family), "status": v.status,
         "untestable": untestable, "holm_pass": None if v.holm_pass is None else bool(v.holm_pass), "alive": None,
+        "holm_bar_sharpe": q(bar, 3) if bar is not None else None,
+        "holm_bar_sharpe_display": fmt_sharpe(bar) if bar is not None else None,
         "lines": {"dev_sharpe": S, "chance_median": med, "p": p, "p_holm": p_holm, "m": fmt_int(m),
                   "detection": d, "detection_kind": kind},
         "texts": texts,
@@ -1563,6 +1568,80 @@ def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, An
         },
         "test": dict(SEALED),
     }
+
+
+def fmt_threshold(alpha: float, divisor: int) -> str:
+    """``"0.0042"``: alpha / divisor in Decimal, 4 decimals half-up (the Holm staircase, Req 19.1)."""
+    if isinstance(divisor, bool) or not isinstance(divisor, int) or divisor < 1:
+        raise ValueError(f"divisor {divisor!r} must be a positive int")
+    with localcontext() as ctx:
+        ctx.prec = 28
+        v = (Decimal(str(alpha)) / Decimal(divisor)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    return format(v, "f")
+
+
+def holm_steps(fam: report.FamilySummary, kn: Mapping[str, tuple[int, int]]) -> list[dict[str, Any]]:
+    """The Holm walk of the Family (Req 19.1, 19.2), in the report's own rank order (raw p, then key; pending at p = 1).
+
+    ``passes`` is copied from the report's Holm result; nothing is re-decided here. The threshold of rank i is
+    alpha / (m - i + 1). ``stops_here`` marks the first member that does not pass: every member after it fails too.
+    The function checks that the staircase agrees with the report (p below the threshold before the stop, not
+    below it at the stop) and raises otherwise.
+    """
+    m = int(fam.m)
+    a = Fraction(str(fam.alpha))
+    pending = set(fam.pending)
+    order = sorted(fam.keys, key=lambda key: fam.holm[key].rank)
+    out: list[dict[str, Any]] = []
+    stopped = False
+    for key in order:
+        r = fam.holm[key]
+        rank = int(r.rank)
+        divisor = m - rank + 1
+        k, n = (0, 0) if key in pending else kn[key]
+        p = Fraction(int(k) + 1, int(n) + 1)
+        if float(p) != r.p_raw:
+            raise AssertionError(f"{key}: raw p {float(p)} differs from the report's {r.p_raw}")
+        thr = a / divisor
+        stops = (not r.passes) and not stopped
+        if r.passes and (stopped or not p < thr):
+            raise AssertionError(f"{key}: the report passes it but the staircase does not")
+        if stops and p < thr:
+            raise AssertionError(f"{key}: first failure in the report, but p is below its threshold")
+        stopped = stopped or stops
+        parts = key.split("|")
+        oracle, rid, asset = parts[0], parts[1], parts[2]
+        out.append({
+            "test_key": key, "rank": rank, "oracle": oracle,
+            "rule_name": "The Machine" if oracle == "machine" else rule_name(rid), "asset": asset,
+            "p": q(float(p), 4), "p_display": fmt_p_value(int(k), int(n)),
+            "divisor": divisor, "threshold": q(float(thr), 6), "threshold_display": fmt_threshold(fam.alpha, divisor),
+            "passes": bool(r.passes), "stops_here": bool(stops), "pending": key in pending,
+        })
+    return out
+
+
+def holm_bar_sharpe(null_sharpes: Sequence[float] | np.ndarray, m: int, alpha: float) -> float | None:
+    """The smallest null Sharpe value s for which a rule with Sharpe s would clear the first Holm step (Req 19.3).
+
+    With the report's p formula p(s) = (k + 1) / (n + 1), k = #(null >= s), the first Holm step is passed when
+    m * p(s) < alpha (the report's strict rule ``p_holm < alpha``). k only grows as s falls, so the passing null
+    values form the top of the sorted null; the bar is the lowest of them. Returns None for an empty null or when
+    no null value passes (then only a Sharpe above every Chance value would).
+    """
+    a = Fraction(str(alpha))
+    vals = np.asarray(null_sharpes, dtype=np.float64)
+    n = int(vals.size)
+    if n == 0 or m < 1:
+        return None
+    bar: float | None = None
+    for v in np.unique(vals)[::-1]:
+        k = int(np.count_nonzero(vals >= v))
+        if Fraction(k + 1, n + 1) * m < a:
+            bar = float(v)
+        else:
+            break
+    return bar
 
 
 def _ordered_verdicts(inputs: BuildInputs) -> list[report.Verdict]:
@@ -1602,6 +1681,8 @@ def _verdicts_payload(inputs: BuildInputs) -> dict[str, Any]:
             "keys": list(fam.keys), "m": m, "alpha_display": "0.05", "family_complete": bool(fam.family_complete),
             "pending": list(fam.pending), "pending_owner": bool(fam.pending_owner),
             "n_astrologer": n_astro, "n_pending": n_pend,
+            "holm_steps": holm_steps(fam, {v.test_key: (int(v.k), int(v.n_null))
+                                           for v in inputs.dev_report.verdicts if v.in_family}),
             "text": family_text(m=fmt_int(m), n_astrologer=fmt_int(n_astro), n_pending=fmt_int(n_pend)),
         },
         "oracle_summary_text": {"astrologer": summary, "machine": None},

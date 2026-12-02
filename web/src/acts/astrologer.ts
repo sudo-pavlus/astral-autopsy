@@ -12,12 +12,14 @@ import { addDays, dayIndex } from "../data/dates";
 import type { DataError } from "../data/guards";
 import type { Loader } from "../data/loader";
 import { whenNear } from "../data/loader";
-import { buyAndHold, eventById, eventDays, eventsByDay, lastDayAtOrBefore, runPath } from "../data/lookup";
-import type { EventsFile, LeverageKey, MarketFile, RuleEntry, RunFile, SkyEventEntry, SkyIndex } from "../data/types";
+import { buyAndHold, eventById, eventDays, eventsByDay, lastDayAtOrBefore, plateWindow, runPath } from "../data/lookup";
+import type { EventsFile, LeverageKey, MarketFile, RuleEntry, RunFile, SkyEventEntry, SkyIndex, SkyYear } from "../data/types";
 import type { Store } from "../state";
 import { createPlayhead, observeSteps } from "../story/scroller";
 import { createControls } from "../components/controls";
 import { announce } from "../components/live";
+import { createMethodPlate } from "../components/method-plate";
+import { astrologerScene } from "../components/plate-astrologer";
 import { createRunChart, type RunChart } from "../components/run-chart";
 import { errorBlock, placeholderBlock } from "../components/status";
 import { closeTrace, isTraceOpen, openTrace } from "../components/trace-panel";
@@ -110,6 +112,52 @@ function mount(ctx: ActContext, shared: Shared): void {
     skyWheel.setSigns(shared.sky.signs);
   }
   const bodyNames = new Map((shared.sky?.bodies ?? []).map((b) => [b.id, b.name]));
+
+  // ---- method plate: how a sky state becomes a window (one real month of the selected rule)
+  const plate = createMethodPlate({
+    id: "plate-astrologer",
+    eyebrow: "How the Astrologer works",
+    caption: "The Astrologer reads the sky and opens a position for a fixed window. It never looks at the price.",
+    replayLabel: "Play again: how the Astrologer opens a window",
+    store,
+  });
+  byId("astro-plate").append(plate.root);
+  let plateToken = 0;
+  const renderPlate = async (current: RunFile): Promise<void> => {
+    const my = ++plateToken;
+    // The rule's windows do not depend on the mode; the futures run carries every window's trade
+    // and reason (in spot mode SHORT windows are held FLAT and leave no trade).
+    let r = current;
+    const fpath = runPath(current.rule_id, current.asset, "futures");
+    if (current.mode !== "futures" && loader.has(fpath)) {
+      const fr = await loader.load(fpath, "astral-autopsy/run");
+      if (my !== plateToken) return;
+      if (fr.ok) r = fr.value;
+    }
+    const offset = dayIndex(r.dev.start_day, shared.events.start_day);
+    const win = plateWindow(r, (id) => {
+      const e = eventsById.get(id);
+      return e ? e.day - offset : undefined;
+    });
+    let skyYear: SkyYear | null = null;
+    if (win) {
+      const year = Number(addDays(r.dev.start_day, win.from).slice(0, 4));
+      const path = shared.sky?.years.find((y) => y.year === year)?.path ?? `sky/${year}.json`;
+      if (loader.has(path)) {
+        const res = await loader.load(path, "astral-autopsy/sky-year");
+        if (my !== plateToken) return;
+        skyYear = res.ok ? res.value : null;
+      }
+    }
+    const built = astrologerScene({ run: r, ruleName: r.rule_name ?? r.rule_id, windowsText: rulesById.get(r.rule_id)?.windows_text, eventsById, eventOffset: -offset, sky: skyYear });
+    if (!built) {
+      plate.setMessage("This rule opened no window in the development period, so there is no month to show.");
+      plate.setNote(null);
+      return;
+    }
+    plate.setScene(built.scene);
+    plate.setNote(built.note);
+  };
 
   // ---- chart, playhead, transport
   let run: RunFile | null = null;
@@ -210,6 +258,8 @@ function mount(ctx: ActContext, shared: Shared): void {
       chartMount.dataset["state"] = "missing";
       chartMount.replaceChildren(placeholderBlock(`No run was exported for ${s.ruleId} on ${s.asset} in ${s.mode} mode.`));
       tradesMount.replaceChildren();
+      plate.setMessage("No run of this rule is in the data, so there is no month to show.");
+      plate.setNote(null);
       return;
     }
     chartMount.dataset["state"] = "loading";
@@ -232,6 +282,7 @@ function mount(ctx: ActContext, shared: Shared): void {
     chartMount.dataset["state"] = "ready";
     const bah = buyAndHold(shared.market, r.asset, r.mode);
     chart.setInput({ run: r, market: shared.market, leverage: lev, bah });
+    void renderPlate(r);
     playback.setFrames(T);
     onFrame(playback.frame);
     renderTexts(r, lev, rulesById.get(r.rule_id), bah?.caveat_text ?? null);

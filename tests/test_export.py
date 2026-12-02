@@ -1883,3 +1883,141 @@ def test_committed_short_and_summary_follow_certificates(committed) -> None:
         assert best["lines"]["p"].startswith(sd["min_p_raw_display"] + " ")
         assert sd["min_p_raw_display"] in ver["oracle_summary_text"]["astrologer"]
         assert sd["min_p_holm_display"] in ver["oracle_summary_text"]["astrologer"]
+
+
+# =============================================================================== Req 19: Holm walk and Holm bar
+
+
+def _family(kn: dict[str, tuple[int, int]], pending: tuple[str, ...] = (), alpha: float = 0.05) -> report.FamilySummary:
+    pk = {**kn, **{k: (0, 0) for k in pending}}
+    return report.FamilySummary(keys=tuple(pk), m=len(pk), alpha=alpha, family_complete=not pending,
+                                pending=pending, pending_owner=False, holm=report.holm(pk, alpha))
+
+
+def _akey(rule: str) -> str:
+    return f"astrologer|{rule}|BTCUSDT|futures|1|dev|direction"
+
+
+def test_holm_steps_hand_case() -> None:
+    # m = 6, thresholds 0.05/6 .. 0.05/1. Hand-computed: p = (k + 1) / 1001.
+    # rank 1 a 1/1001 < 0.0083 pass; rank 2 b 5/1001 = 0.004995 < 0.01 pass; rank 3 c 13/1001 = 0.012987 >= 0.0125
+    # stop; rank 4 d 15/1001 = 0.014985 is below its own 0.016667 but fails (step-down); rank 5 e; rank 6 pending.
+    kn = {_akey("r-d"): (14, 1000), _akey("r-c"): (12, 1000), _akey("r-a"): (0, 1000), _akey("r-e"): (19, 1000),
+          _akey("r-b"): (4, 1000)}
+    pend = ("machine|machine|BTCUSDT|futures|1|dev|direction",)
+    steps = export.holm_steps(_family(kn, pend), kn)
+    assert [s["test_key"].split("|")[1] for s in steps] == ["r-a", "r-b", "r-c", "r-d", "r-e", "machine"]
+    assert [s["rank"] for s in steps] == [1, 2, 3, 4, 5, 6]
+    assert [s["divisor"] for s in steps] == [6, 5, 4, 3, 2, 1]
+    assert [s["threshold_display"] for s in steps] == ["0.0083", "0.0100", "0.0125", "0.0167", "0.0250", "0.0500"]
+    assert [s["threshold"] for s in steps] == [0.008333, 0.01, 0.0125, 0.016667, 0.025, 0.05]
+    assert [s["p_display"] for s in steps] == ["0.0010", "0.0050", "0.0130", "0.0150", "0.0200", "1.0000"]
+    assert [s["p"] for s in steps] == [0.001, 0.005, 0.013, 0.015, 0.02, 1.0]
+    assert [s["passes"] for s in steps] == [True, True, False, False, False, False]
+    assert [s["stops_here"] for s in steps] == [False, False, True, False, False, False]
+    assert [s["pending"] for s in steps] == [False] * 5 + [True]
+    assert steps[3]["p"] < steps[3]["threshold"] and not steps[3]["passes"]  # the walk already stopped
+    assert steps[-1]["rule_name"] == "The Machine" and steps[0]["rule_name"] == "R a"
+    # every member passes: no stop
+    kn2 = {_akey("r-a"): (0, 1000), _akey("r-b"): (1, 1000)}
+    s2 = export.holm_steps(_family(kn2), kn2)
+    assert all(s["passes"] for s in s2) and not any(s["stops_here"] for s in s2)
+    # the first member already fails
+    kn3 = {_akey("r-a"): (500, 1000), _akey("r-b"): (600, 1000)}
+    s3 = export.holm_steps(_family(kn3), kn3)
+    assert [s["stops_here"] for s in s3] == [True, False] and not any(s["passes"] for s in s3)
+
+
+@settings(max_examples=150, deadline=None)
+@given(st.lists(st.integers(0, 1000), min_size=1, max_size=12), st.integers(0, 3))
+def test_prop_holm_steps_follow_report(ks: list[int], n_pending: int) -> None:
+    kn = {_akey(f"r-{i:02d}"): (k, 1000) for i, k in enumerate(ks)}
+    pend = tuple(f"machine|machine|M{i}|futures|1|dev|direction" for i in range(n_pending))
+    fam = _family(kn, pend)
+    steps = export.holm_steps(fam, kn)
+    assert sorted(s["test_key"] for s in steps) == sorted(fam.keys)
+    assert [s["rank"] for s in steps] == list(range(1, fam.m + 1))
+    for s in steps:
+        assert s["passes"] == fam.holm[s["test_key"]].passes
+        assert s["divisor"] == fam.m - s["rank"] + 1
+    ps = [Fraction(*((kn[s["test_key"]][0] + 1, 1001) if not s["pending"] else (1, 1))) for s in steps]
+    assert ps == sorted(ps)
+    stops = [i for i, s in enumerate(steps) if s["stops_here"]]
+    assert len(stops) == (0 if all(s["passes"] for s in steps) else 1)
+    if stops:
+        i = stops[0]
+        assert all(s["passes"] for s in steps[:i]) and not any(s["passes"] for s in steps[i:])
+        assert ps[i] * steps[i]["divisor"] >= Fraction(1, 20)
+        assert all(ps[j] * steps[j]["divisor"] < Fraction(1, 20) for j in range(i))
+    if n_pending:
+        # astrologer keys sort before machine keys, so pending members (p = 1) come last even on a tie at p = 1
+        assert all(s["pending"] for s in steps[-n_pending:])
+
+
+def test_holm_bar_sharpe_hand_cases() -> None:
+    # n = 1000, m = 12: m (k + 1) / 1001 < 0.05 <=> k <= 3, so the bar is the 3rd largest null value.
+    null = np.arange(1000, dtype=np.float64) / 1000.0
+    assert export.holm_bar_sharpe(null, 12, 0.05) == 0.997
+    p, k, n = report.p_value(0.997, null)
+    assert (k, n) == (3, 1000) and 12 * Fraction(k + 1, n + 1) < Fraction(1, 20)
+    p, k, n = report.p_value(0.996, null)
+    assert k == 4 and 12 * Fraction(k + 1, n + 1) >= Fraction(1, 20)
+    # ties at the top: four equal maxima give k = 4 for each, so no null value clears the bar
+    tied = np.concatenate([np.full(4, 2.0), np.zeros(996)])
+    assert export.holm_bar_sharpe(tied, 12, 0.05) is None
+    # m = 1: (k + 1) / 1001 < 0.05 <=> k <= 49, the value 0.951
+    assert export.holm_bar_sharpe(null, 1, 0.05) == 0.951
+    assert export.holm_bar_sharpe(np.array([]), 12, 0.05) is None
+    # n too small for any pass: (k + 1) / (n + 1) >= 1 / 21 > 0.05 / 12
+    assert export.holm_bar_sharpe(np.linspace(-1, 1, 20), 12, 0.05) is None
+
+
+@settings(max_examples=150, deadline=None)
+@given(st.lists(st.integers(-300, 300), min_size=0, max_size=400), st.integers(1, 12))
+def test_prop_holm_bar_matches_p_formula(vals: list[int], m: int) -> None:
+    null = np.asarray(vals, dtype=np.float64) / 100.0
+    a = Fraction(1, 20)
+    bar = export.holm_bar_sharpe(null, m, 0.05)
+
+    def clears(s: float) -> bool:
+        _, k, n = report.p_value(s, null)
+        return m * Fraction(k + 1, n + 1) < a
+
+    passing = [float(v) for v in np.unique(null) if clears(float(v))]
+    if bar is None:
+        assert passing == []
+    else:
+        assert bar in null.tolist() and clears(bar) and bar == min(passing)
+        assert not any(clears(float(v)) for v in null if v < bar)
+
+
+def test_committed_holm_steps_and_bars(committed) -> None:
+    ver = json.loads(committed["verdicts.json"])
+    fam = ver["family"]
+    steps = fam["holm_steps"]
+    certs = {c["test_key"]: c for c in ver["certificates"]}
+    assert sorted(s["test_key"] for s in steps) == sorted(fam["keys"]) and len(steps) == fam["m"]
+    assert [s["rank"] for s in steps] == list(range(1, fam["m"] + 1))
+    assert all(s["pending"] for s in steps[len(steps) - len(fam["pending"]):])
+    assert sum(s["pending"] for s in steps) == len(fam["pending"])
+    for s in steps:
+        assert s["divisor"] == fam["m"] - s["rank"] + 1
+        assert s["threshold_display"] == export.fmt_threshold(0.05, s["divisor"])
+        if s["pending"]:
+            assert s["p_display"] == "1.0000" and s["p"] == 1.0 and not s["passes"]
+        else:
+            c = certs[s["test_key"]]
+            assert c["lines"]["p"].startswith(s["p_display"] + " ") and s["passes"] == c["holm_pass"]
+    assert sum(s["stops_here"] for s in steps) == (0 if all(s["passes"] for s in steps) else 1)
+    for c in ver["certificates"]:
+        if not c["in_family"] or c["untestable"]:
+            assert c["holm_bar_sharpe"] is None and c["holm_bar_sharpe_display"] is None
+            continue
+        ch = json.loads(committed[f"chance/astrologer/{c['rule_id']}/{c['asset']}-{c['mode']}.json"])["dev"]
+        n, m = ch["n_null"], fam["m"]
+        kmax = max(k for k in range(n + 1) if m * Fraction(k + 1, n + 1) < Fraction(1, 20))
+        bar = c["holm_bar_sharpe"]
+        assert c["holm_bar_sharpe_display"] == export.fmt_sharpe(bar)
+        # the exported (3-decimal) null: at most kmax - 1 values lie strictly above the bar, and one sits at it
+        assert sum(1 for x in ch["sharpes"] if x > bar) <= kmax - 1
+        assert any(x == bar for x in ch["sharpes"])

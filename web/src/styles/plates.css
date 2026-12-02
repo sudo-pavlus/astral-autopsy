@@ -1,0 +1,423 @@
+/*
+ * Method plates: small engraved explainers, one per method (design round, step 3).
+ * Values come from tokens.css only. Motion is transform and opacity only, driven by
+ * method-plate.ts from the --d-plate timeline; Reduced-motion mode shows the final state.
+ */
+
+.method-slot:empty {
+  display: none;
+}
+
+.method-plate {
+  margin: var(--s-5) 0;
+  padding: var(--s-4);
+  max-width: calc(var(--plate-w) + 2 * var(--s-4) + 2 * var(--hair));
+  border: var(--hair) solid var(--c-gold-hair);
+  background: var(--c-bg-darker);
+  box-shadow: inset 0 0 0 var(--s-1) var(--c-bg-darker), inset 0 0 0 calc(var(--s-1) + var(--hair)) var(--c-gold-hair-faint);
+}
+
+.method-plate__eyebrow {
+  margin: 0 0 var(--s-3);
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+  line-height: var(--lh-tight);
+}
+
+.method-plate__control {
+  margin: 0 0 var(--s-3);
+}
+
+.method-plate__control[hidden] {
+  display: none;
+}
+
+.method-plate__frame {
+  max-width: var(--plate-w);
+}
+
+.method-plate__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.method-plate__message {
+  margin: 0;
+  padding: var(--s-5) 0;
+  color: var(--c-text);
+  font-style: italic;
+}
+
+.method-plate__foot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+}
+
+.method-plate__caption {
+  margin: 0;
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-lead);
+  line-height: var(--lh-lead);
+  color: var(--c-text-bright);
+}
+
+.method-plate__replay {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 var(--s-3);
+  background: var(--c-bg-darker);
+  font-size: var(--t-label);
+  white-space: nowrap;
+}
+
+.method-plate__replay[hidden] {
+  display: none;
+}
+
+:root[data-motion="reduced"] .method-plate__replay {
+  display: none;
+}
+
+.method-plate__replay-icon {
+  display: inline-block;
+  width: var(--icon-play);
+  height: var(--icon-play);
+  border: var(--hair) solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+.method-plate__note {
+  margin: var(--s-3) 0 0;
+  font-size: var(--t-small);
+  line-height: var(--lh-lead);
+  color: var(--c-text);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.method-plate__extra:empty {
+  display: none;
+}
+
+.method-plate__extra {
+  margin-top: var(--s-3);
+}
+
+.method-plate__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-label);
+  color: var(--c-text);
+}
+
+.method-plate__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.method-plate__swatch {
+  display: inline-block;
+  width: var(--s-4);
+  height: var(--s-3);
+  border: var(--hair) solid var(--c-gold);
+}
+
+.method-plate__swatch--line {
+  height: 0;
+  border-width: var(--rule) 0 0;
+  border-color: var(--c-text-bright);
+}
+
+.method-plate__swatch--sealed {
+  border-style: dashed;
+  border-color: var(--c-muted);
+  background: var(--c-plate-sealed);
+}
+
+.method-plate__swatch--fail {
+  border-color: var(--c-blood);
+  border-radius: 50%;
+  width: var(--s-3);
+}
+
+/* ---------- drawing ---------- */
+
+.method-plate__svg text {
+  font-family: var(--f-text);
+  font-size: var(--plate-text);
+  font-variant-numeric: lining-nums tabular-nums;
+  paint-order: stroke;
+  stroke: var(--c-bg-darker);
+  stroke-width: var(--s-1);
+  stroke-linejoin: round;
+}
+
+.plate-lane text {
+  fill: var(--c-gold);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.plate-anim--grow-x {
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+
+.plate-anim--grow-y {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.plate-strip__base {
+  stroke: var(--c-grid);
+  stroke-width: var(--hair);
+}
+
+.plate-strip__frame {
+  fill: none;
+  stroke: var(--c-gold-hair-faint);
+  stroke-width: var(--hair);
+}
+
+.plate-band {
+  stroke-width: var(--plate-band-hair);
+}
+
+.plate-band--long {
+  fill: var(--c-plate-long);
+  stroke: var(--c-gold);
+}
+
+.plate-band--short {
+  fill: var(--c-plate-short);
+  stroke: var(--c-bruise);
+}
+
+.method-plate__svg--chance .plate-band {
+  stroke: none;
+}
+
+.plate-band--tracer {
+  fill: none;
+  stroke: var(--c-text-bright);
+  stroke-width: var(--rule);
+}
+
+.plate-band__word {
+  fill: var(--c-text-bright);
+  letter-spacing: var(--tracking-label);
+}
+
+.plate-moon-name__label {
+  fill: var(--c-gold-bright);
+}
+
+.plate-moon__rim {
+  fill: var(--c-bg);
+  stroke: var(--c-gold-hair);
+  stroke-width: var(--hair);
+}
+
+.plate-moon__lit {
+  fill: var(--c-moon-lit);
+}
+
+.plate-event__tick {
+  stroke: var(--c-gold-hair);
+  stroke-width: var(--hair);
+  stroke-dasharray: var(--dash-reference);
+}
+
+.plate-event__dot {
+  fill: var(--c-gold-bright);
+}
+
+.plate-event__label {
+  fill: var(--c-text-bright);
+}
+
+.plate-axis__line,
+.plate-axis__tick {
+  stroke: var(--c-gold-hair);
+  stroke-width: var(--hair);
+}
+
+.plate-axis__label {
+  fill: var(--c-text);
+}
+
+.plate-grid {
+  stroke: var(--c-grid);
+  stroke-width: var(--hair);
+}
+
+.plate-playhead__line {
+  stroke: var(--c-gold-bright);
+  stroke-width: var(--rule);
+}
+
+/* the playhead's final state is gone; its animation fades it out */
+.plate-playhead {
+  opacity: 0;
+}
+
+.plate-offset__line {
+  stroke: var(--c-gold-bright);
+  stroke-width: var(--hair);
+}
+
+.plate-offset__label {
+  fill: var(--c-gold-bright);
+}
+
+.plate-price {
+  fill: none;
+  stroke: var(--c-text);
+  stroke-width: var(--line-price);
+  stroke-linejoin: round;
+}
+
+.method-plate__svg--chance .plate-axis__line {
+  stroke-dasharray: var(--dash-zero);
+}
+
+.plate-cloud__curve {
+  fill: none;
+  stroke: var(--c-plate-cloud);
+  stroke-width: var(--hair);
+}
+
+.plate-cloud__first {
+  fill: none;
+  stroke: var(--c-plate-first);
+  stroke-width: var(--line-chance);
+  stroke-linejoin: round;
+}
+
+/* Holm */
+
+.plate-holm__bar {
+  stroke-width: var(--hair);
+}
+
+.plate-holm__bar--fail,
+.plate-holm__bar--pass {
+  fill: var(--c-plate-long);
+  stroke: var(--c-gold);
+}
+
+.plate-holm__bar--sealed {
+  fill: var(--c-plate-sealed);
+  stroke: var(--c-muted);
+  stroke-dasharray: var(--dash-zero);
+}
+
+.plate-holm__slot.is-after {
+  opacity: 0.45;
+}
+
+.plate-holm__rank {
+  fill: var(--c-text);
+}
+
+.plate-holm__tread {
+  fill: none;
+  stroke: var(--c-text-bright);
+  stroke-width: var(--rule);
+}
+
+.plate-holm__ring {
+  fill: none;
+  stroke: var(--c-blood);
+  stroke-width: var(--rule);
+}
+
+.plate-holm__gap {
+  stroke: var(--c-blood-hair);
+  stroke-width: var(--hair);
+  stroke-dasharray: var(--dash-reference);
+}
+
+.plate-holm__stop-label {
+  fill: var(--c-blood);
+}
+
+/* detection */
+
+.plate-detect__zone {
+  fill: var(--c-plate-zone);
+}
+
+.plate-detect__bar-line {
+  stroke: var(--c-blood);
+  stroke-width: var(--rule);
+  stroke-dasharray: var(--dash-zero);
+}
+
+.plate-detect__bar-label {
+  fill: var(--c-blood);
+}
+
+.plate-detect__rule-line {
+  stroke: var(--c-gold-bright);
+  stroke-width: var(--line-oracle);
+}
+
+.plate-detect__rule-label {
+  fill: var(--c-gold-bright);
+}
+
+/* ---------- act 5: the two plates beside each other ---------- */
+
+.method-plates {
+  display: grid;
+  gap: var(--s-5);
+  margin: var(--s-6) 0;
+}
+
+.method-plates .method-plate {
+  margin: 0;
+  max-width: none;
+}
+
+.method-plates .method-plate__frame {
+  margin: 0 auto;
+}
+
+@media (min-width: 960px) {
+  .method-plates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* phones: the drawing takes the full width; inside a Step the plate reaches past the Step's padding */
+@media (max-width: 959px) {
+  .method-plate {
+    max-width: none;
+    padding: var(--s-3) var(--s-2);
+  }
+
+  .step .method-plate {
+    margin-left: calc(-1 * var(--s-5));
+    margin-right: calc(-1 * var(--s-4));
+  }
+
+  .method-plate__frame {
+    max-width: none;
+  }
+}

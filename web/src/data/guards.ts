@@ -92,6 +92,7 @@ const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | 
     ["family.pending", "array"],
     ["family.pending_owner", "boolean"],
     ["family.text", "string"],
+    ["family.holm_steps", "array"],
     ["oracle_summary_text", "object"],
     ["oracle_summary_display", "object"],
     ["certificates", "array"],

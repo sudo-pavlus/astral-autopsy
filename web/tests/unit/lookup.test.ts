@@ -3,6 +3,7 @@ import {
   availability,
   certificateGroups,
   chancePath,
+  clipRuns,
   eventDays,
   eventsByDay,
   exitReasonText,
@@ -11,13 +12,41 @@ import {
   marketExtent,
   parseTestKey,
   phaseLabel,
+  plateWindow,
   positiveExtent,
   runPath,
   segmentsOf,
   tradeAt,
   unionExtent,
 } from "../../src/data/lookup";
-import type { Certificate, MarketFile, RunLength, SkyEventEntry, Trade } from "../../src/data/types";
+import type { Certificate, MarketFile, RunFile, RunLength, SkyEventEntry, Trade } from "../../src/data/types";
+
+describe("method plate lookups", () => {
+  it("clips non-zero runs to a day window", () => {
+    const runs: RunLength[] = [[0, 10, -1], [10, 5, 0], [15, 20, 1], [35, 5, -1]];
+    expect(clipRuns(runs, 5, 30)).toEqual([[5, 5, -1], [15, 15, 1]]);
+    expect(clipRuns(runs, 40, 50)).toEqual([]);
+  });
+
+  it("picks the month before the first LONG trade opened on an event, by file order", () => {
+    const trade = (id: number, pos: "LONG" | "SHORT", day: string, reason: string | null): Trade => ({
+      trade_id: id, position: pos, entry_decision_day: day, entry_day: day, exit_decision_day: null, exit_day: null,
+      entry_fill_price_display: "1", exit_fill_price_display: null, reason_event_id: reason, exit_reason_event_id: null,
+      seance_text: "", by_leverage: {},
+    });
+    const dev = {
+      start_day: "2020-01-01", n_days: 100,
+      rule_positions: [[2, 10, -1], [20, 50, 1]] as RunLength[],
+      trades: [trade(0, "SHORT", "2020-01-03", "a"), trade(1, "LONG", "2020-01-21", "b"), trade(2, "SHORT", "2020-03-11", "c")],
+    } as unknown as RunFile["dev"];
+    const days: Record<string, number> = { a: 2, b: 20, c: 70 };
+    const w = plateWindow({ dev }, (id) => days[id]);
+    // starts 5 days before the LONG trade; the 50-day window is shown whole (+5 days)
+    expect(w).toMatchObject({ from: 15, to: 75 });
+    expect(w!.trades.map((t) => t.trade_id)).toEqual([1, 2]);
+    expect(plateWindow({ dev: { ...dev, trades: [] } }, () => 0)).toBeNull();
+  });
+});
 
 const ev = (id: string, day: number): SkyEventEntry => ({
   id, synthetic: false, ts_utc: "2020-01-01T00:00:00Z", day, kind: "moon_phase", subtype: "new", bodies: ["moon", "sun"], lon10: {}, label_text: id,

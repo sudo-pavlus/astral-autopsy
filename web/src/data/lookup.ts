@@ -5,6 +5,7 @@
  * against the manifest by the caller; grouping keeps file order; extents are axis extents
  * (a Rendering operation in the Glossary of the app requirements).
  */
+import { dayIndex } from "./dates";
 import type {
   Asset,
   Availability,
@@ -15,6 +16,7 @@ import type {
   MarketFile,
   Mode,
   MoonPhaseName,
+  RunFile,
   RunLength,
   SkyEventEntry,
   Trade,
@@ -197,6 +199,60 @@ export const EXIT_REASON_TEXT: Record<string, string> = {
 export function exitReasonText(reason: string | undefined): string {
   if (reason === undefined) return "not recorded";
   return EXIT_REASON_TEXT[reason] ?? reason.replace(/_/g, " ");
+}
+
+/** Runs of non-zero codes clipped to the day window [from, to), in file order. */
+export function clipRuns(runs: readonly RunLength[], from: number, to: number): RunLength[] {
+  const out: RunLength[] = [];
+  for (const [start, len, c] of runs) {
+    if (c === 0 || len <= 0) continue;
+    const a = Math.max(start, from);
+    const b = Math.min(start + len, to);
+    if (b > a) out.push([a, b - a, c]);
+  }
+  return out;
+}
+
+export interface PlateWindow {
+  /** first day index of the window (relative to the run's start_day) */
+  from: number;
+  /** one past the last day index */
+  to: number;
+  /** the trades whose entry decision falls inside the window, in file order */
+  trades: Trade[];
+}
+
+/**
+ * The month the Astrologer plate shows: it starts a few days before the first trade, in file
+ * order, that opens LONG on a sky event inside the period (the first trade of any side when the
+ * rule never goes LONG), and lasts `days` days, or longer when that window needs it. A choice of
+ * dates by position in the file, never by result.
+ */
+export function plateWindow(
+  run: Pick<RunFile, "dev">,
+  eventDay: (id: string) => number | undefined,
+  days = 36,
+  lead = 5,
+): PlateWindow | null {
+  const dev = run.dev;
+  const idx = (t: Trade): number => dayIndex(t.entry_decision_day, dev.start_day);
+  const opensOnEvent = (t: Trade): boolean => {
+    const d = t.reason_event_id ? eventDay(t.reason_event_id) : undefined;
+    return d !== undefined && d >= lead && idx(t) >= lead;
+  };
+  const first = dev.trades.find((t) => t.position === "LONG" && opensOnEvent(t)) ?? dev.trades.find(opensOnEvent) ?? dev.trades[0];
+  if (!first) return null;
+  const from = Math.max(0, idx(first) - lead);
+  let to = Math.min(dev.n_days, from + days);
+  // a window longer than the month is shown whole (a slow retrograde, a long aspect orb)
+  for (const [s, len, c] of dev.rule_positions) {
+    if (c !== 0 && s <= idx(first) && idx(first) < s + len) to = Math.min(dev.n_days, Math.max(to, s + len + lead));
+  }
+  const trades = dev.trades.filter((t) => {
+    const i = idx(t);
+    return i >= from && i < to;
+  });
+  return { from, to, trades };
 }
 
 export const ASSET_NAME: Record<string, string> = {

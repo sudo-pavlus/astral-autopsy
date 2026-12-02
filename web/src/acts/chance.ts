@@ -8,14 +8,16 @@
 import { byId } from "../el";
 import type { Loader } from "../data/loader";
 import { whenNear } from "../data/loader";
-import { availability, chancePath } from "../data/lookup";
-import type { ChanceFile, RuleEntry } from "../data/types";
+import { availability, chancePath, runPath } from "../data/lookup";
+import type { Asset, ChanceFile, Mode, RuleEntry } from "../data/types";
 import type { Store } from "../state";
 import { observeSteps } from "../story/scroller";
 import { createCloud, type CloudView } from "../components/cloud";
 import { createControls } from "../components/controls";
 import { createHistogram, histogramTable, type Histogram } from "../components/histogram";
 import { announce } from "../components/live";
+import { createMethodPlate } from "../components/method-plate";
+import { chanceScene } from "../components/plate-chance";
 import { errorBlock, placeholderBlock } from "../components/status";
 import { createPlayback, type Playback } from "../components/transport";
 
@@ -71,6 +73,39 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     availability(loader.manifest, "chance_machine") === "built"
       ? "The Machine's own Chance cloud is in the data, but this theatre does not draw it yet."
       : "The Machine has not been built, so its own cloud of label-shuffled retrainings has not gathered yet.";
+
+  // ---- method plate: how Chance makes one shifted calendar
+  const plate = createMethodPlate({
+    id: "plate-chance",
+    eyebrow: "How Chance works",
+    caption: "Chance keeps the same positions and slides them to other dates. A thousand slides make the cloud.",
+    replayLabel: "Play again: how Chance slides a calendar",
+    store,
+  });
+  byId("chance-plate").append(plate.root);
+  let plateToken = 0;
+  const renderPlate = async (file: ChanceFile, ruleId: string, asset: Asset, mode: Mode): Promise<void> => {
+    const my = ++plateToken;
+    const rpath = runPath(ruleId, asset, mode);
+    if (!loader.has(rpath)) {
+      plate.setMessage("No run of this rule is in the data, so there is no calendar to slide.");
+      plate.setNote(null);
+      return;
+    }
+    const [run, market] = await Promise.all([
+      loader.load(rpath, "astral-autopsy/run"),
+      loader.load("market/dev.json", "astral-autopsy/market"),
+    ]);
+    if (my !== plateToken) return;
+    const built = run.ok && market.ok ? chanceScene({ chance: file, run: run.value, market: market.value }) : null;
+    if (!built) {
+      plate.setMessage("The data for this plate could not be read.");
+      plate.setNote(null);
+      return;
+    }
+    plate.setScene(built.scene);
+    plate.setNote(built.note);
+  };
 
   let cloud: CloudView | null = null;
   let hist: Histogram | null = null;
@@ -154,6 +189,9 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
       stage.dataset["view"] = "missing";
       byId("chance-missing").replaceChildren(placeholderBlock(`No Chance file was exported for ${s.ruleId} on ${s.asset} in ${s.mode} mode.`));
       for (const id of ["chance-method", "chance-count", "chance-rank", "chance-p", "chance-median", "chance-caveat", "chance-rank-step", "chance-p-step"]) set(id, null);
+      plateToken++;
+      plate.setMessage("No Chance file of this rule is in the data, so there is no calendar to slide.");
+      plate.setNote(null);
       return;
     }
     cloudMount.dataset["state"] = "loading";
@@ -162,6 +200,9 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     if (!res.ok) {
       stage.dataset["view"] = "missing";
       byId("chance-missing").replaceChildren(errorBlock(res.error, () => void load()));
+      plateToken++;
+      plate.setMessage("The Chance file could not be read.");
+      plate.setNote(null);
       return;
     }
     const file = res.value;
@@ -174,8 +215,12 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
       for (const id of ["chance-count", "chance-rank", "chance-p", "chance-median", "chance-caveat", "chance-rank-step", "chance-p-step"]) set(id, null);
       set("chance-untestable-step", dev.untestable_text);
       playback.setFrames(1);
+      plateToken++;
+      plate.setMessage(dev.untestable_text ?? "This rule never changes position here, so sliding its calendar changes nothing.");
+      plate.setNote(null);
       return;
     }
+    void renderPlate(file, s.ruleId, s.asset, s.mode);
     set("chance-untestable-step", null);
     stage.dataset["view"] = currentView;
     const c = dev.cloud;

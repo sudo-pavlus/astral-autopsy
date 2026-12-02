@@ -148,6 +148,24 @@ describe("verdicts: Family order, pending Machine, descriptive spot certificates
     expect(v.family.text).toContain(String(v.family.m));
   });
 
+  it("carries the Holm walk in rank order, pending last, with one stop at the first failure (export Req 19)", () => {
+    const steps = v.family.holm_steps;
+    expect(steps.map((s) => s.rank)).toEqual(steps.map((_, i) => i + 1));
+    expect([...steps.map((s) => s.test_key)].sort()).toEqual([...v.family.keys].sort());
+    expect(steps.slice(-v.family.pending.length).every((s) => s.pending && s.p === 1)).toBe(true);
+    expect(steps.every((s) => s.divisor === v.family.m - s.rank + 1)).toBe(true);
+    const stop = steps.findIndex((s) => s.stops_here);
+    expect(steps.filter((s) => s.stops_here)).toHaveLength(steps.every((s) => s.passes) ? 0 : 1);
+    if (stop >= 0) expect(steps.slice(stop).some((s) => s.passes)).toBe(false);
+  });
+
+  it("gives every testable in-family certificate a Holm bar and the others none (export Req 19.3)", () => {
+    for (const c of v.certificates) {
+      if (c.in_family && !c.untestable) expect(typeof c.holm_bar_sharpe_display, c.test_key).toBe("string");
+      else expect(c.holm_bar_sharpe ?? null, c.test_key).toBeNull();
+    }
+  });
+
   it("words every certificate with the numbers on it (Req 4.5)", () => {
     for (const c of v.certificates) {
       if (c.lines.dev_sharpe && c.texts.rank && !c.untestable) expect(c.texts.rank, c.test_key).toContain(c.lines.dev_sharpe);

@@ -176,6 +176,14 @@
   --c-absent: rgb(220 220 240 / 0.35);
   --c-scrim: rgb(6 5 15 / 0.94);
 
+  /* method plates (engraved explainers): the LONG and SHORT windows, the Chance cloud, the Holm zone */
+  --c-plate-long: rgb(201 168 108 / 0.36);
+  --c-plate-short: rgb(169 138 230 / 0.34);
+  --c-plate-first: rgb(220 220 240 / 0.75);
+  --c-plate-cloud: rgb(143 140 184 / 0.3);
+  --c-plate-zone: rgb(214 114 94 / 0.1);
+  --c-plate-sealed: rgb(143 140 184 / 0.12);
+
   /* Parchment grain: a cool violet-grey (--c-muted) noise; max alpha of the generated texture
      (scripts/make-textures.mjs reads this and the --c-muted colour). */
   --grain-alpha-max: 0.035;
@@ -251,6 +259,9 @@
   --caveat-max-h: 5.2em;
   --emblem: 7.5rem;
   --cert-band: 0.375rem;
+  --plate-w: 20rem;                 /* a method plate's drawing: 320 px on desktop, full width on phones */
+  --plate-text: 0.875rem;           /* 14 px in the plate's 320-unit drawing */
+  --plate-band-hair: 1px;
 
   /* ---------- Lines, radius, elevation ---------- */
   --hair: 1px;
@@ -299,6 +310,8 @@
   --d-long: 800ms;
   --d-reveal: 1600ms;
   --d-flicker: 2200ms;              /* flicker period >= 2.2 s, i.e. < 0.5 Hz (Req 18.4) */
+  /* method plates: one timeline per plate; every animation is a share of it (method-plate.ts) */
+  --d-plate: 5200ms;
   --flicker-depth: 0.05;            /* opacity of the light varies by at most 5 % */
   --wheel-turn: 300s;               /* one revolution (Req 6.8: >= 240 s) */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -323,6 +336,7 @@
     --chart-eq-min: 7rem;           /* about 112 px: room for three ticks and two direct labels */
     --caveat-max-h: 3.1em;
     --step-gap: 35vh;
+    --plate-text: 0.9375rem;        /* 15 px in the drawing, which phones scale down a little */
   }
 }
 
@@ -333,4 +347,5 @@
   --d-medium: 120ms;
   --d-long: 120ms;
   --d-reveal: 0ms;
+  --d-plate: 0ms;
 }

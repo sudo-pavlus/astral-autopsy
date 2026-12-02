@@ -58,6 +58,27 @@ for (const vp of viewports) {
     await page.waitForTimeout(800);
     await page.screenshot({ path: path.join(dir, `autopsy-group${g}.png`) });
   }
+  // Method plates: each scrolled to the middle of the viewport and shot once it has finished
+  // playing (data-state "final"), so that the review sees the final state with motion on.
+  const plateIds = await page.evaluate(() => [...document.querySelectorAll(".method-plate")].map((p) => p.id));
+  for (const id of plateIds) {
+    if (only && !only.includes("plates")) continue;
+    const y = await page.evaluate((pid) => {
+      const r = document.querySelector(`#${pid} .method-plate__frame`).getBoundingClientRect();
+      return r.top + scrollY - innerHeight * 0.55;
+    }, id);
+    const cur = await page.evaluate(() => scrollY);
+    await page.mouse.wheel(0, y - cur);
+    await page.waitForTimeout(400);
+    await page.waitForFunction((pid) => ["final", "empty"].includes(document.getElementById(pid)?.dataset.state ?? ""), id, { timeout: 15000 })
+      .catch(() => problems.push(`[${vp.width}] plate ${id} did not reach its final state`));
+    await page.waitForTimeout(300);
+    const box = await page.evaluate((pid) => {
+      const r = document.getElementById(pid).getBoundingClientRect();
+      return { x: Math.max(0, r.left - 8), y: Math.max(0, r.top - 8), width: Math.min(innerWidth, r.width + 16), height: Math.min(innerHeight, r.height + 16) };
+    }, id);
+    await page.screenshot({ path: path.join(dir, `${id}.png`), clip: box });
+  }
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   if (overflow > 0) {
     problems.push(`[${vp.width}] horizontal overflow ${overflow}px`);
@@ -76,6 +97,37 @@ for (const vp of viewports) {
     for (const c of culprits) problems.push(`[${vp.width}]   overflowing: ${c}`);
   }
   await page.close();
+  // The same plates in Reduced-motion mode: final state at once, no "Play again".
+  if (!only || only.includes("plates")) {
+    const rpage = await browser.newPage({ viewport: vp, deviceScaleFactor: 1, reducedMotion: "reduce" });
+    rpage.on("pageerror", (e) => problems.push(`[${vp.width} reduced] pageerror: ${e.message}`));
+    await rpage.goto(url, { waitUntil: "networkidle" });
+    const SECTION = { "plate-astrologer": "astrologer", "plate-chance": "chance", "plate-holm": "autopsy", "plate-detection": "autopsy" };
+    for (const id of plateIds) {
+      for (const target of [SECTION[id] ?? id, id]) {
+        const y = await rpage.evaluate((t) => {
+          const e = document.getElementById(t);
+          if (!e) return null;
+          const r = e.getBoundingClientRect();
+          return r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2);
+        }, target);
+        if (y === null) continue;
+        const cur = await rpage.evaluate(() => scrollY);
+        await rpage.mouse.move(vp.width / 2, vp.height / 2);
+        await rpage.mouse.wheel(0, y - cur);
+        await rpage.waitForTimeout(1200);
+      }
+      const box = await rpage.evaluate((pid) => {
+        const e = document.getElementById(pid);
+        if (!e) return null;
+        const r = e.getBoundingClientRect();
+        return { x: Math.max(0, r.left - 8), y: Math.max(0, r.top - 8), width: Math.min(innerWidth, r.width + 16), height: Math.min(innerHeight, r.height + 16) };
+      }, id);
+      if (box) await rpage.screenshot({ path: path.join(dir, `${id}-reduced.png`), clip: box });
+      else problems.push(`[${vp.width} reduced] plate ${id} was not drawn`);
+    }
+    await rpage.close();
+  }
 }
 await browser.close();
 console.log(problems.length ? problems.join("\n") : "no console errors, no external requests, no horizontal overflow");

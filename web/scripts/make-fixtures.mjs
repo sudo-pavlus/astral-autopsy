@@ -556,7 +556,7 @@ function buildChance(ruleId, asset, mode, built, realSharpe) {
     },
     test: SEALED,
   });
-  return { k, beats, med, real, S, nActive: built.held.filter((x) => x !== 0).length };
+  return { k, beats, med, real, S, nActive: built.held.filter((x) => x !== 0).length, sharpes };
 }
 
 // ---------------------------------------------------------------- runs and chance files
@@ -589,6 +589,19 @@ const N_ASTRO = 3;
 const N_PENDING = 2;
 const holm = [Math.min(1, ((cWaxF.k + 1) / (N_NULL + 1)) * M), Math.min(1, ((cMerF.k + 1) / (N_NULL + 1)) * M), 1];
 
+// export Req 19.3 (fixture version): the lowest null value that would clear m (k + 1) / (n + 1) < 0.05.
+function holmBar(sharpes) {
+  if (!sharpes || sharpes.length === 0) return null;
+  const n = sharpes.length;
+  let bar = null;
+  for (const v of [...new Set(sharpes)].sort((a, b) => b - a)) {
+    const k = sharpes.filter((s) => s >= v).length;
+    if ((M * (k + 1)) / (n + 1) < 0.05) bar = v;
+    else break;
+  }
+  return bar;
+}
+
 function cert(testKey, c, extra) {
   const [oracle, rule_id, asset, mode] = testKey.split("|");
   const inFamily = extra.in_family ?? true;
@@ -596,6 +609,7 @@ function cert(testKey, c, extra) {
   const d = 0.0061;
   const p = fmtP(c.k, N_NULL);
   const pHolm = extra.p_holm;
+  const bar = inFamily ? (extra.bar !== undefined ? extra.bar : holmBar(c.sharpes)) : null;
   const texts = status === "descriptive"
     ? {
         heading: `Autopsy notes: ${RULE_NAME[rule_id]}, ${ASSET_NAME[asset]}, ${mode}, 1x`, cause_label: "Status", cause: "not in the pre-registered family; no verdict",
@@ -608,6 +622,7 @@ function cert(testKey, c, extra) {
   return {
     test_key: testKey, oracle, rule_id, rule_name: RULE_NAME[rule_id], asset, mode, leverage: 1, question: "direction", in_family: inFamily,
     status, untestable: false, holm_pass: inFamily ? false : null, alive: null,
+    holm_bar_sharpe: bar === null ? null : round(bar, 3), holm_bar_sharpe_display: bar === null ? null : fmtNum(bar, 2),
     lines: { dev_sharpe: c.S, chance_median: fmtNum(c.med, 2), p, p_holm: inFamily ? fmtP4(pHolm) : null, m: String(M), detection: fmtDetection(d), detection_kind: "permutation" },
     texts: {
       ...texts,
@@ -627,6 +642,7 @@ const flatCert = {
   test_key: key("astrologer", "fixture-mercury-retrograde-short", "BTCUSDT", "spot"), oracle: "astrologer", rule_id: "fixture-mercury-retrograde-short",
   rule_name: RULE_NAME["fixture-mercury-retrograde-short"],
   asset: "BTCUSDT", mode: "spot", leverage: 1, question: "direction", in_family: false, status: "descriptive", untestable: true, holm_pass: null, alive: null,
+  holm_bar_sharpe: null, holm_bar_sharpe_display: null,
   lines: { dev_sharpe: "0.00", chance_median: null, p: null, p_holm: null, m: String(M), detection: null, detection_kind: null },
   texts: {
     heading: "Autopsy notes: Mercury retrograde short (fixture), Bitcoin (BTCUSDT), spot, 1x", cause_label: "Status", cause: "untestable in this mode",
@@ -642,10 +658,39 @@ const minHolm = Math.min(...holm);
 // smallest raw p among the testable in-family Astrologer certificates (k is the count at or above)
 const minRawK = Math.min(cWaxF.k, cMerF.k, cTri.k);
 const minRawP = ((minRawK + 1) / (N_NULL + 1)).toFixed(4);
+
+// export Req 19.1, 19.2 (fixture version): the Holm walk in rank order, pending members at p = 1.
+function holmSteps() {
+  const kOf = { [familyKeys[0]]: cWaxF.k, [familyKeys[1]]: cMerF.k, [familyKeys[2]]: cTri.k };
+  const items = familyKeys
+    .map((tk) => {
+      const pending = !(tk in kOf);
+      const p = pending ? 1 : (kOf[tk] + 1) / (N_NULL + 1);
+      return { tk, pending, p, pDisplay: pending ? "1.0000" : fmtP(kOf[tk], N_NULL).split(" ")[0] };
+    })
+    .sort((a, b) => a.p - b.p || (a.tk < b.tk ? -1 : 1));
+  let running = 0;
+  let stopped = false;
+  return items.map((it, i) => {
+    const rank = i + 1;
+    const divisor = M - rank + 1;
+    running = Math.max(running, divisor * it.p);
+    const passes = Math.min(1, running) < 0.05;
+    const stops = !passes && !stopped;
+    stopped = stopped || stops;
+    const [oracle, rid, asset] = it.tk.split("|");
+    return {
+      test_key: it.tk, rank, oracle, rule_name: oracle === "machine" ? "The Machine" : RULE_NAME[rid], asset,
+      p: round(it.p, 4), p_display: it.pDisplay, divisor, threshold: round(0.05 / divisor, 6),
+      threshold_display: (Math.round((0.05 / divisor) * 1e4 + 1e-9) / 1e4).toFixed(4),
+      passes, stops_here: stops, pending: it.pending,
+    };
+  });
+}
 write("verdicts.json", "astral-autopsy/verdicts", {
   family: {
     keys: familyKeys, m: M, alpha_display: "0.05", family_complete: false, pending: familyKeys.slice(3), pending_owner: true,
-    n_astrologer: N_ASTRO, n_pending: N_PENDING,
+    n_astrologer: N_ASTRO, n_pending: N_PENDING, holm_steps: holmSteps(),
     text: `${M} pre-registered tests share one Holm correction at 0.05: ${N_ASTRO} Astrologer tests and ${N_PENDING} Machine tests. The Machine is not built yet, so its tests count with p = 1; when it is built, the corrected p-values of the others can only stay the same or fall.`,
   },
   oracle_summary_text: {
@@ -656,7 +701,7 @@ write("verdicts.json", "astral-autopsy/verdicts", {
   certificates: [
     cert(familyKeys[0], cWaxF, { p_holm: holm[0] }),
     cert(familyKeys[1], cMerF, { p_holm: holm[1] }),
-    cert(familyKeys[2], cTri, { p_holm: holm[2] }),
+    cert(familyKeys[2], cTri, { p_holm: holm[2], bar: 1.104 }),
     cert(key("astrologer", "fixture-waxing-moon-long", "BTCUSDT", "spot"), cWaxS, { in_family: false, status: "descriptive" }),
     flatCert,
   ],
