@@ -132,12 +132,45 @@ def _cmd_dev_report(args: argparse.Namespace) -> int:
             positions[(rule.id, sym)] = sig.to_positions_frame()
 
     _log.info("building the development report (%d rules x %d assets x 2 modes)", len(rule_set.rules), len(market.SYMBOLS))
+    machine_verdicts: tuple = ()
+    machine_source = None
+    if args.machine is not None:
+        mpath = Path(args.machine)
+        try:
+            mraw = mpath.read_bytes()
+            machine_verdicts = report.machine_dev_verdicts(json.loads(mraw.decode("utf-8")))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            _log.error("machine-dev results %s could not be used: %s", mpath, exc)
+            return 8
+        machine_source = {"path": _repo_relative(mpath), "sha256": hashlib.sha256(mraw).hexdigest()}
     inputs = report.DevInputs(
         ohlcv=ohlcv, funding=funding, positions=positions, rules_path=rel,
-        rules_sha256=hashlib.sha256(raw).hexdigest(),
+        rules_sha256=hashlib.sha256(raw).hexdigest(), machine_verdicts=machine_verdicts,
+        machine_source=machine_source,
     )
-    rep = report.build_dev_report(inputs)
-    text = json.dumps(rep.to_dict(), sort_keys=True, indent=2, allow_nan=False) + "\n"
+    try:
+        rep = report.build_dev_report(inputs)
+    except ValueError as exc:
+        if args.machine is None:
+            raise
+        _log.error("machine-dev results %s do not fit this report: %s", args.machine, exc)
+        return 8
+    d = rep.to_dict()
+    if args.reference is not None:
+        try:
+            ref = json.loads(Path(args.reference).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            _log.error("reference report %s could not be read: %s", args.reference, exc)
+            return 10
+        problems = report.compare_with_reference(d, ref)
+        for p in problems:
+            _log.error("reference check: %s", p)
+        if problems:
+            _log.error("the new report disagrees with %s; nothing was written", args.reference)
+            return 10
+        _log.info("reference check passed against %s (Astrologer verdicts identical; no Holm p rose)",
+                  args.reference)
+    text = json.dumps(d, sort_keys=True, indent=2, allow_nan=False) + "\n"
     _write_atomic(target, text)
     _log.info("wrote %s", target)
     return 0
@@ -151,6 +184,12 @@ def _add_dev_report(subparsers: argparse._SubParsersAction) -> None:
     p.add_argument("--out", required=True, help="output JSON file (not inside data/sample/ or .kiro/)")
     p.add_argument("--data-root", default=None, help="market data root (default: the market module's resolution)")
     p.add_argument("--rules", default=_DEFAULT_RULES, help=f"pre-registered rule file (default: {_DEFAULT_RULES})")
+    p.add_argument("--machine", default=None,
+                   help="machine-dev results JSON; its two futures 1x Tests complete the m = 12 Holm family "
+                        "(default: none, the Machine enters with p = 1)")
+    p.add_argument("--reference", default=None,
+                   help="earlier dev report JSON; write nothing unless every Astrologer verdict is identical "
+                        "and no Holm-adjusted p rose")
     p.set_defaults(func=_cmd_dev_report)
 
 

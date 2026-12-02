@@ -822,20 +822,39 @@ def _check_family(family: Sequence[str]) -> tuple[str, ...]:
 
 
 def apply_family(
-    verdicts: Sequence[Verdict], family: Sequence[str] = DEFAULT_FAMILY, alpha: float = ALPHA
+    verdicts: Sequence[Verdict],
+    family: Sequence[str] = DEFAULT_FAMILY,
+    alpha: float = ALPHA,
+    external: Mapping[str, tuple[int, int]] | None = None,
 ) -> tuple[tuple[Verdict, ...], FamilySummary]:
-    """Holm over the family; missing members enter with p = 1 (k = n_null = 0) and are listed as pending."""
+    """Holm over the family; missing members enter with p = 1 (k = n_null = 0) and are listed as pending.
+
+    ``external`` gives ``(k, n_null)`` of family members whose Verdicts were computed in another step
+    (the Machine's ``machine-dev`` results, machine Req 11); they count as present, not pending, and
+    their Holm results are in the returned summary's ``holm`` mapping.
+    """
     fam = _check_family(family)
     by_key: dict[str, Verdict] = {}
     for v in verdicts:
         if v.test_key in by_key:
             raise ValueError(f"two verdicts share the test key {v.test_key!r}")
         by_key[v.test_key] = v
+    ext = dict(external or {})
+    for key, v in ext.items():
+        if key not in fam:
+            raise ValueError(f"external result {key!r} is not a member of the family")
+        if key in by_key:
+            raise ValueError(f"external result {key!r} duplicates a verdict")
+        if not isinstance(v, tuple) or len(v) != 2:
+            raise ValueError(f"{key}: external value {v!r} must be a (k, n_null) tuple")
+        _check_kn(v[0], v[1], key)
     pk: dict[str, tuple[int, int]] = {}
     pending: list[str] = []
     for key in fam:
         if key in by_key:
             pk[key] = (int(by_key[key].k), int(by_key[key].n_null))
+        elif key in ext:
+            pk[key] = (int(ext[key][0]), int(ext[key][1]))
         else:
             pk[key] = (0, 0)
             pending.append(key)
@@ -870,6 +889,9 @@ class DevInputs:
     positions: Mapping[tuple[str, str], Any]  # (rule_id, asset) -> Positions frame (or rules.Signal)
     rules_path: str  # repo-relative
     rules_sha256: str
+    # The Machine's dev Verdict dicts from machine-dev (machine_dev_verdicts); empty = p = 1 placeholders.
+    machine_verdicts: tuple[Mapping[str, Any], ...] = ()
+    machine_source: Mapping[str, str] | None = None  # {"path": repo-relative, "sha256": ...}
 
 
 @dataclass(frozen=True)
@@ -878,14 +900,103 @@ class DevReport:
     family: FamilySummary
     buy_and_hold: Mapping[str, Any]
     verdicts: tuple[Verdict, ...]
+    machine_verdicts: tuple[Mapping[str, Any], ...] = ()  # Verdict dicts with the family fields applied
 
     def to_dict(self) -> dict:
         return {
             "meta": _plain(dict(self.meta)),
             "family": self.family.to_dict(),
             "buy_and_hold": _plain(dict(self.buy_and_hold)),
-            "verdicts": [v.to_dict() for v in self.verdicts],
+            "verdicts": [v.to_dict() for v in self.verdicts] + [_plain(dict(v)) for v in self.machine_verdicts],
         }
+
+
+_MACHINE_ONLY_FIELDS = ("family_member", "holm_applied")
+
+
+def machine_dev_verdicts(payload: Mapping[str, Any], *, n_null: int = N_NULL) -> tuple[dict, ...]:
+    """Check and extract the Machine's dev Verdict dicts from a ``machine-dev`` payload (machine Req 11).
+
+    Every Verdict must carry its own key, ``holm_applied: false``, ``n_null`` null Sharpe values, and a
+    ``(p, k)`` that recomputes exactly from its Sharpe and null. Returns copies without the two
+    machine-dev-only fields, ordered asset by asset, then ``DEV_MODES``.
+    """
+    from astral_autopsy import machine  # lazy, as label_shuffle_null
+
+    if not isinstance(payload, Mapping) or "machine" not in payload or "meta" not in payload:
+        raise ValueError("machine-dev payload must be a mapping with 'machine' and 'meta'")
+    period = payload["meta"].get("period")
+    exp_period = {"name": "dev", "start_utc": _iso(pd.Timestamp(market.DEV_START)),
+                  "end_utc_exclusive": _iso(pd.Timestamp(market.DEV_END))}
+    if period != exp_period:
+        raise ValueError(f"machine-dev payload period {period!r} is not the Development period {exp_period!r}")
+    out: list[dict] = []
+    for asset, block in payload["machine"].items():
+        verdicts = block.get("verdicts") if isinstance(block, Mapping) else None
+        if not isinstance(verdicts, Mapping) or set(verdicts) != set(DEV_MODES):
+            raise ValueError(f"machine-dev {asset}: verdicts must hold exactly the modes {DEV_MODES}")
+        for mode in DEV_MODES:
+            v = dict(verdicts[mode])
+            key = test_key("machine", machine.MACHINE_RULE_ID, asset, mode, 1, "dev", "direction")
+            where = f"machine-dev {key}"
+            expected = {"test_key": key, "oracle": "machine", "rule_id": machine.MACHINE_RULE_ID, "asset": asset,
+                        "mode": mode, "leverage": 1, "period": "dev", "question": "direction",
+                        "holm_applied": False, "family_member": key in DEFAULT_FAMILY, "in_family": False,
+                        "p_holm": None, "holm_pass": None, "test_period": {"status": "sealed"}, "alive": None}
+            for f, want in expected.items():
+                if v.get(f) != want:
+                    raise ValueError(f"{where}: field {f!r} is {v.get(f)!r}, expected {want!r}")
+            null = v.get("null") or {}
+            if null.get("method") != machine.NULL_METHOD:
+                raise ValueError(f"{where}: null method {null.get('method')!r} is not {machine.NULL_METHOD!r}")
+            sh = null.get("sharpes")
+            if not isinstance(sh, list) or len(sh) != n_null or v.get("n_null") != n_null:
+                raise ValueError(f"{where}: expected {n_null} null Sharpe values")
+            if any(x is None for x in sh):
+                raise ValueError(f"{where}: null Sharpe values must be finite")
+            p, k, n = p_value(v["dev"]["sharpe"], np.asarray(sh, dtype=np.float64))
+            if (p, k, n) != (v.get("p"), v.get("k"), v.get("n_null")):
+                raise ValueError(f"{where}: (p, k, n_null) = {(v.get('p'), v.get('k'), v.get('n_null'))!r} does "
+                                 f"not recompute from its Sharpe and null ({(p, k, n)!r})")
+            for f in _MACHINE_ONLY_FIELDS:
+                v.pop(f)
+            out.append(v)
+    return tuple(out)
+
+
+def compare_with_reference(new: Mapping[str, Any], ref: Mapping[str, Any]) -> list[str]:
+    """Problems between a new dev report dict and an earlier one (task 11 check); empty = consistent.
+
+    Every Verdict of the reference other than the Machine's placeholders must be identical in the new
+    report except ``p_holm``, ``holm_pass`` and ``status``; buy-and-hold and the family keys must be
+    identical; every Holm-adjusted p of the family may only fall or stay equal.
+    """
+    problems: list[str] = []
+    if new["family"]["keys"] != ref["family"]["keys"]:
+        problems.append("family keys differ")
+    if new["buy_and_hold"] != ref["buy_and_hold"]:
+        problems.append("buy-and-hold references differ")
+    new_v = {v["test_key"]: v for v in new["verdicts"]}
+    family_fields = {"p_holm", "holm_pass", "status"}
+    for rv in ref["verdicts"]:
+        key = rv["test_key"]
+        nv = new_v.get(key)
+        if nv is None:
+            problems.append(f"{key}: missing from the new report")
+            continue
+        for f in sorted(set(rv) | set(nv)):
+            if f not in family_fields and rv.get(f) != nv.get(f):
+                problems.append(f"{key}: field {f!r} differs")
+    for key, rh in ref["family"]["holm"].items():
+        nh = new["family"]["holm"].get(key)
+        if nh is None:
+            problems.append(f"{key}: missing from the new Holm table")
+            continue
+        if not key.startswith("machine|") and nh["p_raw"] != rh["p_raw"]:
+            problems.append(f"{key}: raw p changed from {rh['p_raw']!r} to {nh['p_raw']!r}")
+        if nh["p_holm"] > rh["p_holm"]:
+            problems.append(f"{key}: Holm-adjusted p rose from {rh['p_holm']!r} to {nh['p_holm']!r}")
+    return problems
 
 
 def dev_days() -> pd.DatetimeIndex:
@@ -957,7 +1068,8 @@ def _build_dev_report(inputs: DevInputs, *, n_null: int) -> DevReport:
                         n_null=n_null, buy_and_hold=ref,
                     )
                 )
-    final, summary = apply_family(verdicts, DEFAULT_FAMILY)
+    final, summary = apply_family(verdicts, DEFAULT_FAMILY, external=_machine_external(inputs, assets, bh))
+    machine_final = tuple(_with_family(v, summary) for v in inputs.machine_verdicts)
     cfg0 = EngineConfig(mode="futures")
     meta = {
         "disclaimer": DISCLAIMER,
@@ -976,7 +1088,46 @@ def _build_dev_report(inputs: DevInputs, *, n_null: int) -> DevReport:
                    "end_utc_exclusive": _iso(pd.Timestamp(market.DEV_END))},
         "versions": _versions(),
     }
-    return DevReport(meta=MappingProxyType(meta), family=summary, buy_and_hold=MappingProxyType(bh), verdicts=final)
+    if inputs.machine_source is not None:
+        meta["machine_source"] = dict(inputs.machine_source)
+    return DevReport(meta=MappingProxyType(meta), family=summary, buy_and_hold=MappingProxyType(bh), verdicts=final,
+                     machine_verdicts=machine_final)
+
+
+def _machine_external(inputs: DevInputs, assets: tuple[str, ...], bh: Mapping[str, Any]) -> dict[str, tuple[int, int]]:
+    """(k, n_null) of the Machine's family members; checks they were run on the same market data."""
+    ext: dict[str, tuple[int, int]] = {}
+    seen: set[str] = set()
+    for v in inputs.machine_verdicts:
+        key = v["test_key"]
+        if key in seen:
+            raise ValueError(f"two Machine verdicts share the test key {key!r}")
+        seen.add(key)
+        if v["asset"] not in assets:
+            raise ValueError(f"{key}: asset {v['asset']!r} has no OHLCV in this report")
+        ref = _plain(bh[f"{v['asset']}|{v['mode']}"])
+        if _plain(v.get("buy_and_hold")) != ref:
+            raise ValueError(f"{key}: its buy-and-hold reference differs from this report's; the Machine was run "
+                             "on different market data")
+        if v["dev"]["n_days"] != len(dev_days()) - 1:
+            raise ValueError(f"{key}: {v['dev']['n_days']} Daily returns, expected {len(dev_days()) - 1}")
+        if key in DEFAULT_FAMILY:
+            ext[key] = (int(v["k"]), int(v["n_null"]))
+    if inputs.machine_verdicts and seen != {
+        test_key("machine", "machine", a, mode, 1, "dev", "direction") for a in assets for mode in DEV_MODES
+    }:
+        raise ValueError(f"Machine verdicts {sorted(seen)!r} do not cover every asset and mode of this report")
+    return ext
+
+
+def _with_family(v: Mapping[str, Any], summary: FamilySummary) -> dict:
+    out = dict(v)
+    h = summary.holm.get(out["test_key"])
+    if h is not None:
+        out.update(in_family=True, p_holm=h.p_holm, holm_pass=h.passes, status="dev_pass" if h.passes else "dev_fail")
+    else:
+        out.update(in_family=False, p_holm=None, holm_pass=None, status="descriptive")
+    return out
 
 
 def build_dev_report(inputs: DevInputs) -> DevReport:

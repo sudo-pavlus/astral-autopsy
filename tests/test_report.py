@@ -982,7 +982,7 @@ def _dev_report_options() -> set[str]:
 
 
 def test_cli_dev_report_has_no_tuning_options() -> None:
-    assert _dev_report_options() == {"-h", "--help", "--out", "--data-root", "--rules"}
+    assert _dev_report_options() == {"-h", "--help", "--out", "--data-root", "--rules", "--machine", "--reference"}
     assert "sample" in next(a for a in cli.build_parser()._actions
                             if isinstance(a, __import__("argparse")._SubParsersAction)).choices
 
@@ -1444,3 +1444,195 @@ def test_book_and_prophecy_keys_never_enter_the_family() -> None:
     assert len(R.DEFAULT_FAMILY) == 12
     for k in R.DEFAULT_FAMILY:
         assert not k.startswith("book|") and "prophecy" not in k and "dev2223" not in k
+
+
+# ============================================================================ machine task 11: the Machine in the m = 12 family
+# Synthetic data only: machine-dev payloads are built in memory with n_null = 3; no real result is read.
+
+AKEYS = R.DEFAULT_FAMILY[:10]
+MKEYS = R.DEFAULT_FAMILY[10:]
+_FAMILY_FIELDS = ("p_holm", "holm_pass", "status")
+
+
+def _synthetic_longitudes(idx: pd.DatetimeIndex, seed: int = 5) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    t = np.arange(len(idx), dtype=np.float64)
+    speed = {"sun": 0.9856, "moon": 13.176, "mercury": 1.2, "venus": 1.1, "mars": 0.524,
+             "jupiter": 0.0831, "saturn": 0.0335}
+    cols = list(M.DECISION_LONGITUDE_COLUMNS)
+    data = {c: np.mod(rng.uniform(0, 360) + speed[c.removeprefix("lon_")] * t, 360.0) for c in cols}
+    return pd.DataFrame(data, index=idx, columns=cols)
+
+
+def _machine_payload(ohlcv: dict, funding: dict, seed: int = 41) -> dict:
+    X = ms.synthetic_features(np.random.default_rng(seed), 1461)
+    out = cli.machine_dev_payload(ohlcv=dict(ohlcv), funding=dict(funding), X=X,
+                                  longitudes=_synthetic_longitudes(R.dev_days()), n_null=3, n_strong=5, n_prophecy=5)
+    return json.loads(json.dumps(out, sort_keys=True, allow_nan=False))  # the file round trip
+
+
+@pytest.fixture(scope="module")
+def machine_reports() -> dict:
+    inp = _dev_inputs(rule_ids=R.ASTROLOGER_RULE_IDS)
+    payload = _machine_payload(inp.ohlcv, inp.funding)
+    mv = R.machine_dev_verdicts(payload, n_null=3)
+    src = {"path": "results/machine-dev-x.json", "sha256": "1" * 64}
+    old = R._build_dev_report(inp, n_null=20)
+    new = R._build_dev_report(R.DevInputs(inp.ohlcv, inp.funding, inp.positions, inp.rules_path, inp.rules_sha256,
+                                          machine_verdicts=mv, machine_source=src), n_null=20)
+    return {"inp": inp, "payload": payload, "mv": mv, "old": old, "new": new}
+
+
+def test_apply_family_external_members() -> None:
+    rng = np.random.default_rng(3)
+    pk = {k: (int(rng.integers(0, 1001)), 1000) for k in R.DEFAULT_FAMILY}
+    out, summ = R.apply_family([], external=pk)
+    assert out == () and summ.family_complete and summ.pending == ()
+    assert dict(summ.holm) == R.holm(pk)
+    with pytest.raises(ValueError, match="not a member"):
+        R.apply_family([], external={"machine|x|BTCUSDT|futures|1|dev|direction": (1, 10)})
+    with pytest.raises(ValueError, match="tuple"):
+        R.apply_family([], external={MKEYS[0]: [1, 10]})
+    with pytest.raises(ValueError, match="k <= n_null"):
+        R.apply_family([], external={MKEYS[0]: (11, 10)})
+
+
+@PROP
+@given(st.lists(st.integers(0, 1000), min_size=10, max_size=10), st.lists(st.integers(0, 1000), min_size=2, max_size=2))
+def test_prop_holm_never_rises_when_machine_placeholders_are_filled(ka: list[int], km: list[int]) -> None:
+    """Replacing the Machine's p = 1 placeholders by real results keeps every raw p of the Astrologer and can
+    only lower or keep every Holm-adjusted p (task 11)."""
+    astro = {k: (x, 1000) for k, x in zip(AKEYS, ka)}
+    old = R.holm({**astro, **{k: (0, 0) for k in MKEYS}})
+    new = R.holm({**astro, **{k: (x, 1000) for k, x in zip(MKEYS, km)}})
+    for k in AKEYS:
+        assert new[k].p_raw == old[k].p_raw
+    for k in R.DEFAULT_FAMILY:
+        assert new[k].p_holm <= old[k].p_holm
+
+
+def _strip(v: dict) -> dict:
+    return {k: x for k, x in v.items() if k not in _FAMILY_FIELDS}
+
+
+def test_dev_report_with_machine_synthetic(machine_reports: dict) -> None:
+    old, new, mv = machine_reports["old"], machine_reports["new"], machine_reports["mv"]
+    d0, d1 = old.to_dict(), new.to_dict()
+    assert R.compare_with_reference(d1, d0) == []
+    assert d0["family"]["pending"] == list(MKEYS) and not d0["family"]["family_complete"]
+    assert d1["family"]["pending"] == [] and d1["family"]["family_complete"]
+    assert d1["meta"]["family"]["family_complete"]
+    assert "machine_source" not in d0["meta"] and d1["meta"]["machine_source"]["sha256"] == "1" * 64
+    # the Astrologer's verdicts are identical up to the family fields; raw p unchanged in the Holm table
+    assert len(d1["verdicts"]) == len(d0["verdicts"]) + 4
+    for a, b in zip(d0["verdicts"], d1["verdicts"]):
+        assert _strip(a) == _strip(b)
+        if a["p_holm"] is not None:
+            assert b["p_holm"] <= a["p_holm"]
+    for k in AKEYS:
+        assert d1["family"]["holm"][k]["p_raw"] == d0["family"]["holm"][k]["p_raw"]
+    machine_rows = d1["verdicts"][len(d0["verdicts"]):]
+    assert [v["test_key"] for v in machine_rows] == [v["test_key"] for v in mv]
+    for v in machine_rows:
+        assert "family_member" not in v and "holm_applied" not in v
+        if v["test_key"] in MKEYS:
+            h = d1["family"]["holm"][v["test_key"]]
+            assert v["in_family"] and v["p_holm"] == h["p_holm"] and h["p_raw"] == v["p"]
+            assert v["status"] == ("dev_pass" if h["passes"] else "dev_fail")
+        else:
+            assert v["mode"] == "spot" and not v["in_family"] and v["p_holm"] is None
+            assert v["status"] == "descriptive"
+    # the family's Holm equals a direct Holm over the twelve (k, n_null)
+    pk = {v["test_key"]: (v["k"], v["n_null"]) for v in d1["verdicts"] if v["test_key"] in R.DEFAULT_FAMILY}
+    assert {k: h.to_dict() for k, h in R.holm(pk).items()} == d1["family"]["holm"]
+    assert json.loads(json.dumps(d1, allow_nan=False, sort_keys=True)) == d1
+
+
+def test_machine_dev_verdicts_rejects_inconsistent_payloads(machine_reports: dict) -> None:
+    import copy
+
+    payload = machine_reports["payload"]
+    with pytest.raises(ValueError, match="expected 1000"):
+        R.machine_dev_verdicts(payload)  # the synthetic payload has n_null = 3, not N_NULL
+    cases = [
+        ("BTCUSDT", "futures", "k", lambda v: v["k"] + 1, "recompute"),
+        ("BTCUSDT", "futures", "holm_applied", lambda v: True, "holm_applied"),
+        ("ETHUSDT", "spot", "test_key", lambda v: v["test_key"].replace("spot", "futures"), "test_key"),
+        ("ETHUSDT", "futures", "period", lambda v: "test", "period"),
+    ]
+    for a, mode, name, change, msg in cases:
+        bad = copy.deepcopy(payload)
+        v = bad["machine"][a]["verdicts"][mode]
+        v[name] = change(v)
+        with pytest.raises(ValueError, match=msg):
+            R.machine_dev_verdicts(bad, n_null=3)
+    bad = copy.deepcopy(payload)
+    bad["meta"]["period"]["end_utc_exclusive"] = "2026-11-01T00:00:00Z"
+    with pytest.raises(ValueError, match="Development period"):
+        R.machine_dev_verdicts(bad, n_null=3)
+    bad = copy.deepcopy(payload)
+    del bad["machine"]["ETHUSDT"]["verdicts"]["spot"]
+    with pytest.raises(ValueError, match="exactly the modes"):
+        R.machine_dev_verdicts(bad, n_null=3)
+
+
+def test_dev_report_refuses_machine_results_of_other_data(machine_reports: dict) -> None:
+    inp = machine_reports["inp"]
+    other = _dev_inputs(rule_ids=R.ASTROLOGER_RULE_IDS[:1], seed=9)
+    mv = R.machine_dev_verdicts(_machine_payload(other.ohlcv, other.funding), n_null=3)
+    with pytest.raises(ValueError, match="different market data"):
+        R._build_dev_report(R.DevInputs(inp.ohlcv, inp.funding, inp.positions, "r", "0", machine_verdicts=mv),
+                            n_null=5)
+    with pytest.raises(ValueError, match="do not cover"):
+        R._build_dev_report(R.DevInputs(inp.ohlcv, inp.funding, inp.positions, "r", "0",
+                                        machine_verdicts=machine_reports["mv"][:2]), n_null=5)
+
+
+def test_compare_with_reference_flags_changes(machine_reports: dict) -> None:
+    import copy
+
+    d0, d1 = machine_reports["old"].to_dict(), machine_reports["new"].to_dict()
+    bad = copy.deepcopy(d1)
+    bad["verdicts"][0]["p"] = bad["verdicts"][0]["p"] / 2
+    assert any("field 'p' differs" in p for p in R.compare_with_reference(bad, d0))
+    bad = copy.deepcopy(d1)
+    bad["family"]["holm"][AKEYS[0]]["p_raw"] = 0.5
+    bad["family"]["holm"][AKEYS[0]]["p_holm"] = 2.0
+    probs = R.compare_with_reference(bad, d0)
+    assert any("raw p changed" in p for p in probs) and any("rose" in p for p in probs)
+    bad = copy.deepcopy(d1)
+    bad["verdicts"] = bad["verdicts"][1:]
+    assert any("missing from the new report" in p for p in R.compare_with_reference(bad, d0))
+
+
+def test_cli_dev_report_with_machine_and_reference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import functools
+    import hashlib
+
+    from astral_autopsy import market
+
+    _patch_loaders(monkeypatch)
+    t0, t1 = market.DEV_START, market.DEV_END
+    ohlcv = {s: market.load_ohlcv(s, t0, t1) for s in market.SYMBOLS}
+    funding = {s: market.daily_funding(market.load_funding(s, t0, t1), t0, t1) for s in market.SYMBOLS}
+    mfile = tmp_path / "machine-dev.json"
+    mfile.write_text(json.dumps(_machine_payload(ohlcv, funding), sort_keys=True), encoding="utf-8")
+    monkeypatch.setattr(R, "machine_dev_verdicts", functools.partial(R.machine_dev_verdicts, n_null=3))
+    old, new = tmp_path / "old.json", tmp_path / "out" / "new.json"
+    assert cli.main(["dev-report", "--out", str(old)]) == 0
+    assert cli.main(["dev-report", "--out", str(new), "--machine", str(mfile), "--reference", str(old)]) == 0
+    d0, d1 = json.loads(old.read_text(encoding="utf-8")), json.loads(new.read_text(encoding="utf-8"))
+    assert R.compare_with_reference(d1, d0) == [] and d1["family"]["family_complete"]
+    assert d1["meta"]["machine_source"]["sha256"] == hashlib.sha256(mfile.read_bytes()).hexdigest()
+    assert str(tmp_path) not in new.read_text(encoding="utf-8")
+    # an unusable machine file or a disagreeing reference: exit code, nothing written
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}", encoding="utf-8")
+    out2 = tmp_path / "o2" / "r.json"
+    assert cli.main(["dev-report", "--out", str(out2), "--machine", str(bad)]) == 8
+    assert cli.main(["dev-report", "--out", str(out2), "--machine", str(tmp_path / "none.json")]) == 8
+    d0["verdicts"][0]["k"] += 1
+    ref = tmp_path / "ref.json"
+    ref.write_text(json.dumps(d0), encoding="utf-8")
+    assert cli.main(["dev-report", "--out", str(out2), "--machine", str(mfile), "--reference", str(ref)]) == 10
+    assert not out2.exists()
