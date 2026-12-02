@@ -8,11 +8,13 @@ import "./styles/acts.css";
 import "./styles/charts.css";
 import "./styles/autopsy.css";
 import "./styles/plates.css";
+import "./styles/sound.css";
 
 import { byId } from "./el";
 import type { DataError } from "./data/guards";
 import { Loader, loadManifest } from "./data/loader";
 import { initMotion } from "./motion";
+import { initSound } from "./audio/ui";
 import { createStore } from "./state";
 import { initAstrologer } from "./acts/astrologer";
 import { initAutopsy } from "./acts/autopsy";
@@ -28,6 +30,7 @@ function initChrome(): void {
   document.documentElement.classList.remove("no-js");
   document.documentElement.classList.add("js");
   initMotion(store, document.getElementById("motion-toggle") as HTMLButtonElement | null);
+  initSound(store);
 
   // Close the contents menu after a link is followed or on Escape.
   const toc = document.querySelector<HTMLDetailsElement>(".toc");

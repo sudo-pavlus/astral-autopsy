@@ -1,0 +1,197 @@
+/*
+ * Sound: the header toggle (same look as the Motion toggle, with a drawn speaker) and the
+ * narrator's bar with captions, Skip and Replay. Values come from tokens.css only.
+ *
+ * The bar is fixed at the bottom: on phones under the sticky Stage (full width), on wide screens
+ * over the Steps column only, so it never sits over the Stage's charts.
+ */
+
+.no-js .sound-toggle {
+  display: none;
+}
+
+.sound-toggle__icon {
+  position: relative;
+  flex: none;
+  width: var(--icon-speaker);
+  height: var(--icon-speaker);
+}
+
+/* the speaker: a small box and its cone */
+.sound-toggle__icon::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 62%;
+  height: 100%;
+  background: currentColor;
+  clip-path: polygon(0 34%, 38% 34%, 100% 0, 100% 100%, 38% 66%, 0 66%);
+}
+
+/* the sound wave: an arc, drawn only while sound is on */
+.sound-toggle__icon::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 15%;
+  width: 45%;
+  height: 70%;
+  border-right: var(--rule) solid currentColor;
+  border-radius: 50%;
+  opacity: 0;
+  transition: opacity var(--d-short) var(--ease-out);
+}
+
+.sound-toggle[aria-pressed="true"] .sound-toggle__icon::after {
+  opacity: 1;
+}
+
+.sound-toggle:disabled {
+  cursor: default;
+  color: var(--c-gold);
+  border-style: dashed;
+}
+
+/* ---------- the narrator's bar ---------- */
+
+.narrator {
+  position: fixed;
+  z-index: 60;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  background: var(--c-bg-darker);
+  border-top: var(--hair) solid var(--c-gold-hair);
+  box-shadow: var(--shadow-stage);
+}
+
+.narrator__who {
+  flex: none;
+  margin: 0;
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+  line-height: var(--lh-tight);
+}
+
+.narrator__caption {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-lead);
+  line-height: var(--lh-heading);
+  color: var(--c-text-bright);
+  text-wrap: pretty;
+}
+
+/* nothing is being said: the label and the Replay control only, at the end of the bar */
+.narrator__caption[hidden] + .narrator__controls {
+  margin-left: auto;
+}
+
+.narrator__controls {
+  flex: none;
+  display: flex;
+  gap: var(--s-2);
+}
+
+.narrator__button {
+  padding: 0 var(--s-3);
+  background: var(--c-bg-darker);
+}
+
+.narrator__icon {
+  flex: none;
+  display: inline-block;
+  width: 0;
+  height: 0;
+}
+
+/* Skip: two small bars (stop) */
+.narrator__icon--skip {
+  width: calc(var(--icon-play) * 0.9);
+  height: calc(var(--icon-play) * 0.9);
+  background: currentColor;
+}
+
+/* Replay: a play triangle after a bar */
+.narrator__icon--replay {
+  border-left: var(--icon-play) solid currentColor;
+  border-top: calc(var(--icon-play) * 0.6) solid transparent;
+  border-bottom: calc(var(--icon-play) * 0.6) solid transparent;
+}
+
+/* room at the end of the page, so the bar never hides the closing disclaimer */
+:root[data-narrator="on"] body {
+  padding-bottom: var(--narrator-pad-bottom);
+}
+
+@media (max-width: 959px) {
+  /* one compact row: the caption, then two icon buttons (their words stay for screen readers) */
+  .narrator {
+    gap: var(--s-2);
+    padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
+  }
+
+  .narrator__who,
+  .narrator__button-text {
+    position: absolute;
+    width: var(--hair);
+    height: var(--hair);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .narrator__button {
+    padding: 0;
+  }
+
+  /* nothing is being said: name the bar, since its button alone would be a riddle */
+  .narrator:has(.narrator__caption[hidden]) .narrator__who {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .narrator__caption {
+    font-size: var(--t-small);
+    line-height: var(--lh-lead);
+  }
+}
+
+@media (min-width: 960px) {
+  .narrator {
+    left: max(var(--s-6), calc((100vw - var(--page-max)) / 2 + var(--s-6)));
+    right: auto;
+    bottom: var(--s-4);
+    width: var(--narrator-w);
+    padding: var(--s-3) var(--s-4);
+    border: var(--hair) solid var(--c-gold-hair);
+    flex-wrap: wrap;
+    row-gap: var(--s-2);
+  }
+
+  .narrator__who {
+    flex-basis: 100%;
+  }
+}
+
+/* Narrow phones: the header keeps the brand, the contents menu and both toggles on one row. */
+@media (max-width: 479px) {
+  .masthead__brand {
+    white-space: normal;
+    width: min-content;
+    font-size: var(--t-body);
+    line-height: var(--lh-heading);
+  }
+}

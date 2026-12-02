@@ -344,7 +344,7 @@ Out of scope:
 4. THE Site SHALL declare a Content Security Policy in a `<meta>` element that allows scripts, styles, fonts, images and `connect-src` from `'self'` only, with `object-src 'none'`, `base-uri 'self'` and `form-action 'none'`.
 5. THE Site SHALL NOT use `eval`, `new Function`, inline event handlers or inline scripts, and SHALL NOT insert data strings as HTML (Generated text is inserted as text, never as markup).
 6. Links to sources or to the repository SHALL be plain links with `rel="noopener noreferrer"`, SHALL NOT be prefetched, and SHALL be requested only when the visitor follows them.
-7. THE Site SHALL use no browser storage, except that the motion toggle MAY be kept in `sessionStorage`.
+7. THE Site SHALL use no browser storage, except that the motion toggle MAY be kept in `sessionStorage` and the sound choice (Requirement 26.2) MAY be kept in `localStorage`, under one key, from one module, with every access wrapped so that the Site works without storage.
 
 ### Requirement 22: Performance and size budgets
 
@@ -402,6 +402,26 @@ Out of scope:
 8. A keyboard test SHALL reach and operate every control (date input, rule, asset, mode, leverage, play, pause, jump, motion toggle, menu, trade list, trace panel open and close) without a pointer.
 9. An automated accessibility scan SHALL report no WCAG 2.2 A or AA violations on each act, WHERE the owner approves the scanning tool (see open question 9).
 10. Screenshots of each act at the viewports of Requirement 17.4 SHALL be produced from fixture data for the owner's review (Requirement 15.8); they SHALL carry the fixture banner.
+
+### Requirement 26: Sound and the narrator
+
+**User Story:** As a visitor, I want a quiet, dark soundscape and a narrator who introduces each act, which I can turn on when I want it and which never tells me anything the page does not show.
+
+#### Acceptance Criteria
+
+1. THE Site SHALL synthesize its ambient drone and its cues in the browser with the Web Audio API, with no audio file, no new dependency and no network request for them. The only audio files SHALL be the narrator's pre-rendered MP3s in `narration/`, routed through the same master gain.
+2. THE sound SHALL be off by default. THE header SHALL carry a toggle next to the motion toggle, a real button with `aria-pressed`, labelled "Sound off" / "Sound on", in the motion toggle's style with a drawn speaker icon, keyboard operable, at least 44 px on coarse pointers, and fitting the header at 360 px without overflow. THE choice SHALL be remembered per viewer in `localStorage` (Requirement 21.7).
+3. THE Site SHALL create its AudioContext only inside a visitor gesture: the first click of the toggle, or, WHEN "on" was remembered, the first pointer or key event on the page. Until then nothing SHALL sound, and the toggle SHALL show the remembered state.
+4. THE master level of the synthesized sound SHALL stay at or below about −24 dBFS peak per layer (drone; each cue). Turning sound off SHALL fade to silence in about 300 ms and then suspend the context; the tab becoming hidden SHALL suspend it too. No level change SHALL click (every change is a ramp).
+5. THE drone SHALL be slow and consonant (low detuned oscillators around A1 and E2 through a low-pass filter, a very slow swell and a faint band-passed noise), and MAY change colour per act with a crossfade of about 2 s. THE cues SHALL be sparse: a low bell toll when a death certificate scrolls into view (at most one per 1.5 s; the family banner MAY get a deeper toll), a soft chime when Play passes a trade entry in act 2 (at most one per 250 ms, only while playing), a muffled thud when the liquidation mark appears, and a faint shimmer when a method plate plays. No cue SHALL sound on every scroll step.
+6. WHILE Reduced-motion mode is on, THE drone SHALL have no swell and only the tolls SHALL remain among the cues.
+7. WHILE sound is on, THE Site SHALL play the narration of a section (opening, the five acts, closing) at most once per visit, WHEN the section's top passes the upper third of the viewport. Two narrations SHALL never play at once: entering another act lets the current one go on for 4 s, then fades it out and starts the new one.
+8. WHILE a narration plays and afterwards, THE Site SHALL show a keyboard-operable narrator control with "Skip" (fade out and stop) and "Replay" (the current act), placed where it never covers a Stage that is in place: on wide screens over the Steps column, on phones at the bottom, under the sticky Stage.
+9. THE Site SHALL show the narration's captions on screen, synced to the cues, in the theatre's type and high contrast, in a labelled region with `aria-live="off"`; with sound off no caption SHALL show. A narration whose captions cannot be loaded SHALL NOT play. Sound SHALL never carry information that is not also on screen.
+10. WHILE the narrator speaks, THE drone SHALL duck by about 10 dB (300 ms ramp) and come back afterwards.
+11. IF `narration/index.json`, a caption file or an MP3 is missing or fails, THEN THE Site SHALL stay silent for it and work as before, logging at most one debug line. THE Site SHALL NOT use the browser's speech synthesis.
+12. THE narration MP3s SHALL total at most 1.5 MB (checked with the size budgets, Requirement 22.1) and SHALL be listed in `web/ASSETS.md`. THE narration SHALL load only after the visitor turns sound on, so it is not part of the first view.
+13. Unit tests with fake AudioContext and media elements SHALL cover: the toggle state, no context before the first gesture, the throttles, suspend on a hidden tab, storage failures, once-per-visit narration, Skip and Replay, caption syncing, the ducking calls, and missing files.
 
 ## Resolved decisions
 

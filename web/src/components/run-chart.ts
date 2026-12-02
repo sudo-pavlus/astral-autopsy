@@ -16,6 +16,7 @@ import { assetPlain, logDomain, marketExtent, positionPlain, positiveExtent, seg
 import type { BuyAndHold, LeverageKey, MarketFile, RunFile, Trade } from "../data/types";
 import { logTicks, tickLabel, yearTicks } from "./axes";
 import { tokenPx } from "./tokens";
+import { clearY, seriesSpan, type Span } from "./label-place";
 
 export interface RunChartInput {
   run: RunFile;
@@ -42,6 +43,9 @@ interface Marker {
 /** A direct label that follows the revealed end of its series (outside the reveal clip). */
 interface DirectLabel {
   node: SVGTextElement;
+  /** the dark plate behind the text and the leader to the curve's end (review F2) */
+  plate: SVGRectElement;
+  leader: SVGLineElement;
   values: readonly number[];
   /** lastPos[i]: last index <= i with a positive value, or -1 */
   lastPos: Int32Array;
@@ -71,7 +75,7 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
   let markers: Marker[] = [];
   let directLabels: DirectLabel[] = [];
   let liqLabel: { node: SVGElement; from: number } | null = null;
-  let plot = { x0: 0, x1: 0, top: 0, bottom: 0, labelH: 0 };
+  let plot = { x0: 0, x1: 0, top: 0, bottom: 0, labelH: 0, n: 1 };
   let reveal: SVGRectElement | null = null;
   let head: SVGGElement | null = null;
   let xOf: ((i: number) => number) | null = null;
@@ -112,11 +116,16 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
     const gap = tokenPx("--chart-gap");
     const labelH = tokenPx("--t-small") * 1.35;
 
-    // Tick labels, lane labels and the rail label live in the left gutter, never over data.
+    // Tick labels and the rail label live in the left gutter, never over data. The plain lane
+    // names are too wide for the gutter: on wide charts each sits on its own row above its strip
+    // (review F1: inside the strip they covered the first weeks of bets); narrow charts keep a
+    // short word in the gutter.
     const x0 = gutter;
     const x1 = W - pad;
-    const laneTop = (i: number): number => pad * 0.25 + i * (laneH + 4);
-    const priceTop = laneTop(2) + gap * 0.5;
+    const narrowLanes = W < 560;
+    const laneLabelRow = narrowLanes ? 0 : labelH;
+    const laneTop = (i: number): number => pad * 0.25 + laneLabelRow * (i + 1) + i * (laneH + 4);
+    const priceTop = laneTop(1) + laneH + 4 + gap * 0.5;
     const avail = H - axisH - priceTop - railH - gap * 1.5;
     // The equity pane is the run's result: on phones it keeps at least --chart-eq-min, and the
     // price pane gives up the rest (screenshot review: a 60 px equity pane had one tick).
@@ -161,9 +170,6 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
     const data = svg("g", { class: "run-chart__data", "clip-path": `url(#${id}-clip)` });
 
     // lanes: the rule's windows as decided (before the spot mapping and the next-open shift).
-    // The plain lane names are too wide for the gutter, so they sit inside the lane, at its left,
-    // on a dark halo; the gutter keeps the short code word.
-    const narrowLanes = W < 560;
     const laneLabels = narrowLanes ? ["Up (LONG)", "Down (SHORT)"] : ["Betting up (LONG)", "Betting down (SHORT)"];
     for (let i = 0; i < 2; i++) {
       const yy = laneTop(i);
@@ -258,11 +264,10 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
     const labelsG = svg("g", { class: "run-chart__labels" });
     liqLabel = null;
     for (let i = 0; i < 2; i++) {
-      const yy = laneTop(i) + laneH / 2;
       labelsG.append(
         narrowLanes
-          ? svg("text", { class: "run-chart__lane-label", x: gutterX, y: yy, "text-anchor": "end", "dominant-baseline": "middle" }, i === 0 ? "up" : "down")
-          : svg("text", { class: "run-chart__lane-label run-chart__lane-label--inside", x: x0 + tokenPx("--s-2"), y: yy, "dominant-baseline": "middle" }, laneLabels[i] ?? ""),
+          ? svg("text", { class: "run-chart__lane-label", x: gutterX, y: laneTop(i) + laneH / 2, "text-anchor": "end", "dominant-baseline": "middle" }, i === 0 ? "up" : "down")
+          : svg("text", { class: "run-chart__lane-label run-chart__lane-label--above", x: x0, y: laneTop(i) - labelH * 0.5, "dominant-baseline": "middle" }, laneLabels[i] ?? ""),
       );
     }
 
@@ -283,12 +288,16 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
       }
     }
 
+    // the rule's label is placed first and gets the clearest space; the reference avoids it
+    labels.reverse();
     directLabels = labels.map((lb) => {
+      const plateNode = svg("rect", { class: "run-chart__label-plate", x: 0, y: 0, width: 0, height: 0, visibility: "hidden" });
+      const leader = svg("line", { class: "run-chart__leader", x1: 0, y1: 0, x2: 0, y2: 0, visibility: "hidden" });
       const node = svg("text", { class: `run-chart__label ${lb.cls}`, x: x0, y: eqBottom, "dominant-baseline": "middle" }, lb.text);
-      labelsG.append(node);
-      return { node, values: lb.values, lastPos: lastPositiveIndex(lb.values, T), y: (v: number) => yE(v), width: 0, ...(lb.short && lb.short !== lb.text ? { full: lb.text, short: lb.short } : {}) };
+      labelsG.append(leader, plateNode, node);
+      return { node, plate: plateNode, leader, values: lb.values, lastPos: lastPositiveIndex(lb.values, T), y: (v: number) => yE(v), width: 0, ...(lb.short && lb.short !== lb.text ? { full: lb.text, short: lb.short } : {}) };
     });
-    plot = { x0, x1, top: eqTop + labelH * 1.85, bottom: eqBottom - labelH * 0.6, labelH };
+    plot = { x0, x1, top: eqTop + labelH * 1.85, bottom: eqBottom - labelH * 0.6, labelH, n: T };
 
     // year axis under the equity pane
     frameG.append(svg("line", { class: "run-chart__baseline", x1: x0, x2: x1, y1: eqBottom, y2: eqBottom }));
@@ -334,46 +343,70 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
 
   function placeLabels(): void {
     if (!xOf || directLabels.length === 0) return;
-    const { x0, x1, top, bottom, labelH } = plot;
-    const placed: { d: DirectLabel; px: number; py: number }[] = [];
+    const { x0, x1, top, bottom, labelH, n } = plot;
+    const space = tokenPx("--s-2");
+    const padX = tokenPx("--s-1");
+    const idxAt = (xx: number): number => ((xx - x0) / Math.max(1, x1 - x0)) * Math.max(1, n - 1);
+    const measure = (d: DirectLabel, text: string): number => d.node.getComputedTextLength() || text.length * labelH * 0.4;
+    const boxes: { xa: number; xb: number; span: Span }[] = [];
     for (const d of directLabels) {
-      const n = d.lastPos.length;
-      const i = n > 0 ? d.lastPos[Math.min(n - 1, Math.max(0, day))]! : -1;
+      const len = d.lastPos.length;
+      const i = len > 0 ? d.lastPos[Math.min(len - 1, Math.max(0, day))]! : -1;
       if (i < 0) {
-        d.node.setAttribute("visibility", "hidden");
+        for (const node of [d.node, d.plate, d.leader]) node.setAttribute("visibility", "hidden");
         continue;
       }
-      d.node.removeAttribute("visibility");
-      placed.push({ d, px: xOf(i), py: Math.min(bottom, Math.max(top, d.y(d.values[i]!))) });
-    }
-    if (placed.length === 2 && Math.abs(placed[0]!.py - placed[1]!.py) < labelH) {
-      const [a, b] = placed[0]!.py <= placed[1]!.py ? [placed[0]!, placed[1]!] : [placed[1]!, placed[0]!];
-      const mid = (a.py + b.py) / 2;
-      a.py = mid - labelH / 2;
-      b.py = mid + labelH / 2;
-      // keep the pair inside the plot, clear of the pane title above
-      const shift = a.py < top ? top - a.py : b.py > bottom ? bottom - b.py : 0;
-      a.py += shift;
-      b.py += shift;
-    }
-    const space = tokenPx("--s-2");
-    for (const { d, px, py } of placed) {
+      const px = xOf(i);
+      const py = Math.min(bottom, Math.max(top, d.y(d.values[i]!)));
       // the full name when it fits to the right of the revealed end (empty, unrevealed space);
-      // otherwise the short name, left of the end, so a long label never sits on the curves
-      let right = false;
+      // otherwise the short name, left of the end, in a clear gap above or below the curves
+      let right: boolean;
       if (d.full && d.short) {
         d.node.textContent = d.full;
-        const wFull = d.node.getComputedTextLength() || d.full.length * labelH * 0.4;
+        const wFull = measure(d, d.full);
         right = px + space + wFull <= x1;
         if (!right) d.node.textContent = d.short;
-        d.width = right ? wFull : d.node.getComputedTextLength() || d.short.length * labelH * 0.4;
+        d.width = right ? wFull : measure(d, d.short);
       } else {
-        if (!d.width) d.width = d.node.getComputedTextLength() || (d.node.textContent ?? "").length * labelH * 0.4;
+        if (!d.width) d.width = measure(d, d.node.textContent ?? "");
         right = px + space + d.width <= x1;
       }
-      d.node.setAttribute("text-anchor", right ? "start" : "end");
-      d.node.setAttribute("x", (right ? px + space : Math.max(x0 + d.width, px - space)).toFixed(1));
-      d.node.setAttribute("y", py.toFixed(1));
+      const xa = right ? px + space : Math.max(x0 + padX, px - space - d.width);
+      const xb = xa + d.width;
+      // What the label must not cover: every revealed curve under its columns, and the labels placed so far.
+      const occupied: Span[] = [];
+      const ia = idxAt(xa - padX);
+      const ib = Math.min(day, idxAt(xb + padX));
+      if (ib >= ia) {
+        for (const other of directLabels) {
+          const s = seriesSpan(other.values, ia, ib, other.y, labelH * 0.2);
+          if (s) occupied.push(s);
+        }
+      }
+      for (const b of boxes) if (b.xb > xa - padX && b.xa < xb + padX) occupied.push(b.span);
+      const prefer = right ? py : py - labelH;
+      const cy = clearY(occupied, labelH, top - labelH / 2, bottom + labelH / 2, prefer) ?? prefer;
+      d.node.removeAttribute("visibility");
+      d.node.setAttribute("text-anchor", "start");
+      d.node.setAttribute("x", xa.toFixed(1));
+      d.node.setAttribute("y", cy.toFixed(1));
+      const plateAttrs: Record<string, string> = {
+        x: (xa - padX).toFixed(1),
+        y: (cy - labelH / 2).toFixed(1),
+        width: (d.width + 2 * padX).toFixed(1),
+        height: labelH.toFixed(1),
+      };
+      for (const [k, v] of Object.entries(plateAttrs)) d.plate.setAttribute(k, v);
+      d.plate.removeAttribute("visibility");
+      if (Math.abs(cy - py) > labelH * 0.6) {
+        const lx = right ? xa - padX : xb + padX;
+        const ly = cy + (py > cy ? labelH / 2 : -labelH / 2);
+        for (const [k, v] of Object.entries({ x1: lx, y1: ly, x2: px, y2: py })) d.leader.setAttribute(k, v.toFixed(1));
+        d.leader.removeAttribute("visibility");
+      } else {
+        d.leader.setAttribute("visibility", "hidden");
+      }
+      boxes.push({ xa: xa - padX, xb: xb + padX, span: { lo: cy - labelH / 2 - 2, hi: cy + labelH / 2 + 2 } });
     }
   }
 

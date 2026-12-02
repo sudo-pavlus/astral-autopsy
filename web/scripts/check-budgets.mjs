@@ -51,6 +51,13 @@ const nonLatin = fonts.filter((r) => /(cyrillic|greek|vietnamese|latin-ext|math|
 if (nonLatin.length) failures.push(`fonts: non-latin subsets in the build: ${nonLatin.join(", ")}`);
 const tex = budget("Textures and images", code.filter((r) => /\.(png|webp|jpe?g|avif)$/.test(r)), 250 * KB, null);
 budget("glyphs.svg", code.filter((r) => r === "glyphs.svg"), 20 * KB, null);
+// The narrator (design "Sound"): pre-rendered MP3s and their caption cues, loaded only when sound
+// is on, so they are not part of the first view.
+const narrationMp3 = code.filter((r) => r.startsWith("narration/") && r.endsWith(".mp3"));
+budget("Narration MP3 (total)", narrationMp3, 1.5 * KB * KB, null);
+budget("Narration captions and index (JSON)", code.filter((r) => r.startsWith("narration/") && r.endsWith(".json")), 24 * KB, 8 * KB);
+const strayAudio = code.filter((r) => /\.(mp3|ogg|wav|m4a|opus|flac)$/.test(r) && !r.startsWith("narration/"));
+if (strayAudio.length) failures.push(`audio files outside narration/: ${strayAudio.join(", ")}`);
 
 // ---- data files, per-file budgets (sealed state; evaluated files get 1.8x when they have a test block)
 const manifestPath = path.join(DIST, "data/manifest.json");

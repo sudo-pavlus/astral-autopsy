@@ -12,6 +12,7 @@ import { logDomain } from "../data/lookup";
 import type { Cloud } from "../data/types";
 import { logTicks, tickLabel, yearTicks } from "./axes";
 import { tokenPx } from "./tokens";
+import { clearY, seriesSpan, type Span } from "./label-place";
 
 export const CLOUD_BATCH = 10;
 let clipUid = 0;
@@ -146,27 +147,26 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
     const layers = svg("g", { class: "cloud__layers" });
     const bahG = svg("g", { class: "cloud__bah-layer" }, svg("path", { class: "cloud__bah", d: path(bah, yFree), "clip-path": `url(#${clipId})` }));
     const oracleG = svg("g", { class: "cloud__oracle-layer" }, svg("path", { class: "cloud__oracle-halo", d: path(cloud.oracle_milli) }), svg("path", { class: "cloud__oracle", d: path(cloud.oracle_milli) }));
-    // direct labels: the rule at its right end; the reference at its last point inside the plot
+    // direct labels: the rule at its right end; the reference at its last point inside the plot.
+    // Each is placed after mounting (it needs its measured width), on a dark plate in the clear
+    // space above or below the curves, with a short leader to the curve's end (review F2).
     const yo = y(cloud.oracle_milli[cloud.oracle_milli.length - 1] ?? 1000);
     let lastIn = bah.length - 1;
     while (lastIn >= 0 && !inDomain(bah[lastIn])) lastIn--;
     const bahEndsInside = lastIn === bah.length - 1;
     const yb = lastIn >= 0 ? y(bah[lastIn]!) : bottom;
-    let lo = yo;
-    let lb = yb;
-    if (bahEndsInside && Math.abs(yo - yb) < labelH) {
-      if (yo <= yb) {
-        lo -= labelH / 2;
-        lb += labelH / 2;
-      } else {
-        lo += labelH / 2;
-        lb -= labelH / 2;
-      }
-    }
-    const clampY = (v: number): number => Math.min(bottom - 4, Math.max(top + labelH, v - 6));
-    oracleG.append(svg("text", { class: "cloud__label cloud__label--oracle", x: x1 - 2, y: clampY(lo), "text-anchor": "end" }, narrowW ? (opts.oracleLabelShort ?? opts.oracleLabel) : opts.oracleLabel));
+    const pending: { node: SVGTextElement; plate: SVGRectElement; leader: SVGLineElement; endY: number; parent: SVGGElement }[] = [];
+    let exitBox: { xa: number; xb: number; span: Span } | null = null;
+    const makeLabel = (parent: SVGGElement, cls: string, text: string, endY: number): void => {
+      const plate = svg("rect", { class: "cloud__label-plate", x: 0, y: 0, width: 0, height: 0 });
+      const leader = svg("line", { class: "cloud__leader", x1: 0, y1: 0, x2: 0, y2: 0, visibility: "hidden" });
+      const node = svg("text", { class: `cloud__label ${cls}`, x: x1 - 2, y: endY, "text-anchor": "start", "dominant-baseline": "middle" }, text);
+      parent.append(leader, plate, node);
+      pending.push({ node, plate, leader, endY, parent });
+    };
+    makeLabel(oracleG, "cloud__label--oracle", narrowW ? (opts.oracleLabelShort ?? opts.oracleLabel) : opts.oracleLabel, yo);
     if (bahEndsInside) {
-      bahG.append(svg("text", { class: "cloud__label cloud__label--bah", x: x1 - 2, y: clampY(lb), "text-anchor": "end" }, narrowW ? `Just holding ${coin}` : `Just holding ${coin} (reference)`));
+      makeLabel(bahG, "cloud__label--bah", narrowW ? `Just holding ${coin}` : `Just holding ${coin} (reference)`, yb);
     } else if (lastIn >= 0) {
       // the reference leaves the plot: a small blood-red note where it exits
       const ex = xs(cloud.day_index[Math.min(bah.length - 1, lastIn + 1)] ?? 0);
@@ -183,6 +183,7 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
       const right = ex + 6 + estW <= x1;
       const nx = right ? ex + 6 : Math.min(x1, Math.max(x0 + estW, ex - 6));
       const ny = exitsBelow ? bottom - labelH * 0.9 : plotTop + labelH;
+      exitBox = { xa: right ? nx : nx - estW, xb: right ? nx + estW : nx, span: { lo: ny - labelH, hi: ny + labelH * 0.4 } };
       bahG.append(
         svg("path", { class: "cloud__exit-mark", d: `M${ex.toFixed(1)} ${(exitsBelow ? bottom - 8 : plotTop).toFixed(1)}v8` }),
         svg("text", { class: "cloud__exit-note", x: nx, y: ny, "text-anchor": right ? "start" : "end" }, note),
@@ -194,6 +195,50 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
     overlay?.remove();
     overlay = root;
     mount.replaceChildren(canvas, root);
+
+    // place the direct labels now that they can be measured
+    const padX = tokenPx("--s-1");
+    const boxes: { xa: number; xb: number; span: Span }[] = exitBox ? [exitBox] : [];
+    const chanceW = chanceLabel.getComputedTextLength() || 28 * labelH * 0.42;
+    boxes.push({ xa: x0, xb: x0 + chanceW, span: { lo: top + labelH * 0.2, hi: top + labelH * 1.6 } });
+    const columns = (xa: number, xb: number): [number, number] => {
+      let a = -1;
+      let b = -1;
+      for (let i = 0; i < cloud.day_index.length; i++) {
+        const xx = xs(cloud.day_index[i] ?? 0);
+        if (xx < xa) continue;
+        if (xx > xb) break;
+        if (a < 0) a = i;
+        b = i;
+      }
+      // include the samples just outside, whose segments cross the label's edges
+      return a < 0 ? [-1, -1] : [Math.max(0, a - 1), Math.min(cloud.day_index.length - 1, b + 1)];
+    };
+    for (const p of pending) {
+      const w = p.node.getComputedTextLength() || (p.node.textContent ?? "").length * labelH * 0.42;
+      const xb = x1 - padX;
+      const xa = Math.max(x0 + padX, xb - w);
+      const [ia, ib] = columns(xa - padX, xb + padX);
+      const occupied: Span[] = [];
+      if (ia >= 0) {
+        const o = seriesSpan(cloud.oracle_milli, ia, ib, y, labelH * 0.25);
+        if (o) occupied.push(o);
+        const b = seriesSpan(bah, ia, ib, (m) => Math.min(bottom, Math.max(plotTop, yFree(m))), labelH * 0.2);
+        if (b && bahEndsInside) occupied.push(b);
+      }
+      for (const bx of boxes) if (bx.xb > xa - padX && bx.xa < xb + padX) occupied.push(bx.span);
+      const cy = clearY(occupied, labelH, top + labelH * 0.5, bottom, p.endY - labelH) ?? Math.min(bottom - labelH / 2, Math.max(top + labelH, p.endY - labelH));
+      p.node.setAttribute("x", xa.toFixed(1));
+      p.node.setAttribute("y", cy.toFixed(1));
+      for (const [k, v] of Object.entries({ x: xa - padX, y: cy - labelH / 2, width: w + 2 * padX, height: labelH })) p.plate.setAttribute(k, v.toFixed(1));
+      if (Math.abs(cy - p.endY) > labelH * 0.6) {
+        const ly = cy + (p.endY > cy ? labelH / 2 : -labelH / 2);
+        const lx = Math.min(xb, x1 - labelH);
+        for (const [k, v] of Object.entries({ x1: lx, y1: ly, x2: x1, y2: p.endY })) p.leader.setAttribute(k, v.toFixed(1));
+        p.leader.removeAttribute("visibility");
+      }
+      boxes.push({ xa: xa - padX, xb: xb + padX, span: { lo: cy - labelH / 2 - 2, hi: cy + labelH / 2 + 2 } });
+    }
     // A resize redraws what was already revealed, once, without animation.
     const keep = Math.min(n, frame * CLOUD_BATCH);
     drawn = 0;

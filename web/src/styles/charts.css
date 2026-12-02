@@ -435,11 +435,24 @@
   letter-spacing: var(--tracking-label);
 }
 
-.run-chart__svg .run-chart__lane-label--inside {
+.run-chart__svg .run-chart__lane-label--above {
   fill: var(--c-text-bright);
   font-variant-caps: normal;
   letter-spacing: normal;
-  stroke-width: var(--s-2);
+}
+
+/* direct labels of the equity curves sit on a dark plate, in clear space (review F2) */
+.run-chart__label-plate,
+.cloud__label-plate {
+  fill: var(--c-scrim);
+  stroke: var(--c-gold-hair-faint);
+  stroke-width: var(--hair);
+}
+
+.run-chart__leader,
+.cloud__leader {
+  stroke: var(--c-gold-hair);
+  stroke-width: var(--hair);
 }
 
 .run-chart__win--long {

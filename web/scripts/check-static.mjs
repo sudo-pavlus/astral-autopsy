@@ -33,9 +33,13 @@ const BANNED = [
   [new RegExp(j("binance", "\\.com"), "i"), "exchange host"],
   [new RegExp(j("data\\.binance", "\\.vision"), "i"), "Binance Vision host"],
   [new RegExp(j("service", "Worker")), "service worker"],
-  [new RegExp(j("local", "Storage")), "localStorage"],
   [new RegExp(j("document\\.coo", "kie")), "cookies"],
 ];
+// Local storage holds only the sound choice (Req 21.7, 26.2): one mention, in src/audio/prefs.ts;
+// the bundle in dist may carry that one mention and no other.
+const LOCAL_STORE = new RegExp(j("local", "Storage"), "g");
+const LOCAL_STORE_FILE = path.join("src", "audio", "prefs.ts");
+let distLocalStore = 0;
 const NAMESPACE_URLS = new Set([
   "http://www.w3.org/2000/svg",
   "http://www.w3.org/1999/xlink",
@@ -57,6 +61,9 @@ function scanFile(file) {
 
   for (const p of PHRASES) if (lower.includes(p)) errors.push(`${rel}: contains the phrase "${p}" (Generated text only)`);
   for (const [re, name] of BANNED) if (re.test(text)) errors.push(`${rel}: ${name}`);
+  const stores = (text.match(LOCAL_STORE) ?? []).length;
+  if (rel.startsWith("dist")) distLocalStore += stores;
+  else if (rel === LOCAL_STORE_FILE ? stores > 1 : stores > 0) errors.push(`${rel}: local storage outside ${LOCAL_STORE_FILE} (or more than one use there)`);
 
   for (const m of text.matchAll(/https?:\/\/[^\s"'`)<>]+/g)) {
     const url = m[0].replace(/[.,;]+$/, "");
@@ -109,6 +116,7 @@ scanFile(path.join(WEB, "index.html"));
 const distData = path.join(WEB, "dist", "data");
 const hadDist = fs.existsSync(path.join(WEB, "dist"));
 walk(path.join(WEB, "dist"), (p) => p === distData);
+if (distLocalStore > 1) errors.push(`dist: ${distLocalStore} uses of local storage, at most 1 (the sound choice)`);
 
 if (errors.length) {
   for (const e of errors) console.error(`check-static: ${e}`);

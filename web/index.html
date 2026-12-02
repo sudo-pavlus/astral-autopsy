@@ -34,9 +34,21 @@
     <button class="motion-toggle" id="motion-toggle" type="button" aria-pressed="true">
       <span class="motion-toggle__word">Motion</span> <span class="motion-toggle__state">on</span>
     </button>
+    <button class="motion-toggle sound-toggle" id="sound-toggle" type="button" aria-pressed="false">
+      <span class="sound-toggle__icon" aria-hidden="true"></span><span class="motion-toggle__word">Sound</span> <span class="motion-toggle__state sound-toggle__state">off</span>
+    </button>
   </header>
 
   <p class="fixture-stamp" id="fixture-banner" hidden>FIXTURE DATA — not results</p>
+
+  <aside class="narrator" id="narrator" aria-label="The narrator" hidden>
+    <p class="narrator__who">Narrator</p>
+    <div class="narrator__caption" id="narrator-caption" role="status" aria-live="off" aria-label="Narrator's captions" hidden></div>
+    <div class="narrator__controls">
+      <button class="button narrator__button" id="narrator-skip" type="button" aria-label="Skip the narration" hidden><span class="narrator__icon narrator__icon--skip" aria-hidden="true"></span><span class="narrator__button-text">Skip</span></button>
+      <button class="button narrator__button" id="narrator-replay" type="button" aria-label="Replay the narration of this act"><span class="narrator__icon narrator__icon--replay" aria-hidden="true"></span><span class="narrator__button-text">Replay</span></button>
+    </div>
+  </aside>
 
   <main id="main" tabindex="-1">
 

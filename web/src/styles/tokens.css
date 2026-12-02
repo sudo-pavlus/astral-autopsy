@@ -262,6 +262,10 @@
   --plate-w: 20rem;                 /* a method plate's drawing: 320 px on desktop, full width on phones */
   --plate-text: 0.875rem;           /* 14 px in the plate's 320-unit drawing */
   --plate-band-hair: 1px;
+  /* sound: the speaker drawn in the header toggle, and the narrator's bar over the Steps column */
+  --icon-speaker: 0.875rem;
+  --narrator-w: min(34rem, 37vw);
+  --narrator-pad-bottom: 9rem;      /* room at the page end while the narrator's bar is shown */
 
   /* ---------- Lines, radius, elevation ---------- */
   --hair: 1px;

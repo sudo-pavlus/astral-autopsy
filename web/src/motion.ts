@@ -2,7 +2,7 @@
  * Reduced-motion state and the decorative PRNG (design "Motion tokens", Req 18).
  *
  * - The mode starts from `prefers-reduced-motion` and the header toggle overrides it for the
- *   session (sessionStorage, the only storage the Site uses, Req 21.7).
+ *   session (sessionStorage; the only other storage is the sound choice in src/audio/prefs.ts, Req 21.7).
  * - The PRNG is the only randomness in the Site. It drives decoration (candle flicker phase)
  *   and never touches data.
  */

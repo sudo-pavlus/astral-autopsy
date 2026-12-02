@@ -156,6 +156,51 @@ for (const vp of viewports) {
     }
     await rpage.close();
   }
+  // Sound on (design "Sound"): click the header toggle, scroll into act I, and shoot the header and
+  // the narrator's bar with its captions. Headless Chromium plays into a null sink; nothing is heard.
+  if (!only || only.includes("sound")) {
+    const spage = await browser.newPage({ viewport: vp, deviceScaleFactor: 1 });
+    spage.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`[${vp.width} sound] console ${m.type()}: ${m.text()}`); });
+    spage.on("pageerror", (e) => problems.push(`[${vp.width} sound] pageerror: ${e.message}`));
+    await spage.goto(url, { waitUntil: "networkidle" });
+    await spage.click("#sound-toggle");
+    const pressed = await spage.getAttribute("#sound-toggle", "aria-pressed");
+    if (pressed !== "true") problems.push(`[${vp.width} sound] the toggle did not turn on (aria-pressed=${pressed})`);
+    const y = await spage.evaluate(() => document.querySelector("#summoning [data-step]").getBoundingClientRect().top + scrollY - innerHeight * 0.35);
+    await spage.mouse.move(vp.width / 2, vp.height / 2);
+    await spage.mouse.wheel(0, y);
+    await spage.waitForTimeout(2500);
+    const bar = await spage.evaluate(() => {
+      const b = document.getElementById("narrator");
+      const r = b.getBoundingClientRect();
+      const header = document.querySelector(".masthead").getBoundingClientRect().bottom;
+      let overStage = false;
+      let overLoose = false;
+      for (const s of document.querySelectorAll(".stage")) {
+        const q = s.getBoundingClientRect();
+        if (!(q.bottom > r.top && q.top < r.bottom && q.right > r.left && q.left < r.right)) continue;
+        // a Stage stuck under the header must never be covered; one still scrolling into place may
+        // pass under the bar for a moment (reported, not a failure)
+        if (Math.abs(q.top - header) < 2) overStage = true;
+        else overLoose = true;
+      }
+      return { hidden: b.hidden, status: b.dataset.status, caption: document.getElementById("narrator-caption").textContent, overStage, overLoose, right: r.right, height: Math.round(r.height) };
+    });
+    if (bar.hidden) problems.push(`[${vp.width} sound] the narrator's bar is hidden`);
+    if (bar.overStage) problems.push(`[${vp.width} sound] the narrator's bar overlaps a stuck Stage`);
+    if (bar.right > vp.width + 0.5) problems.push(`[${vp.width} sound] the narrator's bar overflows`);
+    plateSizes.push(`[${vp.width}] sound: narrator ${bar.status}, bar ${bar.height} px tall${bar.overLoose ? ", over a Stage that is still scrolling into place" : ""}, caption "${bar.caption}"`);
+    await spage.screenshot({ path: path.join(dir, "sound-summoning.png") });
+    // act II: entering it lets the current narration run 4 s more, then the Astrologer's begins
+    const y2 = await spage.evaluate(() => document.querySelectorAll("#astrologer [data-step]")[1].getBoundingClientRect().top + scrollY - innerHeight * 0.35);
+    const cur2 = await spage.evaluate(() => scrollY);
+    await spage.mouse.wheel(0, y2 - cur2);
+    await spage.waitForTimeout(6500);
+    const cap2 = await spage.evaluate(() => `${document.getElementById("narrator").dataset.status}: "${document.getElementById("narrator-caption").textContent}"`);
+    plateSizes.push(`[${vp.width}] sound in act II: ${cap2}`);
+    await spage.screenshot({ path: path.join(dir, "sound-astrologer.png") });
+    await spage.close();
+  }
 }
 await browser.close();
 console.log(plateSizes.join("\n"));

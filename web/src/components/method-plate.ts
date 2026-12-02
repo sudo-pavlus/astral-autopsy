@@ -15,6 +15,7 @@
 import { el, svg } from "../el";
 import type { Store } from "../state";
 import { tokenMs, tokenPx } from "./tokens";
+import { emitCue } from "../audio/bus";
 
 export interface PlateAnim {
   target: Element;
@@ -147,6 +148,7 @@ export function createMethodPlate(opts: MethodPlateOptions): MethodPlate {
     played = true;
     running = create();
     root.dataset["state"] = "playing";
+    emitCue("shimmer");
     const mine = running;
     void Promise.all(mine.map((a) => a.finished))
       .then(() => {

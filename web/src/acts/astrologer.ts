@@ -26,6 +26,7 @@ import { closeTrace, isTraceOpen, openTrace } from "../components/trace-panel";
 import { buildTradeTable } from "../components/trade-table";
 import { createPlayback, type Playback } from "../components/transport";
 import { createWheel, type Wheel, type WheelBody } from "../components/wheel";
+import { crossed, emitCue } from "../audio/bus";
 
 /** Fixed day of each Step in Reduced-motion mode, as a share of the period (animation state). */
 const STEP_SHARE = [0.2, 0.45, 0.7, 1, 1];
@@ -169,6 +170,9 @@ function mount(ctx: ActContext, shared: Shared): void {
   let byDay = new Map<number, SkyEventEntry[]>();
   let days: number[] = [];
   let shownEventDay = -2;
+  let entryDays: number[] = [];
+  let liqDay = -1;
+  let lastFrame = 0;
   const dayLabel = byId("astro-day");
   const eventLabel = byId("astro-event");
 
@@ -189,6 +193,13 @@ function mount(ctx: ActContext, shared: Shared): void {
   const onFrame = (d: number): void => {
     chart.setDay(d);
     if (!run) return;
+    // Sound cues follow what the chart has just shown (they never stand for a result):
+    // a soft chime when Play passes a trade's entry, a thud when the liquidation mark appears.
+    if (d > lastFrame) {
+      if (playback.playing && crossed(entryDays, lastFrame, d)) emitCue("chime");
+      if (liqDay >= 0 && crossed([liqDay], lastFrame, d)) emitCue("thud");
+    }
+    lastFrame = d;
     dayLabel.textContent = addDays(run.dev.start_day, d);
     const evDay = lastDayAtOrBefore(days, d);
     if (evDay === shownEventDay) return;
@@ -283,6 +294,11 @@ function mount(ctx: ActContext, shared: Shared): void {
     byDay = eventsByDay(shared.events.events, dayIndex(shared.events.start_day, r.dev.start_day), T);
     days = eventDays(byDay);
     shownEventDay = -2;
+    // day indices of the trade entries and of the selected run's liquidation (for the sound cues)
+    entryDays = r.dev.trades.map((tr) => dayIndex(tr.entry_day, r.dev.start_day)).filter((i) => i >= 0).sort((a, b) => a - b);
+    const liq = r.dev.liquidation[lev];
+    liqDay = liq ? dayIndex(liq.day, r.dev.start_day) : -1;
+    lastFrame = playback.frame;
     chartMount.dataset["state"] = "ready";
     const bah = buyAndHold(shared.market, r.asset, r.mode);
     chart.setInput({ run: r, market: shared.market, leverage: lev, bah });

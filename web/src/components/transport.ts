@@ -29,6 +29,8 @@ export interface Playback {
   readonly root: HTMLElement;
   readonly frame: number;
   readonly mode: PlaybackMode;
+  /** true while Play runs (the visitor started it); false while scrolling or paused */
+  readonly playing: boolean;
   setFrames(frames: number): void;
   setFromScroll(frame: number): void;
   jumpTo(frame: number): void;
@@ -89,8 +91,8 @@ export function createPlayback(opts: PlaybackOptions): Playback {
     const progress = (now - startedAt) / Math.max(1, opts.durationMs);
     const f = progress * last();
     if (f >= last()) {
-      stop();
       show(last());
+      stop();
       sync();
       return;
     }
@@ -105,6 +107,9 @@ export function createPlayback(opts: PlaybackOptions): Playback {
     },
     get mode() {
       return mode;
+    },
+    get playing() {
+      return raf !== 0;
     },
     setFrames(n) {
       frames = Math.max(1, n);

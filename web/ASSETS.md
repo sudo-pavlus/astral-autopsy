@@ -25,3 +25,13 @@ The fonts are bundled by Vite from the npm packages; no font is requested from a
 | Night sky (nebula and starfield) | CSS tokens `--tex-nebula` and `--tex-stars` in `src/styles/tokens.css` | Two soft radial gradients and six layered radial-gradient dots in palette colours with alpha; no image file. |
 
 No photographs, paintings or third-party images are used yet.
+
+## Sound
+
+| Asset | File | Source and licence |
+|---|---|---|
+| Ambient drone and cues (bell toll, chime, thud, shimmer) | none: synthesized in the browser by `src/audio/engine.ts` with the Web Audio API | Made for the project, MIT. Oscillators, filters and a seeded noise buffer; parameters in `src/audio/constants.ts`. No audio file, no network. |
+| Narrator's voice | `public/narration/{opening,summoning,astrologer,machine,chance,autopsy,closing}.mp3` (7 files, about 1.05 MB in total; budget 1.5 MB in `scripts/check-budgets.mjs`) | Rendered offline from `narration/script.md` by `narration/render.py` with Kokoro-82M v1.0 (Apache-2.0), voice `bm_george`, "candle" treatment (ffmpeg filters, loudness-normalised to -20 LUFS); see `narration/VOICE.md` for the model's source and checksums. The site only plays the files. |
+| Narrator's captions and index | `public/narration/*.json` (8 files, a few KB) | Written by the same renderer: one cue per script sentence with its start and end time. |
+
+The browser's speech synthesis is not used.
