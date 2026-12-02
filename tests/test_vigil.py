@@ -1098,7 +1098,7 @@ def test_prelive_loader_is_the_second_seal_site() -> None:
     vigil_store.load_prelive_sources; vigil.py never reads market files."""
     needle = re.compile("unseal_test" + r"\s*=\s*" + "True")
     hits = sorted(p.name for p in SRC.glob("*.py") if needle.search(p.read_text(encoding="utf-8")))
-    assert hits == ["final.py", "vigil_store.py"]
+    assert hits == ["final.py", "menu.py", "vigil_store.py"]  # menu: Requirement 14.2, after the record check
     assert "load_ohlcv" not in (SRC / "vigil.py").read_text(encoding="utf-8")
     src = inspect.getsource(vigil_store.load_prelive_sources)
     assert (src.index("_check_final_record(record_path") < src.index("market.resolve_data_root(")
@@ -1990,7 +1990,8 @@ def test_unseal_only_in_prelive_loader() -> None:
                     name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
                     if name == "load_prelive_sources":
                         callers.append((p.name, fn.name))
-    assert sorted(set(sites)) == [("final.py", "load_test_market"), ("vigil_store.py", "load_prelive_sources")]
+    assert sorted(set(sites)) == [("final.py", "load_test_market"), ("menu.py", "load_test_block_market"),
+                                  ("vigil_store.py", "load_prelive_sources")]
     assert sites.count(("vigil_store.py", "load_prelive_sources")) == 1  # klines only: no sealed funding
     assert callers == [("cli.py", "_cmd_live_update")]
     src = inspect.getsource(cli._cmd_live_update)

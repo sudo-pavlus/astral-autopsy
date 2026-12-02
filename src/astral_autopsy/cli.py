@@ -680,6 +680,94 @@ def _add_final(subparsers: argparse._SubParsersAction) -> None:
     p.set_defaults(func=_cmd_final)
 
 
+# ---------------------------------------------------------------------------- menu (act 5b, descriptive)
+
+_MENU_ROOT = _REPO_ROOT  # tests point this at a tmp tree
+
+
+def _cmd_menu(args: argparse.Namespace) -> int:
+    """The menu's development certificates (and, with --test-block, the gated test-period block) into
+    results/menu-<date>.json. The gate runs before anything else is read (menu Req 14.2)."""
+    import hashlib
+    import json
+    import sys
+    from datetime import date as _date
+
+    from astral_autopsy import market, menu, report, rules, sky_ephemeris
+
+    root = _MENU_ROOT
+    try:
+        if _date.fromisoformat(args.date).isoformat() != args.date:
+            raise ValueError
+    except ValueError:
+        print(f"menu: --date {args.date!r} must be YYYY-MM-DD (the clock is never read)", file=sys.stderr)
+        return 2
+    if args.test_block:
+        try:
+            menu.check_final_record(root)
+        except menu.MenuGateError as exc:
+            print(f"menu: {exc}", file=sys.stderr)
+            return 4
+    target = root / "results" / f"menu-{args.date}.json"
+    if target.exists():
+        print(f"menu: {target.name} exists; nothing was written", file=sys.stderr)
+        return 4
+    menu_raw = (root / menu.MENU_PATH).read_bytes()
+    spec = menu.parse_menu_file(menu_raw.decode("utf-8"), source=menu.MENU_PATH)
+    astro_raw = (root / _DEFAULT_RULES).read_bytes()
+    rule_set = rules.parse_rule_file(astro_raw.decode("utf-8"), source=_DEFAULT_RULES)
+    from astral_autopsy import export
+
+    dev_rel = export.DEFAULT_BUILD_CONFIG.reference_report
+    dev_raw = (root / dev_rel).read_bytes()
+    dev_rep = json.loads(dev_raw.decode("utf-8"))
+    if dev_rep["meta"]["rules_sha256"] != hashlib.sha256(astro_raw).hexdigest():
+        print(f"menu: {_DEFAULT_RULES} differs from the one {dev_rel} was built from", file=sys.stderr)
+        return 4
+    verdicts = {v["test_key"]: v for v in dev_rep["verdicts"] if v.get("oracle") == "astrologer"}
+    t0, t1 = market.DEV_START, market.DEV_END
+    ohlcv = {s: market.load_ohlcv(s, t0, t1, data_root=args.data_root) for s in market.SYMBOLS}
+    funding = {s: market.daily_funding(market.load_funding(s, t0, t1, data_root=args.data_root), t0, t1)
+               for s in market.SYMBOLS}
+    eph = sky_ephemeris.load_ephemeris()
+    days = report.dev_days()
+    actx = rules.build_sky_context(eph, days, rule_set.rules)
+    astro_codes = {r.id: report.position_codes(rules.positions(r, days, actx), "futures") for r in rule_set.rules}
+    ctx = rules.build_sky_context(eph, days, menu.window_rules(spec), orb=spec.orb_deg)
+    act = menu.state_activity(spec, ctx, days, menu.retro_longitudes(eph, days, menu.retro_bodies(spec)))
+    out = menu.run_dev(spec, act, days, ohlcv, funding, astro_futures_codes=astro_codes, astro_verdicts=verdicts)
+    out["meta"] = {"schema": "astral-autopsy/menu-results", "menu_sha256": hashlib.sha256(menu_raw).hexdigest(),
+                   "preregistered_on": spec.preregistered_on, "n_null": spec.n_null,
+                   "dev_report": {"path": dev_rel, "sha256": hashlib.sha256(dev_raw).hexdigest()},
+                   "period": {"name": "dev", "start_utc": "2020-01-01T00:00:00Z", "end_utc_exclusive": "2024-01-01T00:00:00Z"}}
+    if args.test_block:
+        t_ohlcv, t_funding = menu.load_test_block_market(root, args.data_root)
+        tdays = t_ohlcv[market.SYMBOLS[0]].index
+        tctx = rules.build_sky_context(eph, tdays, menu.window_rules(spec), orb=spec.orb_deg)
+        tact = menu.state_activity(spec, tctx, tdays, menu.retro_longitudes(eph, tdays, menu.retro_bodies(spec)))
+        out["test"] = {}
+        for c in out["grid"]["combos"]:
+            cd = menu.ComboDef(c["key"], c["id"], c["state"], c["mapping"], c["asset"], c["mode"])
+            out["test"][c["key"]] = menu.test_block(cd, menu.positions(cd, tact[cd.state], tdays), t_ohlcv[cd.asset],
+                                                    t_funding[cd.asset], n_null=spec.n_null)
+    _write_atomic(target, json.dumps(out, sort_keys=True, allow_nan=False) + "\n")
+    g = out["grid"]
+    print(f"wrote {target.name}: {g['n_keys']} grid keys, {g['n_combos']} Combos, {g['n_unavailable']} unavailable"
+          + ("" if g["n_combos"] == 480 else f" (the menu spec expected 480, not {g['n_combos']})"))
+    return 0
+
+
+def _add_menu(subparsers: argparse._SubParsersAction) -> None:
+    p = subparsers.add_parser("menu", allow_abbrev=False,
+                              help="the menu of beliefs (act 5b): descriptive development certificates; "
+                                   "--test-block adds the gated test-period block")
+    p.add_argument("--date", required=True, help="run date YYYY-MM-DD for results/menu-<date>.json (never the clock)")
+    p.add_argument("--test-block", action="store_true",
+                   help="also the test-period block; refused unless results/final-record.json has the pinned sha256")
+    p.add_argument("--data-root", default=None, help="market data root (default: the market module's resolution)")
+    p.set_defaults(func=_cmd_menu)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m astral_autopsy",
@@ -693,6 +781,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_machine_dev(subparsers)
     _add_live_update(subparsers)
     _add_final(subparsers)
+    _add_menu(subparsers)
     return parser
 
 

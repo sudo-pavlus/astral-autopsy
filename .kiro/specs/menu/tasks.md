@@ -4,8 +4,8 @@ Entertainment and educational project. **Not financial advice.** **Paper trading
 
 Test-first: each task writes its failing tests before the code. Run `uv run pytest -q`; a task is done only when no test is skipped or failing. Requirements: `requirements.md` ("Req"); design: `design.md`.
 
-- [ ] 0. Owner approvals before any menu file is committed
-  - Open questions 1–3 of `requirements.md` answered; the state list and Mappings confirmed (pre-registration content).
+- [x] 0. Owner approvals before any menu file is committed
+  - Answered 2026-12-03 in `docs/preregistration-2026-12-03-menu.md` (commit 6b3bd26): test block yes, menu content approved. Budgets: measured + 25 % after the first real menu export.
   - _Req 1.3, 1.5_
 
 - [ ] 1. Menu file loader (`menu.parse_menu_file`), tests first
@@ -13,7 +13,8 @@ Test-first: each task writes its failing tests before the code. Run `uv run pyte
   - Implement `MenuSpec`, `StateDef`, `parse_menu_file(text, source)`; no I/O.
   - _Req 1.2, 1.4, 2.1_
 
-- [ ] 2. Write `rules/menu.yaml` (after task 0), tests first
+- [x] 2. Write `rules/menu.yaml` (after task 0), tests first
+  - Done by the owner's commit 6b3bd26. The file is never edited; `tests/test_menu.py` parses it (no prices).
   - Tests: the committed file parses; exactly 42 states in the design's order and groups; 4 Mappings in order; `n_null == 500`; `orb_deg` equals `rules/astrologer.yaml`'s value (read only); every `help_text` contains no forbidden phrase and its number tokens are parameters of its definition.
   - Write the file; record `preregistered_on`. The orchestrator commits it before task 8 runs on real data.
   - _Req 1.1, 1.3, 2.6, 2.7, 3.1_
@@ -57,3 +58,14 @@ Test-first: each task writes its failing tests before the code. Run `uv run pyte
 - [ ] 10. Documentation
   - `structure.md`: add `menu.py` (pure; menu definitions → Signals) to the module list; `rules/menu.yaml` under `rules/`. Send the design's "Requests to the app spec" to the app spec owner.
   - _Decision 5, 6_
+
+## Amendment tasks (2026-12-03; menu round, run 1 of 3 unless noted)
+
+- [x] A1. Spec update for the amendment (Req 2.8, 2.9, 7.5, 7.6, 14, 15; design "Amendment of 2026-12-03").
+- [x] A2. `menu.py`: strict loader, grid with structural unavailability, positions, development evaluation with twin reuse, `pick`, `expected_count`, gated `load_test_block_market` and `test_block`; tests on synthetic data and the committed menu file (parse only).
+- [x] A3. Seal tests: `test_market.py`, `test_final.py`, `test_vigil.py` allow exactly three functions; a gate test that refuses before any market file.
+- [ ] A4. `export.menu_files` from a results file, plain-word `_display`/`_text` fields, no winner language; not wired into `build` (byte-identical existing output).
+  - Run 1: index, certificate, Chance values, decimated equity, test block, pick and caveat done and tested. Still open: the Chance cloud (30 curves), columnar trades, events and séance lines (Req 9, 11.2, 11.3), number-token check on menu texts, and the `validate` seal scan and budgets for `menu/`.
+- [x] A5. CLI `menu --date YYYY-MM-DD [--test-block]` writing `results/menu-<date>.json`; not run on real data in run 1.
+- [ ] A6 (run 2). Real development menu run; final Combo count; sizes; budgets measured + 25 %; wire `menu_files` into `build`.
+- [ ] A7 (run 3, owner). Gated test-block run.

@@ -6,7 +6,9 @@ Entertainment and educational project. **Not financial advice.** There is no sci
 
 Act 5b of the site asks the visitor "Do you have a belief?" and lets them pick their own rule from a precomputed menu: **sky state × position mapping × asset × mode**. Every available combination ("Combo") is run offline through the same engine and the same circular-shift Chance null as the Astrologer, and gets a **descriptive** certificate. Combos are never in the pre-registered Holm family, and the page says so, together with how many Combos would show p below 0.05 by chance alone.
 
-This spec covers: the menu definition file (`rules/menu.yaml`), the pure module that turns it into positions (`src/astral_autopsy/menu.py`), the menu Chance null size, the séance and certificate texts for Combos, and the export of `menu/index.json` and `menu/combos/<id>.json`. It changes no pre-registered rule, no report statistic and no site code. Nothing is computed on the test period (2024-01-01 to 2026-10-31).
+This spec covers: the menu definition file (`rules/menu.yaml`), the pure module that turns it into positions (`src/astral_autopsy/menu.py`), the menu Chance null size, the séance and certificate texts for Combos, and the export of `menu/index.json` and `menu/combos/<id>.json`. It changes no pre-registered rule, no report statistic and no site code.
+
+**Amendment of 2026-12-03** (`docs/preregistration-2026-12-03-menu.md`, commit 6b3bd26, binding; it overrides this spec where they differ). The owner answered Open question 1 with yes: every Combo also gets a descriptive **test-period block** (Requirement 14), computed only behind the final-evaluation record check. The note also fixes the **"lowest p of the menu" scene** (the note calls it "the best of the menu"; Requirement 15) and when the browsing caveat is shown (Requirement 7.5). Before the amendment nothing was computed on the test period (2024-01-01 to 2026-10-31); after it, only Requirement 14's block is, and only through the one gated function of Requirement 14.2.
 
 Related specs: `rules` (window semantics, `rules.positions`), `report` (Sharpe, `circular_shift_null`, p-value), `export` (Display formats, Text rules, seal guards, Budgets), `app` (Data contract, act 5b). Design: `.kiro/specs/menu/design.md`.
 
@@ -44,6 +46,8 @@ Related specs: `rules` (window semantics, `rules.positions`), `report` (Sharpe, 
 5. THE lunar eclipse state SHALL be active iff a lunar eclipse (any subtype) lies within the closed interval `τ_d ± 72 h`.
 6. THE menu SHALL contain the 42 states listed in the design, in that order.
 7. EACH `help_text` SHALL say in plain words when the state is active, without a claim about markets.
+8. THE menu file spells `from_to` items as `{from, to}`, `around` as `{event, days_before, days_after}` and `while_aspect` as `{bodies, angles}`, without `position`; THE loader SHALL add position `LONG` and validate each item through the `rules` window parser (`rules._parse_window`), so kinds, subtypes, bodies, angles, day counts and orbs are accepted or rejected exactly as in a Rule file. Any other key SHALL be rejected with the path.
+9. `around` with `event: {kind: mercury_retrograde}` and no `subtype` SHALL mean both stations (`start` and `end`), as `rules` treats a missing subtype in an Around window. `retrograde: <body>` SHALL accept exactly `venus`, `mars`, `jupiter`, `saturn`, `uranus`, `neptune`, `pluto`.
 
 ### Requirement 3: Mappings and spot mode
 
@@ -83,11 +87,13 @@ Related specs: `rules` (window semantics, `rules.positions`), `report` (Sharpe, 
 2. THE `text` SHALL say plainly that with this many rules some will show p below 0.05 by chance alone, give the expected number, say that Combos are strongly dependent (mirror mappings, BTC and ETH, overlapping states) so the actual count can be much higher or lower than expected, and say that no correction across all Combos could pass (Holm's first step needs p < 0.05/n, below the smallest p a Menu null can reach).
 3. EVERY Combo file SHALL carry the same `text` next to its certificate.
 4. THE word "significant" SHALL NOT appear in any generated menu text (export forbidden list).
+5. THE browsing caveat sentence "A low p-value found by browsing is a reason for a new pre-registered test, not evidence." SHALL be shown on the menu and on the pick of Requirement 15. THE pick's file SHALL carry a `before_reveal_text` that says the pick was chosen by browsing `{n}` rules and that about `{E}` of them would show p below 0.05 by chance alone, with `E` the exact expectation of Requirement 7.1 (`expected_display`); THE app shows it before the pick's test years.
+6. No menu text SHALL use winner language: the menu forbidden list adds `best`, `winner`, `winning`, `wins`, `won`, `champion`, `top`, `strongest`, `outperform`, `outperforms`, `outperformed` to the export forbidden list (whole words, case-insensitive).
 
 ### Requirement 8: Combo results and seal
 
 1. EACH Combo SHALL be run with `engine.run` on the development period only (2020-01-01 to 2023-12-31) with the same costs, funding and fill convention as the featured runs.
-2. EVERY Combo file SHALL contain `test: {"status": "sealed"}`; THE menu SHALL load no market or funding data after `DEV_END` and SHALL compute no statistic on 2024–2026.
+2. (Amended.) THE development path of the menu SHALL load no market or funding data after `DEV_END`. WHILE no test-period block exists, every Combo file SHALL contain `test: {"status": "sealed"}`; the only test-period computation is Requirement 14's block.
 3. THE export's seal scan SHALL cover `menu/` files, with `events.ts_utc[*]` of Combo files allowlisted as astronomy (an eclipse up to 72 h after the last decision day).
 4. THE Combo certificate numbers SHALL come from the Combo's Verdict (or the twin's); THE run Sharpe at 1x SHALL equal the Verdict's development Sharpe exactly.
 
@@ -125,6 +131,23 @@ Related specs: `rules` (window semantics, `rules.positions`), `report` (Sharpe, 
 1. Tests SHALL be offline and deterministic, using `data/sample/` or synthetic inputs; property tests that need the ephemeris SHALL stay within the `sky-events` test budget.
 2. Property tests SHALL cover: mapping algebra and the spot mapping; availability partitions the grid; no duplicate available code series; retrograde activity matches the sign of the daily longitude change and uses no later longitude; séance lines have no digits and no forbidden phrase; the expected count formula; sealed test blocks; byte-identical output across runs and `--jobs` values.
 3. Reference checks SHALL compare `retrograde` and aspect states with published dates (design, "Astronomy references") within one day.
+4. Tests SHALL cover: strict parsing of the committed `rules/menu.yaml` (parse only, no prices); the grid count and the unavailable rules; positions of hand-checked states on a synthetic sky; twin reuse; the selection rule of Requirement 15 with ties; the gate of Requirement 14 (refuses without the record or with a wrong sha256, before any market file is opened); the seal tests (exactly three functions pass `unseal_test=True`); no winner language; determinism.
+
+### Requirement 14: Test-period block (amendment, owner decision 2026-12-03)
+
+1. EVERY available Combo SHALL get a test-period block over 2024-01-01 to 2026-10-31 holding its test-period Sharpe at 1x (same engine, costs and funding as the development certificate) and the median of a test-period Chance of `N_MENU = 500` circular shifts, built by `report.circular_shift_null` with the key `report.test_key("menu", rule_id, asset, mode, 1, "test", "direction")` (a different seed key from the development null). WHEN fewer than 500 offsets are admissible, THE null SHALL be exhaustive, as in the report.
+2. THE block SHALL be computed only WHEN `results/final-record.json` exists and its sha256 is `98bb4dadec9e16b08ef233abb75be89056924352d3e0b0e598e105c66aae2ac1`. Otherwise THE code SHALL refuse before any market file is opened. `unseal_test=True` SHALL appear in exactly one new function, `menu.load_test_block_market`, which performs that check first.
+3. THE block SHALL carry no p-value, no count of null values above or below the real one, no correction, no detection limit and no verdict. It SHALL state only whether the test Sharpe is above or below its Chance median (strictly above = "above"; equal or lower = "below"). The test null's Sharpe values SHALL NOT be stored.
+4. THE block's positions SHALL come from the same sky path as the development positions, on the test days, with no input from prices.
+5. Pre-registered twins SHALL get their own 500-shift block like every other Combo (the note says "every Combo"); see design, "Test-period block", for how this relates to the Autopsy's exhaustive test null.
+
+### Requirement 15: The "lowest p of the menu" scene (the note's "best of the menu")
+
+1. THE candidates SHALL be every available futures Combo at 1x; spot Combos SHALL NOT be candidates.
+2. THE pick SHALL be the candidate with the smallest one-sided development p against its own Chance, compared as exact fractions `(k + 1)/(N + 1)` (twins use their 1000-shift p). Ties SHALL be broken by menu order: state order in `rules/menu.yaml`, then mapping order `long-in`, `short-in`, `long-in-short-out`, `short-in-long-out`, then `BTCUSDT` before `ETHUSDT`.
+3. No other selection (largest Sharpe, BTC only, after costs, and so on) SHALL be computed or shown as a pick.
+4. THE index SHALL carry the pick's key and id, the browsing caveat and the `before_reveal_text` of Requirement 7.5. THE pick SHALL show its development curve and p, then its test-period curve against its test-period Chance median whatever the result.
+5. THE scene and its texts SHALL use no winner language (Requirement 7.6).
 
 ## Decisions
 
@@ -141,6 +164,7 @@ Technical defaults decided in this spec (the owner may overrule):
 
 ## Open questions for the owner
 
-1. **Test period for the menu.** At the final evaluation, should Combos get a test-period block (480 more test-period runs, all descriptive, with the same browsing caveat), or stay development-only forever? This spec keeps them sealed and computes nothing there either way.
+1. **Test period for the menu.** Answered 2026-12-03: yes (Requirement 14, `docs/preregistration-2026-12-03-menu.md`).
+4. **Twins' test block.** Requirement 14.5 gives twins their own 500-shift test median, which can differ slightly from the exhaustive test median of the same positions in the Autopsy. The owner may instead ask twins to show the Autopsy's test block; not implemented.
 2. **Approve the menu content before it is committed** (pre-registration): the 42 states, including the seven Moon-sign states and the mirror Mappings (`short-in`, `short-in-long-out`), which add Combos that are near mirror images of others and so inflate the browsing count without adding much information. Dropping the two mirror Mappings would give 252 Combos (complement states then add no duplicates).
 3. **Approve the size budgets:** `menu/index.json` 40 → 96 KB raw / 8 → 16 KB gzip, the menu total ≈ 14.4 → 20 MB raw / 4.5 → 8 MB gzip, the data total 20 → 26 MB raw / 6.5 → 10 MB gzip (sealed). The per-Combo budget stays 80 KB / 25 KB.

@@ -58,7 +58,7 @@ export._menu(inputs): per Combo: twin lookup | report.evaluate_rule(n_null=N_MEN
                       engine.run at 1x (+2x, 3x futures), cloud, texts -> files
 ```
 
-`menu.py` depends on `rules` and `sky` only (structure.md: like `rules`). It reads no files. `export` owns I/O and texts. `report` is unchanged.
+`menu.py` depends on `rules`, `sky`, `engine` and `report` (as the report does) and is pure except two I/O edges added by the amendment: `check_final_record(root)` (reads one file and hashes it) and `load_test_block_market(root, data_root)` (the gated test-period loader). `export` owns the menu files and texts. `report` is unchanged.
 
 `StateActivity`: `active: np.ndarray[bool]` per development day; `in_reason`, `out_reason: np.ndarray[object]` (event id or `None`); `n_active`, `n_inactive`.
 
@@ -322,6 +322,57 @@ After the first real build, budgets follow the export's rule (measured + 25 %, r
 - Market and funding come from the export's already loaded development frames; the menu loads nothing.
 - `validate` seal scan covers `menu/`: every `test` equals `{"status": "sealed"}`; `n_days == T`; run-length sums `== T`; `day_index[-1] == T − 1`; trade days `< T`; strings with a date ≥ 2024-01-01 are violations except paths `menu/combos/*:dev.events.ts_utc[*]`. Texts are never allowlisted.
 - No Combo, index field or text mentions a test-period number; `multiple_testing` counts are development-period counts and say "in 2020–2023".
+
+## Amendment of 2026-12-03 (Req 7.5, 7.6, 14, 15)
+
+Source: `docs/preregistration-2026-12-03-menu.md` (commit 6b3bd26, binding). Written before any menu code ran.
+
+### What makes the amendment hard
+
+1. **The seal moves.** A third function now lifts it. A gate that runs after a market file is opened, or a second `unseal_test=True` site, would be a leak. Handled by one function, `menu.load_test_block_market(root, data_root)`, whose first statement is `check_final_record(root)` (exists, sha256 equal to the pinned value) and which then calls `market.resolve_data_root` and the two loaders. The seal tests in `test_market.py`, `test_final.py` and `test_vigil.py` allow exactly `final.load_test_market`, `vigil_store.load_prelive_sources` and this function (two keyword sites: candles and funding).
+2. **A block that looks like a verdict.** A test p-value, a rank or the null values would let a reader do the Holm-free test the note forbids. Handled by storing only the Sharpe, the median, the null method, its size and `"above"`/`"below"`; the null's Sharpe values are dropped inside the function (`test_block`), and `p`, `k`, `beats` are never computed (the block calls `circular_shift_null` directly, not `evaluate_rule`).
+3. **Ties in the pick.** Float p-values tie often (all twins at 1/1001, many Combos at 1/501). Handled by exact `Fraction(k + 1, n + 1)` and a total order key `(p, state index, mapping index, asset index)`.
+4. **The caveat must come first.** The page must say how the pick was found before showing its test years. Handled by a generated `before_reveal_text` in the index's `pick` block; the app renders it before the test block (request to the app spec).
+
+### Loader choices already spelled in `rules/menu.yaml`
+
+- Items carry no `position`: the loader adds `LONG` and calls `rules._parse_window` on the Rule-file form (`{from, to, position}`, `{around: <event>, days_before, days_after, position}`, `{while_aspect: {...}, position}`), so validation is the rules module's, unchanged. Each state must have exactly one of `from_to`, `around`, `while_aspect`, `retrograde`.
+- `around: {event: {kind: mercury_retrograde}, …}` with no `subtype` means both stations: `rules._select` with `subtype None` merges every subtype of the kind (as for `lunar_eclipse`).
+- `retrograde: <body>`: one of Venus to Pluto; activity by the backward difference above, from `sky.ecliptic_longitudes` at 00:00 UTC of days `d0 … dT` (T + 1 values).
+- `while_aspect` uses the file's `orb_deg` (3.0); no per-state orb is accepted.
+
+### Grid order and ids
+
+Menu order is state (file order) × mapping (file order) × asset (`BTCUSDT`, `ETHUSDT`) × mode (`spot`, `futures`, the engine's order). Combo ids `c001…` follow that order over available keys.
+
+### Test-period block (Req 14)
+
+```
+menu.load_test_block_market(root, data_root)      # check_final_record(root) FIRST, then the only new unseal site
+menu.state_activity(spec, test_ctx, test_days, retro_lons_test)   # astronomy only
+menu.test_block(combo, signal_test, ohlcv_test, funding_test, n_null=500) ->
+    {"status": "computed", "period": "test", "start_day": "2024-01-01", "n_days": 1035,
+     "sharpe": float, "null_median": float, "null_method": str, "n_null": int, "n_admissible": int,
+     "vs_median": "above" | "below", "equity_milli_1x": [...decimated...]}
+```
+
+`vs_median` is `"above"` iff Sharpe > median (the `report.alive` comparison, without the development condition). For a constant code series (degenerate null) the block has `vs_median: null` and `untestable: true`. Twins get their own 500-shift block (Req 14.5); their Autopsy block used the exhaustive null of up to 976 offsets, so the two medians can differ in the last digits. This is listed as Open question 4.
+
+### The "lowest p of the menu" pick (Req 15)
+
+`menu.pick(results)`: over available futures Combos, `min` by `(Fraction(k + 1, n_null + 1), state_index, mapping_index, asset_index)`. An untestable Combo has `n_null = 0`, so p = 1; it stays a candidate (the note says every available futures Combo) and can only be picked if every candidate has p = 1. The index holds `pick: {key, id, p_display, caveat_text, before_reveal_text}`:
+
+`before_reveal_text`: `This rule was not chosen by its stars. It was found by browsing {n} menu rules for the smallest p-value in 2020–2023, and about {expected} of those {n} rules would show a p-value below 0.05 by chance alone. A low p-value found by browsing is a reason for a new pre-registered test, not evidence. Its unseen years, 2024 to 2026, follow.`
+
+The scene's heading is `The menu's smallest p-value`; no text calls it the best.
+
+### Results file (`results/menu-<date>.json`, schema `astral-autopsy/menu-results`)
+
+Written by `python -m astral_autopsy menu --date YYYY-MM-DD` (development only) and, with `--test-block`, by the same command after the gate. It holds `meta` (menu sha256, `preregistered_on`, `n_null`, dev period, dev report sha256), `grid` (`combos` in menu order with id, key, twin_of, untestable; `unavailable`), `multiple_testing` (`n`, `expected` as an exact fraction string and float, `observed`, `min_p`), `pick`, and per Combo `dev` (metrics, p, k, n_null, beats, method, n_admissible, null Sharpe values, detection at m = 1, equity in milli every 7 days at each leverage) and `test` (`{"status": "sealed"}` or the block). The export reads this file; it never recomputes.
+
+### Export of the amendment
+
+`export.menu_files(results, build_id)` returns `{"menu/index.json": bytes, "menu/combos/<id>.json": bytes, …}` from a results file. It is not called by `build` until a real menu results file exists (next run), so every existing output stays byte-identical. Menu budgets (`export.MENU_BUDGETS`) start at the design's estimates and are replaced by measured size + 25 % after the first real menu export.
 
 ## Astronomy references (Req 13.3)
 

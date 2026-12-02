@@ -434,11 +434,14 @@ def _calls_with_unseal_true() -> list[tuple[str, str]]:
 
 
 def test_ast_seal_is_lifted_in_one_function_only():
-    """The Seal is lifted in exactly two functions, both after the final evaluation: ``final.load_test_market``
+    """The Seal is lifted in exactly three functions (the third, ``menu.load_test_block_market``, is the menu's
+    gated test-period block, menu Requirement 14.2), all after the final evaluation: ``final.load_test_market``
     (this module's single run) and ``vigil_store.load_prelive_sources`` (the Vigil's Pre-live loader, vigil
     Requirement 3.3, gated on the final evaluation record). Nothing else, anywhere in the package."""
     calls = _calls_with_unseal_true()
-    assert sorted(set(calls)) == [("final.py", "load_test_market"), ("vigil_store.py", "load_prelive_sources")]
+    assert sorted(set(calls)) == [("final.py", "load_test_market"), ("menu.py", "load_test_block_market"),
+                                  ("vigil_store.py", "load_prelive_sources")]
+    assert calls.count(("menu.py", "load_test_block_market")) == 2  # menu Req 14.2: candles and funding
     assert calls.count(("final.py", "load_test_market")) == 2  # load_ohlcv and load_funding
     assert calls.count(("vigil_store.py", "load_prelive_sources")) == 1  # klines only, no sealed funding
 

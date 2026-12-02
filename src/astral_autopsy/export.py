@@ -4349,3 +4349,205 @@ def check(files: Mapping[str, bytes], out: Path) -> list[Problem]:
         if (target / p).read_bytes() != files[p]:
             problems.append(Problem("check", p, "bytes differ"))
     return problems
+
+
+# =============================================================================== the menu of beliefs (act 5b)
+#
+# menu spec, design "Amendment of 2026-12-03". ``menu_files`` turns a menu results mapping
+# (results/menu-<date>.json, written by ``python -m astral_autopsy menu``) into the menu's static files. It is
+# not called by ``build`` until a real menu results file exists, so every existing output stays byte-identical.
+# Every number in a text passes a Display formatter first; no text uses winner language (menu Req 7.6).
+
+MENU_INDEX_SCHEMA = "astral-autopsy/menu-index"
+MENU_COMBO_SCHEMA = "astral-autopsy/combo"
+# Provisional (menu design "Sizes"); replaced by the first real menu export's measured size + 25 %, rounded up.
+MENU_BUDGETS: tuple[tuple[str, int, int], ...] = (
+    (r"menu/index\.json", 96, 16),
+    (r"menu/combos/c\d{3}\.json", 80, 25),
+)
+MENU_FORBIDDEN_WORDS: tuple[str, ...] = (
+    "best", "winner", "winners", "winning", "wins", "won", "champion", "top", "strongest", "outperform",
+    "outperforms", "outperformed",
+)
+_MENU_FORBIDDEN_RE = [(w, re.compile(r"(?<!\w)" + re.escape(w) + r"(?!\w)", re.IGNORECASE)) for w in MENU_FORBIDDEN_WORDS]
+MENU_BROWSING_SENTENCE = "A low p-value found by browsing is a reason for a new pre-registered test, not evidence."
+MENU_MAPPING_LABELS = {
+    "long-in": "LONG while it lasts, FLAT otherwise",
+    "short-in": "SHORT while it lasts, FLAT otherwise",
+    "long-in-short-out": "LONG while it lasts, SHORT otherwise",
+    "short-in-long-out": "SHORT while it lasts, LONG otherwise",
+}
+MENU_ASSET_LABELS = {"BTCUSDT": "Bitcoin (BTCUSDT)", "ETHUSDT": "Ether (ETHUSDT)"}
+MENU_UNAVAILABLE_TEXTS = {
+    "spot_never_holds": "Spot mode cannot hold SHORT: every SHORT day is held FLAT, so this rule would never hold "
+                        "a position.",
+    "spot_same_as": "In spot mode SHORT is held FLAT, so this is the same rule as \"{other_label}\".",
+    "same_as": "This gives exactly the same daily positions as \"{other_label}\".",
+    "too_rare": "This sky state occurs on too few days in 2020–2023 for Chance to be measured.",
+    "too_common": "This sky state lasts through almost all of 2020–2023, so the rule would barely change position.",
+}
+_MENU_T = {
+    "caveat": (
+        "This menu holds {n} rules you can test. None was pre-registered, none is in the Holm family, and none "
+        "receives a verdict. If no sky state carried any information about prices, about {expected} of these {n} "
+        "rules would still show a p-value below 0.05 in 2020–2023 by chance alone; {observed} do. The rules "
+        "overlap heavily (a LONG rule and its SHORT mirror, Bitcoin and Ether, a Moon quarter inside a Moon half), "
+        "so the real count of chance hits can be far above or below {expected}. No correction across all {n} rules "
+        "could ever pass: Holm's first step would need a p-value below 0.05/{n}, and the smallest p-value a menu "
+        "rule can reach is {min_p}. " + MENU_BROWSING_SENTENCE
+    ),
+    "status": "Autopsy notes, not verdicts: each rule here is compared with {n_null} shifted calendars of itself on "
+              "2020–2023 prices.",
+    "heading": "Autopsy notes: {combo_label}, 1x",
+    "verdict": "Chosen from a menu of {n} rules; not pre-registered and not in the Holm family, so it receives no "
+               "verdict. Its Sharpe of {sharpe} beat {beats} of {n_null} shifted calendars (uncorrected p = {p}).",
+    "untestable": "Chosen from a menu of {n} rules; not pre-registered and not in the Holm family, so it receives "
+                  "no verdict. Its positions never change in 2020–2023, so Chance cannot be measured.",
+    "twin": "These are exactly the positions of the pre-registered rule \"{rule_name}\"; the numbers shown are that "
+            "rule's, and its certificate in the Autopsy is the one that counts.",
+    "spot_note": "In spot mode its SHORT windows are held FLAT.",
+    "pick_heading": "The menu's smallest p-value",
+    "before_reveal": "This rule was not chosen by its stars. It was found by browsing {n} menu rules for the "
+                     "smallest p-value in 2020–2023, and about {expected} of those {n} rules would show a p-value "
+                     "below 0.05 by chance alone. " + MENU_BROWSING_SENTENCE + " Its unseen years, 2024 to 2026, "
+                     "follow.",
+    "test_sealed": "The years 2024 to 2026 are sealed for this rule.",
+    "test_block": "In the unseen years 2024 to 2026 its Sharpe of {sharpe} is {side} the median of its own "
+                  "{n_null} shifted calendars ({median}). This is a description, not a verdict: no p-value and no "
+                  "correction is computed for these years.",
+    "test_untestable": "In the unseen years 2024 to 2026 its positions never change, so there is no Chance median "
+                       "to compare with.",
+}
+
+
+def menu_forbidden_in(text: str) -> list[str]:
+    """Forbidden phrases (export list) and winner words (menu list) found in ``text``."""
+    return forbidden_in(text) + [w for w, rx in _MENU_FORBIDDEN_RE if rx.search(text)]
+
+
+def _menu_render(key: str, **values: str) -> str:
+    for name, v in values.items():
+        if not isinstance(v, str):
+            raise TypeError(f"menu template {key!r}: value {name!r} must be a str, got {type(v).__name__}")
+    need = {f for _, f, _, _ in string.Formatter().parse(_MENU_T[key]) if f}
+    if need != set(values):
+        raise KeyError(f"menu template {key!r}: needs {sorted(need)}, got {sorted(values)}")
+    text = _MENU_T[key].format(**values)
+    bad = menu_forbidden_in(text)
+    if bad:
+        raise ValueError(f"menu template {key!r}: forbidden wording {bad!r}")
+    return text
+
+
+def _menu_label(states: Mapping[str, Mapping[str, str]], key: str) -> str:
+    s, mp, a, mode = key.split("|")
+    return f"{states[s]['label']} · {MENU_MAPPING_LABELS[mp]} · {MENU_ASSET_LABELS[a]} · {mode}"
+
+
+def _menu_test_out(test: Mapping[str, Any] | None) -> dict[str, Any]:
+    if test is None:
+        return {"status": "sealed", "text": _menu_render("test_sealed")}
+    if test["untestable"]:
+        return {"status": "computed", "vs_median": None, "sharpe_display": fmt_sharpe(test["sharpe"]),
+                "text": _menu_render("test_untestable"), "equity": test["equity"]}
+    return {"status": "computed", "vs_median": test["vs_median"], "sharpe_display": fmt_sharpe(test["sharpe"]),
+            "null_median_display": fmt_sharpe(test["null_median"]), "n_null_display": fmt_int(int(test["n_null"])),
+            "equity": test["equity"],
+            "text": _menu_render("test_block", sharpe=fmt_sharpe(test["sharpe"]), side=test["vs_median"],
+                                 n_null=fmt_int(int(test["n_null"])), median=fmt_sharpe(test["null_median"]))}
+
+
+def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, preregistered_on: str,
+               rule_names: Mapping[str, str] | None = None) -> dict[str, bytes]:
+    """``{"menu/index.json": bytes, "menu/combos/<id>.json": bytes, ...}`` from a menu results mapping."""
+    states = {s["id"]: s for s in results["states"]}
+    grid_ = results["grid"]
+    mt = results["multiple_testing"]
+    n_txt = fmt_int(int(mt["n"]))
+    num, _, den = str(mt["expected"]).partition("/")
+    expected_txt = fmt_num(float(Fraction(int(num), int(den or 1))), 1)
+    n_null_txt = fmt_int(int(mt["n_null"]))
+    min_p = mt.get("min_p")
+    min_p_txt = fmt_p(0, int(round(1 / min_p)) - 1) if min_p else fmt_p(0, int(mt["n_null"]))
+    caveat = _menu_render("caveat", n=n_txt, expected=expected_txt, observed=fmt_int(int(mt["observed"])),
+                          min_p=min_p_txt)
+    tests = results.get("test") if isinstance(results.get("test"), Mapping) else {}
+    files: dict[str, bytes] = {}
+    combos_idx = {}
+    for c in grid_["combos"]:
+        d = results["dev"][c["key"]]
+        label = _menu_label(states, c["key"])
+        if d["untestable"]:
+            verdict = _menu_render("untestable", n=n_txt)
+        else:
+            verdict = _menu_render("verdict", n=n_txt, sharpe=fmt_sharpe(d["metrics"]["sharpe"]),
+                                   beats=fmt_int(int(d["beats"])), n_null=fmt_int(int(d["n_null"])),
+                                   p=fmt_p(int(d["k"]), int(d["n_null"])))
+        if c["mode"] == "spot" and c["mapping"] == "short-in-long-out":
+            verdict += " " + _menu_render("spot_note")
+        if c["twin_of"]:
+            rid = c["twin_of"].split("|")[1]
+            verdict += " " + _menu_render("twin", rule_name=(rule_names or {}).get(rid, rid))
+        s, mp, a, mode = c["key"].split("|")
+        doc = {
+            "schema": MENU_COMBO_SCHEMA, "schema_version": 1, "build_id": build_id, "key": c["key"], "id": c["id"],
+            "rule_id": f"menu-{s}-{mp}", "twin_of": c["twin_of"],
+            "labels": {"state": states[s]["label"], "state_help_text": states[s]["help_text"],
+                       "mapping": MENU_MAPPING_LABELS[mp], "asset": MENU_ASSET_LABELS[a], "mode": mode, "combo": label},
+            "dev": {
+                "period": "dev", "start_day": "2020-01-01", "n_days": int(d["metrics"]["n_days"]) + 1,
+                "rule_positions": d["codes_rle"], "equity": d["equity"],
+                "sharpe_display": fmt_sharpe(d["metrics"]["sharpe"]),
+                "chance": {"method": d["null_method"], "n_null": int(d["n_null"]),
+                           "n_admissible": int(d["n_admissible"]),
+                           "sharpes": [q(x, 3) for x in d["null_sharpes"]],
+                           "median_display": None if d["null_median"] is None else fmt_sharpe(d["null_median"]),
+                           "p_display": None if d["untestable"] else fmt_p(int(d["k"]), int(d["n_null"])),
+                           "untestable": bool(d["untestable"])},
+                "certificate": {"status": "descriptive", "in_family": False, "holm_pass": None, "p_holm": None,
+                                "alive": None, "heading": _menu_render("heading", combo_label=label),
+                                "verdict": verdict},
+                "multiple_testing": {"text": caveat},
+            },
+            "test": _menu_test_out(tests.get(c["key"])),
+        }
+        path = f"menu/combos/{c['id']}.json"
+        files[path] = canonical_json(doc)
+        combos_idx[c["key"]] = {"id": c["id"], "path": path, "twin_of": c["twin_of"], "untestable": c["untestable"]}
+    unavailable = {}
+    for key, u in grid_["unavailable"].items():
+        other = u.get("same_as")
+        tmpl = MENU_UNAVAILABLE_TEXTS[u["code"]]
+        unavailable[key] = {"code": u["code"], "same_as": other,
+                            "text": tmpl.format(other_label=_menu_label(states, other)) if other else tmpl}
+    pick = results.get("pick")
+    pick_out = None
+    if pick is not None:
+        d = results["dev"][pick["key"]]
+        pick_out = {"key": pick["key"], "id": pick["id"], "heading": _menu_render("pick_heading"),
+                    "p_display": fmt_p(int(d["k"]), int(d["n_null"])), "caveat_text": MENU_BROWSING_SENTENCE,
+                    "before_reveal_text": _menu_render("before_reveal", n=n_txt, expected=expected_txt)}
+    index = {
+        "schema": MENU_INDEX_SCHEMA, "schema_version": 1, "build_id": build_id, "menu_sha256": menu_sha256,
+        "preregistered_on": preregistered_on,
+        "groups": [{"id": g} for g in dict.fromkeys(s["group"] for s in results["states"])],
+        "dimensions": [
+            {"id": "sky_state", "label": "Sky state",
+             "options": [{"id": s["id"], "label": s["label"], "help_text": s["help_text"], "group": s["group"]}
+                         for s in results["states"]]},
+            {"id": "mapping", "label": "Position while the state lasts",
+             "options": [{"id": k, "label": v} for k, v in MENU_MAPPING_LABELS.items()]},
+            {"id": "asset", "label": "Asset", "options": [{"id": k, "label": v} for k, v in MENU_ASSET_LABELS.items()]},
+            {"id": "mode", "label": "Mode", "options": [{"id": "spot", "label": "spot"},
+                                                        {"id": "futures", "label": "futures"}]},
+        ],
+        "combos": combos_idx, "unavailable": unavailable,
+        "multiple_testing": {"n": int(mt["n"]), "n_display": n_txt, "expected_display": expected_txt,
+                             "observed": int(mt["observed"]), "observed_display": fmt_int(int(mt["observed"])),
+                             "min_p_display": min_p_txt, "n_null": int(mt["n_null"]), "n_null_display": n_null_txt,
+                             "text": caveat},
+        "status_text": _menu_render("status", n_null=n_null_txt),
+        "pick": pick_out,
+    }
+    files["menu/index.json"] = canonical_json(index)
+    return dict(sorted(files.items()))

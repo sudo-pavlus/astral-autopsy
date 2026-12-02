@@ -1115,11 +1115,12 @@ def test_nothing_lifts_the_seal() -> None:
     # Exactly two functions lift the Seal, both after the test period's single final evaluation:
     # final.load_test_market (report Requirement 12.4; the `final` subcommand behind the owner flag) and
     # vigil_store.load_prelive_sources (vigil Requirement 3.3; the gated `live-update` path, after the final
-    # evaluation record check). tests/test_final.py and tests/test_vigil.py pin both by AST. Anywhere else, and
+    # evaluation record check), plus menu.load_test_block_market (menu Requirement 14.2; the menu's test-period
+    # block, after the same record check). tests/test_final.py and tests/test_vigil.py pin all three by AST. Anywhere else, and
     # in any test, the opt-in stays forbidden.
     needle = re.compile("unseal_test" + r"\s*=\s*" + "True")
     pkg = REPO / "src" / "astral_autopsy"
-    allowed = {pkg / "final.py": 2, pkg / "vigil_store.py": 1}  # final: load_ohlcv + load_funding; vigil: klines
+    allowed = {pkg / "final.py": 2, pkg / "vigil_store.py": 1, pkg / "menu.py": 2}  # final, menu: candles + funding; vigil: klines
     hits = [
         str(p)
         for base in (REPO / "src", REPO / "tests")
