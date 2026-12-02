@@ -1,154 +1,179 @@
-# Astral Autopsy
+<p align="center">
+  <img src="docs/readme/hero.jpg" alt="A candle-lit anatomy theatre under an open observatory dome. A brass zodiac wheel lies on the dissection table; an astrologer, a clockwork automaton and a hooded figure casting dice stand around it." width="100%">
+</p>
 
-A séance-powered paper-trading lab that puts astrology on the dissection table. Kiroween 2026 hackathon entry,
-Frankenstein category.
+<h1 align="center">Astral Autopsy</h1>
 
-> **Disclaimer**
->
-> - Entertainment and educational project. **Not financial advice.**
-> - There is no scientific evidence that astrology predicts returns. The literature reports small, contested
->   lunar-phase and Mercury-retrograde effects in equities (usually explained by investor beliefs, not causation).
->   Crypto evidence is weak.
-> - **Paper trading only.** No exchange accounts, no API keys, no order endpoints. Shorts, leverage and funding are
->   simulated from public historical data.
+<p align="center">
+  <em>Three oracles. Four years of Bitcoin. One dissection table.</em><br>
+  A candle-lit autopsy of financial astrology, performed with real astronomy, honest statistics and paper trades.
+</p>
 
-## What it is
+<p align="center">
+  <img alt="Kiroween 2026" src="https://img.shields.io/badge/Kiroween-2026-6b4fbb?style=flat-square">
+  <img alt="Category: Frankenstein" src="https://img.shields.io/badge/category-Frankenstein-c76552?style=flat-square">
+  <img alt="Paper trading only" src="https://img.shields.io/badge/paper%20trading-only-e0c278?style=flat-square">
+  <img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-86a79e?style=flat-square">
+</p>
 
-The project stitches three unrelated parts together: real astronomy (planetary positions from the NASA JPL
-ephemeris), a strict look-ahead-free paper-trading backtester on daily BTCUSDT and ETHUSDT candles, and a séance
-that narrates every trade and verdict from templates.
+---
 
-Three oracles are tested against each other:
+Does the sky move the market? Financial astrologers say so: the full moon brings sell-offs, Mercury retrograde brings
+losses, and Venus and Jupiter in harmony bring rallies. **Astral Autopsy** puts those claims on the dissection table.
+Every rule was written down and committed *before* a single trade was simulated. Each one then trades
+Bitcoin and Ether on paper and has to beat a thousand impostors that know nothing about the sky.
 
-1. **The Astrologer.** Rules taken from financial-astrology tradition and published studies, written down with their
-   sources and committed before any backtest (`rules/astrologer.yaml`, sources in `docs/astrologer-sources.md`).
-2. **The Machine.** A shallow decision tree that sees only sky features, is trained walk-forward, and prints what it
-   learned as readable astrology. Specified, not built yet.
-3. **Chance.** The null. Each Astrologer rule is compared with 1000 circular shifts of its own daily positions, so
-   the fake astrologers hold the same window lengths and differ only in when the windows fall.
+> [!CAUTION]
+> Entertainment and education only. **Not financial advice.** There is no scientific evidence that astrology predicts
+> returns. Paper trading only: no exchange accounts, no API keys, no order endpoints.
 
-The autopsy asks whether an oracle beats Chance. An oracle counts as alive only if its development-period
-(2020–2023) Sharpe ratio beats Chance with a Holm-corrected p < 0.05 across the pre-registered family of tests, and
-its Sharpe on the untouched test period (2024-01 to 2026-10) is above the median of Chance. Every other outcome is
-"cause of death: chance", which is a valid and expected finding. Each verdict also states the smallest effect the
-test could have detected, so "no evidence" is not read as "no effect".
+## The three oracles
 
-No result of any rule has been computed yet. Nothing in this repository claims that any rule works.
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/readme/astrologer.jpg" alt="The Astrologer: a hooded old scholar holding a candle and a brass astrolabe" width="220"></td>
+    <td align="center" width="33%"><img src="docs/readme/machine.jpg" alt="The Machine: a clockwork automaton with an orrery inside a glass bell-jar head, writing in a book of glyphs" width="220"></td>
+    <td align="center" width="33%"><img src="docs/readme/chance.jpg" alt="Chance: a faceless hooded figure casting bone dice in front of a shifted zodiac wheel" width="220"></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>The Astrologer</b><br>Reads the tradition. Five rules taken from published studies and practitioners, each with its source, frozen in <a href="rules/astrologer.yaml"><code>rules/astrologer.yaml</code></a> before any backtest.</td>
+    <td valign="top"><b>The Machine</b><br>Writes a <i>new</i> astrology. A shallow decision tree that sees only the sky, learns walk-forward from prices, and prints what it believes as horoscope rules. <i>Being built.</i></td>
+    <td valign="top"><b>Chance</b><br>The patient null. The same rule on 1,000 shifted calendars: identical windows and costs, with timing that means nothing. Every oracle has to beat it.</td>
+  </tr>
+</table>
 
-## The pre-registered rules
+## The verdict so far
 
-`rules/astrologer.yaml` was frozen on 2026-12-01 and has not been edited since. A rule describes a sky state and the
-position held while that state lasts; outside its windows the position is FLAT. One rule per test, no voting.
+The development period (2020–2023) has been dissected. The test period (2024 – Oct 2026) is **sealed in code** and
+will be opened exactly once, at the end.
 
-| Rule id | Window and position |
+| | Result |
+|---|---|
+| Astrologer tests (5 rules × BTC, ETH) | **10 of 10 dead**. Cause of death: chance |
+| Smallest p-value, *before* any correction | 0.143 (Mercury retrograde, ETH) |
+| Best Sharpe ratio | 0.38 (Venus–Jupiter, BTC); about a third of Chance's shifted calendars do as well |
+| Machine | not yet spoken |
+| Test period | sealed |
+
+Every death certificate also states the **detection limit**: the smallest daily effect the test could have seen.
+"No evidence" is not the same as "no effect", and the site says which one it is. Full table:
+[`docs/dev-results.md`](docs/dev-results.md).
+
+## The performance in five acts
+
+The site is a scroll-driven story in a static web theatre. The browser computes nothing; every number comes from the
+Python lab.
+
+1. **The Summoning.** The sky over the price: moon phases, Mercury stations and eclipses drawn above four years of
+   Bitcoin.
+2. **The Astrologer speaks.** Each rule's LONG and SHORT windows, every paper trade, and *why did the bot trade?*,
+   followed from a fill back to the rule, the sky event and the moment it happened.
+3. **The Machine dreams.** The Machine writes its own book of omens from the prices. Two more books are written from
+   shuffled prices. Can you tell which one is real?
+4. **Chance.** A thousand impostors trade the same rule on shifted calendars. Where does the real one fall in the
+   cloud?
+5. **The Autopsy.** Death certificates, with a cause of death and a detection limit for each.
+
+**Coming:** *The Vigil*. After the final, all three oracles keep trading on paper, one day at a time, in public, with
+rules nobody can touch.
+
+## How the autopsy works
+
+```mermaid
+flowchart LR
+    A["JPL ephemeris<br/>(Skyfield)"] --> B["Sky events<br/>phases, stations,<br/>aspects, eclipses"]
+    B --> C["Pre-registered rules<br/>→ daily LONG / FLAT / SHORT"]
+    D["Binance Vision<br/>daily candles + funding"] --> E["Paper engine<br/>next-open fills, costs,<br/>funding, liquidation"]
+    C --> E
+    E --> F["Chance<br/>1,000 shifted calendars"]
+    F --> G["Holm correction<br/>m = 12"]
+    G --> H["Death certificates<br/>+ detection limits"]
+    H --> I["Static JSON → web theatre"]
+```
+
+- **No look-ahead.** The decision is taken at the day's close and filled at the next day's open, with 0.1%
+  commission and 5 bps slippage per fill.
+- **Real costs of shorting.** Futures mode pays and receives Binance's historical funding. Leverage of 1x–3x can be
+  chosen and liquidates the account; verdicts always use 1x.
+- **Strict verdict.** An oracle is *alive* only if it beats Chance with a Holm-corrected p < 0.05 in development
+  *and* stays above Chance's median in the sealed test period.
+- **Pre-registration is the evidence.** Rules, statistics, seeds and the test family were each committed before the
+  code that could produce a result from them. See the git history.
+
+## Built with Kiro
+
+Kiro wrote the lab from specs, under steering, through a narrowly permitted custom agent, and mostly overnight:
+
+- **Steering** ([`.kiro/steering/`](.kiro/steering/)) fixes the architecture (Python computes, the browser only
+  renders), the no-keys/no-orders rule and a working style of naming what is hard before solving it.
+- **Specs** ([`.kiro/specs/`](.kiro/specs/)) give EARS requirements, a design and tasks for each feature: sky-events,
+  market, rules, paper-engine, report, export, app, machine and menu. Property-based tests come from the requirements'
+  correctness properties.
+- **Custom agent** ([`.kiro/agents/lab-builder.json`](.kiro/agents/lab-builder.json)) may run only `uv`, `pytest`,
+  the package CLI and `npm --prefix web`. It may not use `curl`, `git push` or `rm -rf`, and may not write the
+  pre-registered rules. An orchestrator reviews and commits each step.
+- **Headless CLI runs** built the core in one night: sky to market to rules to engine to report, at 659 tests green.
+  The log of what Kiro got wrong and how it was caught is in [`docs/kiro-usage.md`](docs/kiro-usage.md).
+
+<details>
+<summary><b>Run it yourself</b></summary>
+
+Requires [uv](https://docs.astral.sh/uv/), Python ≥ 3.11 and Node.js 26.
+
+```sh
+# the site (web/data is committed, so no Python is needed)
+npm --prefix web ci
+npm --prefix web run dev        # http://localhost:5173/
+npm --prefix web run build      # static site in web/dist/, with size, contrast and static checks
+
+# the lab
+uv sync
+uv run pytest -q -m "not slow"  # fast subset, under a minute
+uv run pytest -q                # everything, about 2.5 minutes
+uv run python -m astral_autopsy build --out web/data   # re-export (needs the data cache and de421.bsp)
+```
+
+The ephemeris tests need `de421.bsp` in `~/.cache/astral_autopsy/` (or `ASTRAL_AUTOPSY_CACHE`). Tests never download
+it; without the file they are skipped with a reason.
+
+</details>
+
+<details>
+<summary><b>Data and the sealed test period</b></summary>
+
+- **Market:** public read-only files from [data.binance.vision](https://data.binance.vision): spot daily klines and
+  USD-M perpetual funding for BTCUSDT and ETHUSDT. Futures are priced on spot candles with the perpetual's historical
+  funding, which is a documented approximation.
+- **Sky:** NASA JPL `de421.bsp`, read through [Skyfield](https://rhodesmill.org/skyfield/). The star catalogue and
+  constellation lines come from [d3-celestial](https://github.com/ofrohn/d3-celestial) (BSD-3-Clause).
+- **Seal:** `market.load_ohlcv` and `market.load_funding` refuse any day from 2024-01-01 to 2026-10-31 unless the
+  caller writes `unseal_test=True`. No test and no default path does. Every verdict carries
+  `test_period: sealed` until the single final run.
+- **Committed:** a small sample slice (2020-01 to 2020-03) for offline tests. The full cache and the ephemeris are
+  gitignored.
+
+</details>
+
+<details>
+<summary><b>The five pre-registered Astrologer rules</b></summary>
+
+| Rule | Window → position (FLAT otherwise) |
 |---|---|
 | `lunar-new-long-full-short` | last quarter → first quarter: LONG; first quarter → last quarter: SHORT |
-| `mercury-retrograde-short` | Mercury station retrograde → station direct: SHORT |
-| `lunar-eclipse-bearish-window` | 72 hours either side of a lunar eclipse: SHORT |
-| `venus-jupiter-benefic-long` | Venus–Jupiter at 0°, 60° or 120° within a 3° orb: LONG |
-| `mars-saturn-hard-aspect-short` | Mars–Saturn at 0°, 90° or 180° within a 3° orb: SHORT |
+| `mercury-retrograde-short` | station retrograde → station direct: SHORT |
+| `lunar-eclipse-bearish-window` | 72 h either side of a lunar eclipse: SHORT |
+| `venus-jupiter-benefic-long` | Venus–Jupiter at 0°, 60° or 120° within 3°: LONG |
+| `mars-saturn-hard-aspect-short` | Mars–Saturn at 0°, 90° or 180° within 3°: SHORT |
 
-The decision for day t is taken at the day-t close (00:00 UTC of day t+1) and fills at the day-t+1 open. Costs are
-0.1% commission and 5 bps slippage per fill. Spot mode is long/flat at 1x, so the three SHORT-only rules are FLAT on
-every day in spot mode and are reported as untestable there. Futures mode is long/short, pays or receives historical
-funding, and offers 1x, 2x or 3x as a viewer option with liquidation when equity reaches zero. Verdicts use 1x only.
+Sources and direction notes: [`docs/astrologer-sources.md`](docs/astrologer-sources.md).
 
-## Status
+</details>
 
-Built and tested (Python lab, `src/astral_autopsy/`):
+## Licence and credits
 
-| Module | What it does |
-|---|---|
-| `sky`, `sky_ephemeris` | Sky events from de421 (moon phases, Moon and Sun ingresses, Mercury stations, aspects, lunar eclipses), checked against published almanac dates |
-| `market` | Reads Binance Vision daily klines and funding rates from a local cache with sha256 verification; the test period is sealed in code |
-| `rules` | Strict parser for the rule file; one rule → daily target positions with a traceable `reason_event_id` |
-| `engine` | Paper account: spot and futures, leverage, funding, liquidation at the day's adverse extreme, a fast batched path |
-| `report` | Sharpe, the circular-shift Chance null, p-values, Holm correction, detection limits, JSON verdicts with the test period sealed |
-| `export` | Writes the static data contract in `web/data/` (sky snapshots, runs, Chance clouds, certificates); a reference gate checks every number against the committed development report |
-| `cli` | `sample`, `dev-report` and `build --out web/data` |
+MIT. See [`LICENSE`](LICENSE). Skyfield is MIT; the d3-celestial data is BSD-3-Clause. The README illustrations
+were generated with Google Gemini for this project. Market data and the ephemeris are read-only inputs under their
+providers' terms.
 
-The static site (`web/`, Vite + TypeScript + D3 modules + Canvas) shows acts 1 (the Summoning), 2 (the Astrologer),
-4 (Chance) and 5 (the Autopsy) on the development period; act 3 (the Machine) is a placeholder until the Machine
-exists. 746 Python tests and 100 web unit tests pass; the web build also checks sizes, contrast and forbidden patterns.
-
-Results so far (development period 2020–2023 only; `docs/dev-results.md`): the Holm family is 5 Astrologer rules ×
-BTC/ETH (futures, 1x) plus 2 reserved Machine tests (m = 12). All 10 Astrologer tests fail the development stage;
-the smallest raw p is 0.143. The test period is still sealed.
-
-Not built yet: `machine` and the act-5 menu (`.kiro/specs/machine`, `.kiro/specs/menu`). Open owner questions are
-listed in each spec's "Open questions" and in `docs/WEB-REPORT.md`.
-
-## Quickstart
-
-Requires [uv](https://docs.astral.sh/uv/) and Python ≥ 3.11.
-
-```sh
-uv sync                              # install the locked environment
-uv run pytest -q                     # full suite, about 2 minutes
-uv run pytest -q -m "not slow"       # fast subset for the on-save hook, under 30 seconds
-uv run python -m astral_autopsy sample   # regenerate data/sample/ from data/cache/ (needs the cache)
-uv run python -m astral_autopsy build --out web/data   # re-export the site data (needs the cache and de421)
-```
-
-The site (Node.js 26; `web/data/` is committed, so no Python is needed to view it):
-
-```sh
-npm --prefix web ci
-npm --prefix web run dev       # http://localhost:5173/
-npm --prefix web run build     # static site in web/dist/, with size, contrast and static checks
-```
-
-The ephemeris tests need `de421.bsp` in `~/.cache/astral_autopsy/` (or the directory in `ASTRAL_AUTOPSY_CACHE`).
-Tests never download it; without the file they are skipped with a reason. Outside the tests,
-`sky_ephemeris.load_ephemeris()` downloads it once from JPL.
-
-The `slow` marker covers the tests that use the ephemeris, the integration tests, the performance tests, the
-cross-process determinism tests and the null calibration tests. Nothing is skipped by it; it only lets the fast
-subset deselect them.
-
-## Data
-
-- **Market data:** public, read-only files from [data.binance.vision](https://data.binance.vision): monthly daily
-  klines from `data/spot/` and USDT-margined (USD-M) perpetual funding rates (`futures/um/monthly/fundingRate`) for BTCUSDT and ETHUSDT. No key, no
-  account. Futures are therefore priced on spot candles, with the perpetual's historical funding (a documented approximation).
-- **Ephemeris:** NASA JPL `de421.bsp` (about 16.8 MB) from
-  `https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de421.bsp`, read through Skyfield.
-- **Not committed:** `de421.bsp` and the market cache `data/cache/` (both gitignored). The cache is provisioned
-  outside this package; `market.py` never uses the network. Set `ASTRAL_AUTOPSY_DATA` to use another data root.
-- **Committed:** `data/sample/`, a small slice (2020-01 to 2020-03, both symbols) copied byte for byte from the
-  cache zips with sha256 checksums. Unit tests run offline on it. See `data/sample/README.md`.
-
-## The sealed test period and pre-registration
-
-The test period, 2024-01-01 to 2026-10-31, is evaluated once, at the end.
-
-- `market.load_ohlcv` and `market.load_funding` raise `SealedPeriodError` for any test-period day unless the caller
-  writes `unseal_test=True`. No test and no default CLI path passes it.
-- Every verdict carries `test_period: {"status": "sealed"}` and `alive: null` until the final evaluation.
-- The rules, the Sharpe definition (√365, ddof 1, zero risk-free rate), the null construction, the seeds, the p-value
-  and the Holm procedure were committed before any backtest. The Machine's model class, depth, features, walk-forward
-  windows and conviction mapping are fixed in its spec before any training.
-- Git history is the evidence: each pre-registered file was committed before the code that could produce a result
-  from it. A changed rule or constant counts as a new analysis and must be reported as one.
-
-## How Kiro was used
-
-- **Steering** (`.kiro/steering/`): product, tech, structure and working-style files that every session loads. They
-  fix the architecture (Python computes everything, the browser only renders static JSON), the no-keys/no-orders
-  rule, determinism, the verdict, and the working style (name what is hard first, check against reality, report
-  uncertainty).
-- **Specs** (`.kiro/specs/<feature>/`): EARS requirements, a design and a task list per feature (sky-events, market,
-  rules, paper-engine, report, export; machine and app have requirements and design; menu has a full spec, not built). Property-based tests in
-  `tests/` are derived from the requirements' correctness properties.
-- **Custom agent** (`.kiro/agents/lab-builder.json`): the lab was written by a `lab-builder` agent with narrow
-  permissions. It may read the repo, write code, specs, tests, docs and `web/`, and run only `uv`, `pytest`, the package
-  CLI, `npm --prefix web …`, `git status` and `git diff`. It may not write `rules/`, the steering files, its own agent file or `.git/`, and may
-  not run `curl`, `wget`, `rm -rf`, `sudo`, `npx`, `npm publish`, `git commit`, `git push`, `git reset` or `git checkout`. A separate
-  orchestrator session reviews each step and makes the commits.
-- **Hooks:** the planned hooks (pytest on `.py` save, a guard against exchange-order and API-key commands) are not in
-  `.kiro/hooks/` yet. The fast subset (`uv run pytest -q -m "not slow"`) exists for the on-save hook.
-
-## Licence
-
-MIT. See `LICENSE`. Skyfield is MIT. Data from data.binance.vision and JPL are read-only inputs under their
-providers' terms; whether the committed sample rows may be redistributed is still an open question for the owner.
+<sub>Not financial advice. The literature reports small, contested lunar-phase and Mercury-retrograde effects in
+equities, usually explained by investor beliefs rather than the sky. The evidence for crypto is weak.</sub>
