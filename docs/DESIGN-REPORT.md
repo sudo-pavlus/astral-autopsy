@@ -146,8 +146,7 @@ Kredi (oturum dosyalarından, yaklaşık):
 
 ## Açık sorular ve bilinen sınırlar
 
-1. **Ses seçimi:** `docs/narration-samples/` klasöründe açılış anlatımı dört farklı ses ve işlemle duruyor. Ben
-   duyamıyorum; varsayılan `bm_george`/candle. Hangisini isterseniz tek komutla bütün bölümler yeniden üretilir.
+1. **Ses seçimi (karar verildi):** İbrahim `bm_george` / candle sesini seçti; bu zaten varsayılandı, yeniden üretim gerekmedi.
 2. **GPL araçları:** anlatıcı üretiminde eSpeak NG ve phonemizer (GPL-3) çevrimdışı kullanıldı, hiçbir şey
    dağıtılmıyor. Kabul edilebilir mi, yoksa başka bir fonemleyici mi aranalım?
 3. **Ara sıra görülen hata:** iki kez, ikisi de ağır eşzamanlı yük altında oldu.

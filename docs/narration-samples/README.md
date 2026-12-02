@@ -1,7 +1,7 @@
 # Narration samples (the opening, four voices)
 
 Rendered offline with Kokoro-82M (Apache-2.0) by `web/narration/render.py`; see `web/narration/VOICE.md`.
-Pick one; the site's default is the first. Swapping the voice is one command (`--voice`, `--treatment`).
+The owner chose the first (`bm_george`, candle) on 2026-12-02; it is the site's voice. Swapping the voice is one command (`--voice`, `--treatment`).
 
 | File | Voice | Treatment | Length |
 |---|---|---|---|
