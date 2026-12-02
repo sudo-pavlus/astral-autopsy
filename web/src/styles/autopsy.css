@@ -446,6 +446,313 @@
   letter-spacing: var(--tracking-label);
 }
 
+/* ---------- the line-up (export R28): one row per family test on one Sharpe axis ---------- */
+
+.lineup {
+  max-width: var(--closing-max);
+  margin: 0 auto;
+}
+
+.lineup__legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2) var(--s-5);
+  margin: 0 auto var(--s-5);
+  color: var(--c-text);
+  font-size: var(--t-small);
+}
+
+.lineup__key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.lineup__swatch {
+  flex: none;
+  display: inline-block;
+}
+
+.lineup__swatch--band {
+  width: var(--s-6);
+  height: var(--s-3);
+  background: var(--c-plate-cloud);
+}
+
+.lineup__swatch--median {
+  width: var(--rule);
+  height: var(--s-4);
+  background: var(--c-text);
+}
+
+.lineup__swatch--astrologer,
+.lineup__swatch--machine {
+  width: var(--s-3);
+  height: var(--s-3);
+  border-radius: 50%;
+  background: var(--c-gold-bright);
+}
+
+.lineup__swatch--machine {
+  background: var(--c-verdigris);
+}
+
+.lineup__chart {
+  padding: var(--s-4) var(--s-4) var(--s-3);
+  background: var(--c-bg-darker);
+  border-top: var(--hair) solid var(--c-gold-hair);
+  border-bottom: var(--hair) solid var(--c-gold-hair);
+}
+
+.lineup__group {
+  margin: var(--s-3) 0 var(--s-1);
+  font-family: var(--f-text);
+  font-size: var(--t-label);
+  font-weight: 500;
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.lineup__group:first-child {
+  margin-top: 0;
+}
+
+.lineup__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.lineup__row,
+.lineup__axis {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+.lineup__row {
+  align-items: center;
+  gap: var(--s-1);
+  min-height: var(--target-min);
+  padding: var(--s-1) var(--s-2);
+  background: transparent;
+  border: var(--hair) solid transparent;
+  border-radius: var(--r-1);
+  color: var(--c-text-bright);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--d-instant) var(--ease-out), background-color var(--d-instant) var(--ease-out);
+}
+
+.lineup__row:hover,
+.lineup__row[aria-expanded="true"] {
+  border-color: var(--c-gold-hair);
+  background: var(--c-gold-wash);
+}
+
+.lineup__label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.lineup__name {
+  overflow-wrap: anywhere;
+  font-size: var(--t-small);
+}
+
+.lineup__coin {
+  flex: none;
+  color: var(--c-text);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.lineup__plot {
+  display: block;
+  min-width: 0;
+}
+
+.lineup__strip,
+.lineup__ticks {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.lineup__strip {
+  height: var(--lineup-strip-h);
+}
+
+.lineup__ticks {
+  height: var(--lineup-ticks-h);
+}
+
+.lineup__grid {
+  stroke: var(--c-grid);
+  stroke-width: var(--hair);
+}
+
+.lineup__grid--zero {
+  stroke: var(--c-hatch-muted);
+  stroke-dasharray: var(--dash-zero);
+}
+
+.lineup__band {
+  fill: var(--c-plate-cloud);
+}
+
+.lineup__median {
+  stroke: var(--c-text);
+  stroke-width: var(--rule);
+}
+
+.lineup__dot {
+  fill: var(--c-gold-bright);
+  stroke: var(--c-bg-darker);
+  stroke-width: var(--rule);
+}
+
+.lineup__dot--machine {
+  fill: var(--c-verdigris);
+}
+
+.lineup__tick {
+  fill: var(--c-text);
+  font-family: var(--f-text);
+  font-size: var(--t-label);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.lineup__axis {
+  padding: 0 var(--s-2);
+}
+
+.lineup__label--axis {
+  display: none;
+}
+
+.lineup__axis-label {
+  margin: var(--s-1) 0 0;
+  text-align: center;
+  color: var(--c-text);
+  font-size: var(--t-small);
+}
+
+.lineup__hint {
+  margin: var(--s-3) 0 0;
+  text-align: center;
+  color: var(--c-text);
+  font-size: var(--t-small);
+  font-style: italic;
+}
+
+@media (min-width: 768px) {
+  .lineup__row,
+  .lineup__axis {
+    grid-template-columns: var(--lineup-label-w) minmax(0, 1fr);
+    gap: var(--s-4);
+  }
+
+  .lineup__label--axis {
+    display: block;
+  }
+
+  .lineup__axis-label {
+    padding-left: calc(var(--lineup-label-w) + var(--s-4));
+  }
+}
+
+/* ---------- the certificate panel: a side sheet (>= 960 px), a bottom sheet below ---------- */
+
+.cert-panel {
+  position: fixed;
+  z-index: 45;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: min(var(--trace-max-h), calc(100vh - var(--header-h) - var(--s-4)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--c-bg-darker);
+  border-top: var(--hair) solid var(--c-gold-hair);
+  box-shadow: var(--shadow-stage);
+}
+
+.cert-panel__bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-4);
+  background: var(--c-bg-darker);
+  border-bottom: var(--hair) solid var(--c-gold-hair-faint);
+}
+
+.cert-panel__kicker {
+  margin: 0;
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.cert-panel__body {
+  padding: var(--s-4);
+}
+
+.cert-panel .certificate__heading:focus {
+  outline: none;
+}
+
+.cert-panel .certificate__heading:focus-visible {
+  outline: var(--focus-w) solid var(--c-gold-bright);
+  outline-offset: var(--focus-offset);
+}
+
+.cert-panel .certificate > .certificate__lines {
+  margin-top: var(--s-4);
+}
+
+@media (min-width: 960px) {
+  .cert-panel {
+    left: auto;
+    top: var(--header-h);
+    width: min(var(--trace-w), 100vw);
+    max-height: none;
+    border-top: 0;
+    border-left: var(--hair) solid var(--c-gold-hair);
+  }
+}
+
+:root[data-motion="full"] .cert-panel:not([hidden]) {
+  animation: cert-panel-up var(--d-medium) var(--ease-out);
+}
+
+@media (min-width: 960px) {
+  :root[data-motion="full"] .cert-panel:not([hidden]) {
+    animation-name: cert-panel-in;
+  }
+}
+
+@keyframes cert-panel-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes cert-panel-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
 /* ---------- the sealed test period (Req 3.2) ---------- */
 
 .sealed {

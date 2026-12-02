@@ -2543,3 +2543,62 @@ def test_committed_machine_matches_results(committed) -> None:
     assert "in-sample curve rises" in act3["assets"]["ETHUSDT"]["in_sample"]["note_text"]
     assert "Machine has not been built" not in committed["verdicts.json"].decode("utf-8")
 
+
+# =============================================================================== R28: the act-5 line-up
+
+
+def test_chance_band_uses_numpy_linear_quantiles() -> None:
+    # hand-computed: 0..100 in steps of 1, linear interpolation -> 5, 50, 95 exactly
+    b = export.chance_band(np.arange(101, dtype=float) / 100.0)
+    assert b["values"] == {"q05": 0.05, "q50": 0.5, "q95": 0.95}
+    assert b["display"] == {"q05": export.fmt_sharpe(0.05), "q50": export.fmt_sharpe(0.5), "q95": export.fmt_sharpe(0.95)}
+    # 4 values: position 0.05 * 3 = 0.15 -> 1 + 0.15 * (2 - 1) = 1.15; median 2.5; 0.95 * 3 = 2.85 -> 3.85
+    b = export.chance_band([4.0, 1.0, 3.0, 2.0])
+    assert b["values"] == {"q05": 1.15, "q50": 2.5, "q95": 3.85}
+    assert export.chance_band([]) is None
+
+
+@given(st.lists(finite, min_size=1, max_size=60))
+@settings(max_examples=60, deadline=None)
+def test_prop_chance_band_ordered(xs) -> None:
+    v = export.chance_band(xs)["values"]
+    assert v["q05"] <= v["q50"] <= v["q95"]
+
+
+def test_lineup_axis_holds_every_point_and_zero() -> None:
+    certs = [{"chance_band": {"q05": -0.61, "q50": 0.1, "q95": 0.72}, "dev_sharpe_value": 1.04},
+             {"chance_band": None, "dev_sharpe_value": None}]
+    ax = export.lineup_axis(certs)
+    assert (ax["min"], ax["max"]) == (-1.0, 1.5)
+    assert ax["ticks"] == [-1.0, -0.5, 0.0, 0.5, 1.0, 1.5] and len(ax["ticks_display"]) == 6
+    assert ax["label_text"] == "score for steady gains (Sharpe ratio)" and "linear" in ax["quantile_method"]
+    ax = export.lineup_axis([{"chance_band": {"q05": 0.2, "q50": 0.3, "q95": 0.4}, "dev_sharpe_value": 0.35}])
+    assert ax["min"] == 0.0 and ax["max"] == 0.5
+    assert export.lineup_axis([{"chance_band": None, "dev_sharpe_value": None}]) is None
+
+
+def test_committed_lineup_bands_match_reference(committed) -> None:
+    ver = json.loads(committed["verdicts.json"])
+    md = json.loads(MACHINE_DEV.read_bytes())
+    ref = {x["test_key"]: x for x in json.loads(REFERENCE.read_bytes())["verdicts"]}
+    fam = [c for c in ver["certificates"] if c["in_family"]]
+    assert len(fam) == 12 and [c["test_key"] for c in fam] == ver["family"]["keys"]
+    ax = ver["lineup_axis"]
+    for c in ver["certificates"]:
+        if not c["in_family"] or c["untestable"]:
+            assert c["chance_band"] is None and c["chance_band_display"] is None and c["dev_sharpe_value"] is None
+            continue
+        if c["oracle"] == "machine":
+            x = md["machine"][c["asset"]]["verdicts"][c["mode"]]
+            null, sharpe = x["null"]["sharpes"], ref[c["test_key"]]["dev"]["sharpe"]
+        else:
+            null, sharpe = ref[c["test_key"]]["null"]["sharpes"], ref[c["test_key"]]["dev"]["sharpe"]
+        want = np.quantile(np.asarray(null, dtype=float), [0.05, 0.5, 0.95], method="linear")
+        b = c["chance_band"]
+        assert [b["q05"], b["q50"], b["q95"]] == [export.q(float(w), 3) for w in want]
+        assert c["chance_band_display"] == {k: export.fmt_sharpe(float(w)) for k, w in zip(("q05", "q50", "q95"), want)}
+        # the band's median is the certificate's own "middle fake" line; the dot is its own Sharpe line
+        assert c["chance_band_display"]["q50"] == c["lines"]["chance_median"]
+        assert c["dev_sharpe_value"] == export.q(sharpe, 3) and export.fmt_sharpe(sharpe) == c["lines"]["dev_sharpe"]
+        assert ax["min"] <= b["q05"] <= b["q95"] <= ax["max"] and ax["min"] <= c["dev_sharpe_value"] <= ax["max"]
+

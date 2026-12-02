@@ -103,3 +103,15 @@ tests. Every prompt names the other run's files as off limits.
 
 **Round 3 totals:** design 7 invocations / about 757 credits (budget 15 / 900); Machine 6 / about 424 (10 / 600);
 Vigil 1 / about 36 (6 / 400); together 14 invocations, about 1217 credits (ceiling about 2400).
+
+### After the pause (2026-12-02, from 10:48)
+
+The orchestrator's scratchpad (Kiro runner scripts and logs) was wiped while the laptop was away, so the first two
+launches after the pause silently never started; caught after 40 minutes by the missing logs, the scripts were
+recreated and both runs relaunched. No credits were spent by the failed launches. The design track may borrow the
+Machine track's unused credits (owner, via the main session).
+
+| # | Run | Kiro feature | Prompt gist | What Kiro got wrong / how it was caught |
+|---|---|---|---|---|
+| d01 | act-5 line-up + narrator box | Spec (app, export), custom agent | Replace the scattered certificate cards with one line-up chart (12 rows, Chance band 5–95 % with median tick, gold/verdigris dot, row → side panel/bottom sheet with the certificate, focus returns); the narrator box must never cover content, with a failing screenshot check. | Kiro put the band quantiles in the export (numpy linear, tested against the stored nulls) instead of the browser, and added a guard that falls back to the card grid if the data is invalid. It made opening the certificate panel close the trace panel so only one is open. It extended the screenshot check to 33 scroll positions per width and the axe scan to the open panel. It said its row → panel unit test uses a hand-written DOM stand-in (no browser library without approval) and that the same flow passes in real Chromium. |
+| v02 | Vigil core, tasks 0–8 | Spec (tasks, test-first), custom agent | Reuse market.py's download functions (no steering change), no unseal anywhere, stub the pre-live loader. | Kiro found the prompt's premise false: market.py has no downloader (the lab's data came by scp) and its own test forbids any URL in it, so it reverted its helpers and shipped `fetch` with an injected transport only; a real downloader needs the owner's steering approval. Its tamper property test found a gap in the plain hash chain (deleting the last entries leaves a valid shorter chain) and it added a tip check against the published index. The engine prefix-stability gate passed. |

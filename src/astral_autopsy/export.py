@@ -1895,8 +1895,10 @@ def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, An
     )
     d = fmt_detection(value) if value is not None else None
     bar = None
+    band = None
     if v.in_family and not untestable and int(v.n_null) > 0:
         bar = holm_bar_sharpe(v.null.sharpes, m, inputs.dev_report.family.alpha)
+        band = chance_band(v.null.sharpes)
     texts["detection"] = detection_text(kind, d=d or "", n_active=fmt_int(int(det.n_active)), m=fmt_int(m))
     texts["short"] = short_text(
         in_family=bool(v.in_family), untestable=untestable, exhaustive=v.null.method == "circular_shift_exhaustive",
@@ -1910,6 +1912,9 @@ def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, An
         "untestable": untestable, "holm_pass": None if v.holm_pass is None else bool(v.holm_pass), "alive": None,
         "holm_bar_sharpe": q(bar, 3) if bar is not None else None,
         "holm_bar_sharpe_display": fmt_sharpe(bar) if bar is not None else None,
+        "dev_sharpe_value": q(float(v.dev["sharpe"]), 3) if band is not None else None,
+        "chance_band": band["values"] if band is not None else None,
+        "chance_band_display": band["display"] if band is not None else None,
         "lines": {"dev_sharpe": S, "chance_median": med, "p": p, "p_holm": p_holm, "m": fmt_int(m),
                   "detection": d, "detection_kind": kind},
         "texts": texts,
@@ -1997,6 +2002,53 @@ def holm_bar_sharpe(null_sharpes: Sequence[float] | np.ndarray, m: int, alpha: f
     return bar
 
 
+# The act-5 line-up (export R28): the Chance band of each in-family Test and one shared axis.
+BAND_QUANTILES: tuple[tuple[str, float], ...] = (("q05", 0.05), ("q50", 0.50), ("q95", 0.95))
+BAND_QUANTILE_METHOD = "linear"  # numpy.quantile's default (Hyndman and Fan type 7)
+LINEUP_TICK_STEP = 0.5
+
+
+def chance_band(null_sharpes: Sequence[float] | np.ndarray) -> dict[str, dict[str, Any]] | None:
+    """The 5th, 50th and 95th percentile of a Test's stored null Sharpe values (R28).
+
+    Computed with ``numpy.quantile(..., method="linear")`` on the full-precision null, then rounded to 3 decimals
+    (``values``) and formatted as Sharpe Display strings (``display``). The q50 equals the null median that the
+    certificate's ``lines.chance_median`` shows. Returns None for an empty null.
+    """
+    vals = np.asarray(null_sharpes, dtype=np.float64)
+    if vals.size == 0:
+        return None
+    qs = np.quantile(vals, [p for _, p in BAND_QUANTILES], method=BAND_QUANTILE_METHOD)
+    values = {name: q(float(x), 3) for (name, _), x in zip(BAND_QUANTILES, qs)}
+    display = {name: fmt_sharpe(float(x)) for (name, _), x in zip(BAND_QUANTILES, qs)}
+    return {"values": values, "display": display}
+
+
+def lineup_axis(certs: Sequence[Mapping[str, Any]], step: float = LINEUP_TICK_STEP) -> dict[str, Any] | None:
+    """One shared Sharpe axis for the line-up (R28): every band end and every real Sharpe of the in-family
+    certificates, and zero, widened outward to a multiple of ``step``; ticks at every ``step``."""
+    pts = [0.0]
+    for c in certs:
+        if c.get("chance_band") is None or c.get("dev_sharpe_value") is None:
+            continue
+        pts += [float(c["chance_band"]["q05"]), float(c["chance_band"]["q95"]), float(c["dev_sharpe_value"])]
+    if len(pts) == 1:
+        return None
+    st = Fraction(str(step))
+    lo = Fraction(math.floor(Fraction(str(min(pts))) / st)) * st
+    hi = Fraction(math.ceil(Fraction(str(max(pts))) / st)) * st
+    if lo == hi:
+        lo, hi = lo - st, hi + st
+    n = int((hi - lo) / st)
+    ticks = [float(lo + i * st) for i in range(n + 1)]
+    return {
+        "min": float(lo), "max": float(hi), "min_display": fmt_sharpe(float(lo)), "max_display": fmt_sharpe(float(hi)),
+        "ticks": [q(t, 3) for t in ticks], "ticks_display": [fmt_sharpe(t) for t in ticks],
+        "label_text": "score for steady gains (Sharpe ratio)",
+        "quantile_method": "numpy.quantile, method \"linear\" (type 7), on the full-precision null Sharpe values",
+    }
+
+
 def _ordered_verdicts(inputs: BuildInputs) -> list[report.Verdict]:
     """Family members in Family order, then the descriptive Astrologer Tests (rule file, asset, mode order),
     then the descriptive Machine Tests (asset, mode order)."""
@@ -2069,6 +2121,7 @@ def _verdicts_payload(inputs: BuildInputs) -> dict[str, Any]:
         "oracle_summary_text": texts,
         "oracle_summary_display": displays,
         "oracle_summary_counts": counts,
+        "lineup_axis": lineup_axis([c for c in certs if c["in_family"]]),
         "certificates": certs,
     }
 

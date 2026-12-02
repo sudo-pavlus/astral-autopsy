@@ -11,6 +11,7 @@ import { assetPlain, certificateGroups, chancePathFor, parseTestKey } from "../d
 import type { Certificate, VerdictsFile } from "../data/types";
 import type { Store } from "../state";
 import { renderCertificate } from "../components/certificate";
+import { renderLineup } from "../components/lineup";
 import { createMethodPlate } from "../components/method-plate";
 import { more } from "../components/more";
 import { detectionScene } from "../components/plate-detection";
@@ -171,6 +172,9 @@ function render(v: VerdictsFile): void {
   const mount = byId("autopsy-certificates");
   const groups: HTMLElement[] = [];
 
+  const lineup = renderLineup(v);
+  if (lineup) groups.push(lineup);
+  else {
   const astro = el(
     "section",
     { class: "cert-group", "aria-labelledby": "cert-astrologer-title" },
@@ -199,6 +203,7 @@ function render(v: VerdictsFile): void {
           ),
     ),
   );
+  }
 
   if (g.descriptive.length > 0) {
     groups.push(

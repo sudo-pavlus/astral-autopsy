@@ -249,7 +249,8 @@
   --step-gap: 70vh;
   --step-lead-in: 20vh;
   --step-tail: 60vh;
-  --header-h: 3.5rem;
+  --header-row-h: 3.5rem;           /* the header's own row (brand, contents, toggles) */
+  --header-h: var(--header-row-h);  /* the whole sticky header; phones add the narrator's row (sound.css) */
   --page-max: 90rem;
   --plate-max: 46rem;
   --toc-w: 22rem;
@@ -275,6 +276,9 @@
   --trace-max-h: 80vh;
   --trace-wheel: 14rem;
   --cert-min: 20rem;
+  --lineup-label-w: 15rem;          /* act 5: the line-up's label column on wide screens */
+  --lineup-strip-h: 2rem;           /* one row's drawing */
+  --lineup-ticks-h: 1.5rem;
   --caveat-max-h: 5.2em;
   --emblem: 7.5rem;
   --cert-band: 0.375rem;
@@ -283,7 +287,7 @@
   --plate-band-hair: 1px;
   /* sound: the speaker drawn in the header toggle, and the narrator's bar (docked in the header row when wide) */
   --icon-speaker: 0.875rem;
-  --narrator-pad-bottom: 9rem;      /* room at the page end while the narrator's bar is shown */
+  --narrator-row-h: 3.75rem;        /* phones: the narrator's row under the header row (two caption lines) */
 
   /* ---------- Lines, radius, elevation ---------- */
   --hair: 1px;

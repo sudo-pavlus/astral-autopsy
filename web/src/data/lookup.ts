@@ -6,12 +6,14 @@
  * (a Rendering operation in the Glossary of the app requirements).
  */
 import { addDays, dayIndex } from "./dates";
+import { checkBand, type CheckedBand } from "./guards";
 import type {
   Asset,
   Availability,
   BuyAndHold,
   Certificate,
   LeverageKey,
+  LineupAxis,
   Manifest,
   MarketFile,
   Mode,
@@ -205,6 +207,36 @@ export function certificateGroups(v: Pick<VerdictsFile, "certificates" | "convic
     descriptive: v.certificates.filter((c) => !c.in_family),
     conviction: v.conviction_certificates ?? [],
   };
+}
+
+export interface LineupRow {
+  cert: Certificate;
+  /** "The Machine" for the Machine, else the rule's name */
+  name: string;
+  coin: string;
+  band: CheckedBand | null;
+}
+
+/**
+ * The act-5 line-up (export R28): one row per in-family certificate in Family order, the
+ * Astrologer's rows first, then the Machine's (both keep file order). The band is the exported
+ * one, checked by `checkBand`; nothing is ranked or sorted by value.
+ */
+export function lineupRows(v: Pick<VerdictsFile, "certificates" | "conviction_certificates">): { astrologer: LineupRow[]; machine: LineupRow[] } {
+  const g = certificateGroups(v);
+  const row = (c: Certificate): LineupRow => ({
+    cert: c,
+    name: c.oracle === "machine" ? "The Machine" : c.rule_name || c.rule_id,
+    coin: assetPlain(c.asset),
+    band: checkBand(c),
+  });
+  return { astrologer: g.astrologer.map(row), machine: g.machine.map(row) };
+}
+
+/** Position of a Sharpe value on the line-up's axis, as a percentage of its width, clamped to [0, 100]. */
+export function axisPercent(axis: Pick<LineupAxis, "min" | "max">, x: number): number {
+  const p = ((x - axis.min) / (axis.max - axis.min)) * 100;
+  return Math.min(100, Math.max(0, Math.round(p * 100) / 100));
 }
 
 /** Plain words for the engine's exit reasons (labels, not results). */

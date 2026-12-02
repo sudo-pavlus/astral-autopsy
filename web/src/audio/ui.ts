@@ -161,7 +161,7 @@ export function initSound(store: Store): void {
     { threshold: 0.5 },
   );
   const watch = (root: ParentNode): void => {
-    root.querySelectorAll(".certificate").forEach((c) => certIo.observe(c));
+    root.querySelectorAll(".certificate, .lineup__rows").forEach((c) => certIo.observe(c));
   };
   const certs = document.getElementById("autopsy-certificates");
   if (certs) {

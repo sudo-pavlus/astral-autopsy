@@ -724,9 +724,17 @@ function holmBar(sharpes) {
   return bar;
 }
 
+// export R28 (fixture version): the Chance band of an in-family certificate. A synthetic band around
+// the fixture's median, so the line-up has the export's shape; q50 is the certificate's own median.
+function fixtureBand(c) {
+  const v = { q05: round(c.med - 0.62, 3), q50: round(c.med, 3), q95: round(c.med + 0.64, 3) };
+  return { values: v, display: { q05: fmtNum(v.q05, 2), q50: fmtNum(v.q50, 2), q95: fmtNum(v.q95, 2) } };
+}
+
 function cert(testKey, c, extra) {
   const [oracle, rule_id, asset, mode] = testKey.split("|");
   const inFamily = extra.in_family ?? true;
+  const band = inFamily ? fixtureBand(c) : null;
   const status = extra.status ?? "dev_fail";
   const d = 0.0061;
   const p = fmtP(c.k, N_NULL);
@@ -746,6 +754,9 @@ function cert(testKey, c, extra) {
     test_key: testKey, oracle, rule_id, rule_name: RULE_NAME[rule_id], asset, mode, leverage: 1, question: "direction", in_family: inFamily,
     status, untestable: false, holm_pass: inFamily ? false : null, alive: null,
     holm_bar_sharpe: bar === null ? null : round(bar, 3), holm_bar_sharpe_display: bar === null ? null : fmtNum(bar, 2),
+    dev_sharpe_value: band ? round(c.real, 3) : null,
+    chance_band: band ? band.values : null,
+    chance_band_display: band ? band.display : null,
     lines: { dev_sharpe: c.S, chance_median: fmtNum(c.med, 2), p, p_holm: inFamily ? fmtP4(pHolm) : null, m: String(M), detection: fmtDetection(d), detection_kind: "permutation" },
     texts: {
       ...texts,
@@ -825,6 +836,12 @@ write("verdicts.json", "astral-autopsy/verdicts", {
   oracle_summary_display: {
     astrologer: { min_p_raw_display: minRawP, min_p_holm_display: fmtP4(minHolm) },
     machine: { min_p_raw_display: minMacP, min_p_holm_display: fmtP4(minMacHolm) },
+  },
+  lineup_axis: {
+    min: -1, max: 1, min_display: fmtNum(-1, 2), max_display: fmtNum(1, 2),
+    ticks: [-1, -0.5, 0, 0.5, 1], ticks_display: [-1, -0.5, 0, 0.5, 1].map((t) => fmtNum(t, 2)),
+    label_text: "score for steady gains (Sharpe ratio)",
+    quantile_method: "fixture: synthetic bands, not quantiles",
   },
   certificates: [
     cert(familyKeys[0], cWaxF, { p_holm: holm[0] }),

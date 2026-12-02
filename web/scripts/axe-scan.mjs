@@ -17,14 +17,29 @@ for (const vp of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
   const h = await page.evaluate(() => document.body.scrollHeight);
   for (let y = 0; y < h; y += vp.height) { await page.mouse.wheel(0, vp.height); await page.waitForTimeout(250); }
   await page.waitForTimeout(1000);
+  await page.evaluate(() => document.getElementById("autopsy")?.scrollIntoView());
+  await page.waitForSelector("#lineup .lineup__row", { timeout: 10000 }).catch(() => console.log(`[${vp.width}] the line-up did not load`));
   await page.addScriptTag({ content: axeSource });
-  const res = await page.evaluate(async () => await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }));
-  for (const v of res.violations) {
-    total += v.nodes.length;
-    console.log(`[${vp.width}] ${v.impact} ${v.id}: ${v.help} (${v.nodes.length})`);
-    for (const n of v.nodes.slice(0, 3)) console.log(`    ${n.target.join(" ")} — ${n.failureSummary?.split("\n")[1] ?? ""}`);
-  }
-  console.log(`[${vp.width}] ${res.violations.length} rules violated, ${res.passes.length} rules passed`);
+  const scan = async (label) => {
+    const res = await page.evaluate(async () => await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }));
+    for (const v of res.violations) {
+      total += v.nodes.length;
+      console.log(`[${vp.width}${label}] ${v.impact} ${v.id}: ${v.help} (${v.nodes.length})`);
+      for (const n of v.nodes.slice(0, 3)) console.log(`    ${n.target.join(" ")} — ${n.failureSummary?.split("\n")[1] ?? ""}`);
+    }
+    console.log(`[${vp.width}${label}] ${res.violations.length} rules violated, ${res.passes.length} rules passed`);
+  };
+  await scan("");
+  // the act-5 certificate panel, open (a line-up row clicked); act 5 loads when it comes near
+  await page.evaluate(() => document.getElementById("autopsy")?.scrollIntoView());
+  await page.waitForSelector("#lineup .lineup__row", { timeout: 10000 }).catch(() => {});
+  const row = await page.$("#lineup .lineup__row");
+  if (row) {
+    await row.scrollIntoViewIfNeeded();
+    await row.click();
+    await page.waitForTimeout(300);
+    await scan(" panel open");
+  } else console.log(`[${vp.width}] no line-up row to open`);
   await page.close();
 }
 await browser.close();

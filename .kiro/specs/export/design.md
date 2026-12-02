@@ -553,3 +553,13 @@ What makes it hard: stars come in J2000 equatorial coordinates (RA in −180..18
 - **Seal.** The chart's `bodies.start_day` must equal the period start and every `lat10` series must have `n_days` values; the licence text is scanned for test-period dates.
 - **Budget.** First real export: 74 160 B raw, 14 894 B gzip → 91 KB / 19 KB. Licence 1 480 B → 2 KB / 1 KB.
 - **Measured.** 1461 days × 9 bodies of latitudes plus the star conversion take about 1 s of the export.
+
+## R28: the act-5 line-up (`verdicts.json`, design fix of 2026-12)
+
+Act 5 shows the pre-registered family as one chart: a row per family test, Chance's band (5th to 95th percentile, median tick) and the test's own development Sharpe as a dot, on one shared axis. The site only places exported numbers on that axis.
+
+- **Fields, per in-family testable certificate:** `dev_sharpe_value` (`q(dev.sharpe, 3)`), `chance_band = {q05, q50, q95}` (`q(…, 3)`), `chance_band_display = {q05, q50, q95}` (`fmt_sharpe`). Descriptive, untestable or empty-null certificates carry `null` in all three.
+- **Quantile method:** `numpy.quantile(null.sharpes, [0.05, 0.5, 0.95], method="linear")` (Hyndman and Fan type 7, numpy's default) on the full-precision stored null Sharpe values of the test (the report's for the Astrologer, the Machine results file's for the Machine), not on the 3-decimal values in the Chance files. q50 is the null median, so `chance_band_display.q50 == lines.chance_median`.
+- **Axis:** top-level `lineup_axis = {min, max, min_display, max_display, ticks, ticks_display, label_text, quantile_method}`. `min`/`max` hold every in-family q05, q95, dot and 0, widened outward to a multiple of 0.5 (exact `Fraction` arithmetic); ticks every 0.5. `null` when no in-family certificate has a band.
+- **Unchanged:** no other field, file or `build_id` changes; the reference gate is untouched (the new fields derive from the same stored nulls).
+- **Tests:** `test_chance_band_uses_numpy_linear_quantiles` (hand-computed cases), `test_prop_chance_band_ordered`, `test_lineup_axis_holds_every_point_and_zero`, `test_committed_lineup_bands_match_reference` (every committed band equals numpy on the Reference report's / Machine results' nulls, q50 equals the certificate's median line, everything inside the axis).

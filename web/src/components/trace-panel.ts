@@ -13,6 +13,7 @@ import type { LeverageKey, RuleEntry, RunFile, SkyEventEntry, SkyIndex, Trade } 
 import { skyLabel } from "../data/sky-frames";
 import type { SkySource } from "../data/sky-source";
 import { createSkyMap } from "./sky-map";
+import { claimPanel, registerPanel } from "./panels";
 
 export interface TraceContext {
   run: RunFile;
@@ -57,6 +58,13 @@ function ensure(): PanelDom {
   });
   document.body.append(root);
   dom = { root, title, body };
+  registerPanel("trace", () => {
+    if (!dom || dom.root.hidden) return;
+    dom.root.hidden = true;
+    document.documentElement.classList.remove("has-trace");
+    opener = null;
+    openTradeId = null;
+  });
   return dom;
 }
 
@@ -163,6 +171,7 @@ export function openTrace(trade: Trade, ctx: TraceContext, from: HTMLElement): v
     section("The séance", el("blockquote", { class: "trace__seance" }, el("p", {}, trade.seance_text))),
   );
   d.root.hidden = false;
+  claimPanel("trace");
   document.documentElement.classList.add("has-trace");
   d.body.scrollTop = 0;
   d.title.focus();

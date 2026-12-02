@@ -385,10 +385,36 @@ export interface Certificate {
   /** export Req 19.3: the lowest Chance Sharpe that would clear the first Holm step; null outside the Family. */
   holm_bar_sharpe?: number | null;
   holm_bar_sharpe_display?: string | null;
+  /** export R28: the Test's development Sharpe as a number (3 decimals), in-family testable only. */
+  dev_sharpe_value?: number | null;
+  /** export R28: 5th, 50th and 95th percentile of the Test's null Sharpe values (numpy linear). */
+  chance_band?: ChanceBand | null;
+  chance_band_display?: ChanceBandDisplay | null;
   lines: CertificateLines;
   texts: CertificateTexts;
   notes: CertificateNotes;
   test: TestBlock;
+}
+export interface ChanceBand {
+  q05: number;
+  q50: number;
+  q95: number;
+}
+export interface ChanceBandDisplay {
+  q05: string;
+  q50: string;
+  q95: string;
+}
+/** export R28: one shared Sharpe axis for the act-5 line-up. */
+export interface LineupAxis {
+  min: number;
+  max: number;
+  min_display: string;
+  max_display: string;
+  ticks: number[];
+  ticks_display: string[];
+  label_text: string;
+  quantile_method: string;
 }
 export interface Family {
   keys: string[];
@@ -430,6 +456,7 @@ export interface VerdictsFile extends Envelope<"astral-autopsy/verdicts"> {
   family: Family;
   oracle_summary_text: Record<string, string | null>;
   oracle_summary_display?: Record<string, OracleSummaryDisplay>;
+  lineup_axis?: LineupAxis | null;
   certificates: Certificate[];
   conviction_certificates?: Certificate[];
 }

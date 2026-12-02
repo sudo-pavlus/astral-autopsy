@@ -72,7 +72,14 @@ function intText(v: number | null | undefined): string | null {
   return typeof v === "number" && Number.isInteger(v) ? String(v) : null;
 }
 
-export function renderCertificate(c: Certificate): HTMLElement {
+export interface CertificateOptions {
+  /** the panel's heading takes focus: an h2 with this id and tabindex -1 */
+  headingId?: string;
+  /** show the p-values and the detection limit on the plate, not only behind the expand */
+  linesOutside?: boolean;
+}
+
+export function renderCertificate(c: Certificate, opts: CertificateOptions = {}): HTMLElement {
   const t = c.texts;
   const l = c.lines;
   const tone = TONE[c.status] ?? "plain";
@@ -113,13 +120,16 @@ export function renderCertificate(c: Certificate): HTMLElement {
       ? el("ul", { class: "certificate__warnings", "aria-label": "Warnings" }, ...n.warnings.map((w) => el("li", {}, w)))
       : el("p", { class: "certificate__no-warnings" }, "No warnings.");
 
+  const heading = opts.headingId
+    ? el("h2", { class: "certificate__heading", id: opts.headingId, tabindex: -1 }, c.rule_name || c.rule_id)
+    : el("h4", { class: "certificate__heading" }, c.rule_name || c.rule_id);
   return el(
     "article",
     { class: `certificate certificate--${tone}`, "data-test-key": c.test_key },
     el(
       "header",
       { class: "certificate__head" },
-      el("h4", { class: "certificate__heading" }, c.rule_name || c.rule_id),
+      heading,
       el("p", { class: "certificate__meta" }, `${assetName(c.asset)} · ${modePlain(c.mode)}`),
     ),
     el(
@@ -130,13 +140,14 @@ export function renderCertificate(c: Certificate): HTMLElement {
     ),
     figures,
     el("p", { class: "certificate__short" }, t.short ?? t.rank ?? ""),
+    opts.linesOutside ? lines : null,
     more(
       "The details",
       el("p", { class: "certificate__kind" }, c.in_family ? "In the pre-registered family" : "Not in the pre-registered family"),
       el("p", { class: "certificate__full-heading" }, t.heading ?? c.test_key),
       el("p", { class: "certificate__meta" }, `${c.rule_id} · ${assetName(c.asset)} · ${c.mode} · ${c.leverage}x · ${c.question}`),
       t.verdict ? el("p", { class: "certificate__text certificate__verdict" }, t.verdict) : null,
-      lines,
+      opts.linesOutside ? null : lines,
       t.detection ? el("p", { class: "certificate__text certificate__detection" }, t.detection) : null,
       t.rank ? el("p", { class: "certificate__text certificate__rank" }, t.rank) : null,
       el("div", { class: "certificate__test" }, testBlockView(c.test)),

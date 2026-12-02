@@ -2,8 +2,9 @@
  * Sound: the header toggle (same look as the Motion toggle, with a drawn speaker) and the
  * narrator's bar with captions, Skip and Replay. Values come from tokens.css only.
  *
- * On phones the bar is fixed at the bottom under the sticky Stage (full width); on wide screens it
- * is docked in the header row between the brand and the menus, so it never covers text or charts.
+ * On phones the bar is a second row of the sticky header (the header grows by its height); on wide
+ * screens it is docked in the header row between the brand and the menus. Either way it lies only
+ * inside the header, so it never covers text or charts (shoot.mjs checks this in every act).
  */
 
 .no-js .sound-toggle {
@@ -55,19 +56,31 @@
 
 /* ---------- the narrator's bar ---------- */
 
+/* Phones and tablets: a second row of the sticky header. The header grows by that row
+   (--header-h), so the sticky Stage, anchors and panels all start below the bar: it can
+   only lie over what the header already hides, never over a card, plate, chart or Stage. */
 .narrator {
-  position: fixed;
-  z-index: 60;
+  position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
+  height: var(--narrator-row-h);
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  padding: var(--s-2) var(--s-3);
+  padding: var(--s-1) var(--s-3);
   background: var(--c-bg-darker);
-  border-top: var(--hair) solid var(--c-gold-hair);
-  box-shadow: var(--shadow-stage);
+  border-top: var(--hair) solid var(--c-gold-hair-faint);
+}
+
+@media (max-width: 959px) {
+  :root[data-narrator="on"] {
+    --header-h: calc(var(--header-row-h) + var(--narrator-row-h));
+  }
+
+  :root[data-narrator="on"] .masthead {
+    padding-bottom: var(--narrator-row-h);
+  }
 }
 
 .narrator__who {
@@ -129,16 +142,8 @@
   border-bottom: calc(var(--icon-play) * 0.6) solid transparent;
 }
 
-/* room at the end of the page, so the bar never hides the closing disclaimer (phones only:
-   on wide screens the bar is docked in the header row) */
 @media (max-width: 959px) {
-  :root[data-narrator="on"] body {
-    padding-bottom: var(--narrator-pad-bottom);
-  }
-}
-
-@media (max-width: 959px) {
-  /* one compact row: the caption, then two icon buttons (their words stay for screen readers) */
+  /* one compact row: the caption (two lines at most), then two icon buttons (their words stay for screen readers) */
   .narrator {
     gap: var(--s-2);
     padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
@@ -169,6 +174,10 @@
   .narrator__caption {
     font-size: var(--t-small);
     line-height: var(--lh-lead);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 }
 

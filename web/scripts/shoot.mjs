@@ -246,7 +246,117 @@ for (const vp of viewports) {
     const cap2 = await spage.evaluate(() => `${document.getElementById("narrator").dataset.status}: "${document.getElementById("narrator-caption").textContent}"`);
     plateSizes.push(`[${vp.width}] sound in act II: ${cap2}`);
     await spage.screenshot({ path: path.join(dir, "sound-astrologer.png") });
+    // Every act with the narrator showing: at each Step, act top and act-5 element, the bar's box must
+    // not intersect any visible card, plate, certificate, line-up, panel or Stage. A part of an element
+    // that has scrolled under the sticky header is hidden by the header and does not count; the bar
+    // itself must lie inside the header (it is chrome, never a layer over the page).
+    const COVER = ".step, .plate, .method-plate, .certificate, .lineup, .lineup__row, .cert-panel, .trace, .stage";
+    const checkBar = async (where) => {
+      const r = await spage.evaluate((sel) => {
+        const b = document.getElementById("narrator");
+        if (b.hidden) return { hidden: true };
+        const q = b.getBoundingClientRect();
+        const head = document.querySelector(".masthead").getBoundingClientRect();
+        const inside = q.top >= head.top - 0.5 && q.bottom <= head.bottom + 0.5 && q.left >= head.left - 0.5 && q.right <= head.right + 0.5;
+        const hits = [];
+        for (const e of document.querySelectorAll(sel)) {
+          if (e.closest("[hidden]")) continue;
+          const s = e.getBoundingClientRect();
+          if (s.width === 0 || s.height === 0) continue;
+          const top = getComputedStyle(e).position === "fixed" ? s.top : Math.max(s.top, head.bottom);
+          if (top >= s.bottom) continue;
+          if (s.right > q.left && s.left < q.right && s.bottom > q.top && top < q.bottom) {
+            hits.push(`${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}.${String(e.className).split(" ")[0]}`);
+          }
+        }
+        return { hidden: false, inside, hits: hits.slice(0, 4) };
+      }, COVER);
+      if (r.hidden) problems.push(`[${vp.width} sound] ${where}: the narrator's bar is hidden`);
+      else {
+        if (!r.inside) problems.push(`[${vp.width} sound] ${where}: the narrator's bar lies outside the header`);
+        if (r.hits.length) problems.push(`[${vp.width} sound] ${where}: the narrator's bar covers ${r.hits.join(", ")}`);
+      }
+      return r;
+    };
+    let checks = 0;
+    const sections = await spage.evaluate(() => [...document.querySelectorAll("main > section[id]")].map((s) => ({ id: s.id, steps: s.querySelectorAll("[data-step]").length })));
+    for (const sec of sections) {
+      for (let i = -1; i < sec.steps; i++) {
+        const yy = await spage.evaluate(({ id, i }) => {
+          const s = document.getElementById(id);
+          const e = i < 0 ? s : s.querySelectorAll("[data-step]")[i];
+          return e.getBoundingClientRect().top + scrollY - (i < 0 ? 0 : innerHeight * 0.35);
+        }, { id: sec.id, i });
+        const cur = await spage.evaluate(() => scrollY);
+        await spage.mouse.wheel(0, yy - cur);
+        await spage.waitForTimeout(500);
+        await checkBar(`${sec.id} ${i < 0 ? "top" : `Step ${i}`}`);
+        checks++;
+      }
+    }
+    // act 5: the line-up row by row, then with a certificate panel open
+    const nRows = await spage.evaluate(() => document.querySelectorAll("#lineup .lineup__row").length);
+    for (let i = 0; i < nRows; i += 3) {
+      await spage.evaluate((k) => document.querySelectorAll("#lineup .lineup__row")[k].scrollIntoView({ block: "center" }), i);
+      await spage.waitForTimeout(300);
+      await checkBar(`line-up row ${i}`);
+      checks++;
+    }
+    if (nRows > 0) {
+      await spage.click("#lineup .lineup__row >> nth=1");
+      await spage.waitForTimeout(600);
+      await checkBar("certificate panel open");
+      checks++;
+      await spage.screenshot({ path: path.join(dir, "sound-panel.png") });
+      await spage.keyboard.press("Escape");
+    }
+    await spage.evaluate(() => document.getElementById("autopsy").scrollIntoView());
+    await spage.waitForTimeout(800);
+    await spage.screenshot({ path: path.join(dir, "sound-autopsy.png") });
+    plateSizes.push(`[${vp.width}] sound: narrator overlap checked at ${checks} scroll positions`);
     await spage.close();
+  }
+  // Act 5's line-up: the chart, a row's certificate panel (focus on its heading), Escape back to the row.
+  if (!only || only.includes("lineup")) {
+    const lpage = await browser.newPage({ viewport: vp, deviceScaleFactor: 1 });
+    lpage.on("pageerror", (e) => problems.push(`[${vp.width} lineup] pageerror: ${e.message}`));
+    lpage.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`[${vp.width} lineup] console ${m.type()}: ${m.text()}`); });
+    await lpage.goto(url, { waitUntil: "networkidle" });
+    const yl = await lpage.evaluate(() => document.getElementById("autopsy").getBoundingClientRect().top + scrollY);
+    await lpage.mouse.move(vp.width / 2, vp.height / 2);
+    await lpage.mouse.wheel(0, yl);
+    await lpage.waitForTimeout(1500);
+    const n = await lpage.evaluate(() => document.querySelectorAll("#lineup .lineup__row").length);
+    if (n === 0) problems.push(`[${vp.width} lineup] no line-up rows`);
+    else {
+      await lpage.evaluate(() => document.getElementById("lineup").scrollIntoView({ block: "start" }));
+      await lpage.waitForTimeout(400);
+      await lpage.screenshot({ path: path.join(dir, "lineup.png") });
+      await lpage.evaluate(() => document.querySelector("#lineup .lineup__chart").scrollIntoView({ block: "center" }));
+      await lpage.waitForTimeout(400);
+      await lpage.screenshot({ path: path.join(dir, "lineup-chart.png") });
+      await lpage.focus("#lineup .lineup__row >> nth=2");
+      await lpage.keyboard.press("Enter");
+      await lpage.waitForTimeout(700);
+      const st = await lpage.evaluate(() => {
+        const p = document.getElementById("cert-panel");
+        const r = p?.getBoundingClientRect();
+        return { open: !!p && !p.hidden, focus: document.activeElement?.id ?? "", r: r ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null, head: document.querySelector(".masthead").getBoundingClientRect().bottom };
+      });
+      if (!st.open) problems.push(`[${vp.width} lineup] Enter on a row did not open the certificate panel`);
+      else {
+        if (st.focus !== "cert-panel-title") problems.push(`[${vp.width} lineup] the panel's heading did not take focus (focus on "${st.focus}")`);
+        if (st.r.right > vp.width + 0.5 || st.r.left < -0.5 || st.r.bottom > vp.height + 0.5 || st.r.top < st.head - 0.5) problems.push(`[${vp.width} lineup] the panel leaves the viewport or runs under the header`);
+      }
+      await lpage.screenshot({ path: path.join(dir, "lineup-panel.png") });
+      await lpage.keyboard.press("Escape");
+      await lpage.waitForTimeout(300);
+      const back = await lpage.evaluate(() => ({ open: !document.getElementById("cert-panel").hidden, row: document.activeElement === document.querySelectorAll("#lineup .lineup__row")[2] }));
+      if (back.open) problems.push(`[${vp.width} lineup] Escape did not close the panel`);
+      if (!back.row) problems.push(`[${vp.width} lineup] focus did not return to the row after Escape`);
+      plateSizes.push(`[${vp.width}] line-up: ${n} rows, panel ${st.open ? "opened" : "missing"}, focus ${st.focus}`);
+    }
+    await lpage.close();
   }
   // "Why did the bot trade?": play act II to its end, click one trade marker and shoot the open
   // panel twice: at its top, and scrolled to the sky event with its small sky map.

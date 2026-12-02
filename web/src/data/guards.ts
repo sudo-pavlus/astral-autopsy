@@ -2,7 +2,7 @@
  * Checks applied to every loaded Data file before any number from it is rendered
  * (Req 2.3, 2.4, 2.7, 3.1). Pure functions, unit-tested.
  */
-import { SUPPORTED, type SchemaMap, type SchemaName, type TestBlock } from "./types";
+import { SUPPORTED, type ChanceBand, type ChanceBandDisplay, type LineupAxis, type SchemaMap, type SchemaName, type TestBlock } from "./types";
 
 export type DataErrorKind = "network" | "parse" | "schema" | "version" | "build_id" | "shape" | "unsealed" | "missing";
 
@@ -234,4 +234,44 @@ export function checkFile<S extends SchemaName>(
 export function checkManifest(data: unknown): Checked<SchemaMap["astral-autopsy/manifest"]> {
   const sealed = isObject(data) && isObject(data["test_period"]) && data["test_period"]["status"] === "sealed";
   return checkFile("manifest.json", data, "astral-autopsy/manifest", null, sealed);
+}
+
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const text = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+
+export interface CheckedBand {
+  values: ChanceBand;
+  display: ChanceBandDisplay;
+  /** the Test's own development Sharpe (export dev_sharpe_value) */
+  dot: number;
+  dotDisplay: string;
+}
+
+/**
+ * The act-5 band guard (export R28): a certificate's Chance band is drawn only when its three
+ * quantiles and its own Sharpe are finite numbers, the quantiles are in order, and each has a
+ * Display string. Anything else draws no band (the row says so); nothing is filled in.
+ */
+export function checkBand(c: unknown): CheckedBand | null {
+  if (!isObject(c)) return null;
+  const b = c["chance_band"];
+  const d = c["chance_band_display"];
+  const dot = c["dev_sharpe_value"];
+  const lines = c["lines"];
+  const dotDisplay = isObject(lines) ? lines["dev_sharpe"] : undefined;
+  if (!isObject(b) || !isObject(d) || !finite(dot) || !text(dotDisplay)) return null;
+  const { q05, q50, q95 } = b;
+  if (!finite(q05) || !finite(q50) || !finite(q95) || !(q05 <= q50 && q50 <= q95)) return null;
+  if (!text(d["q05"]) || !text(d["q50"]) || !text(d["q95"])) return null;
+  return { values: { q05, q50, q95 }, display: { q05: d["q05"], q50: d["q50"], q95: d["q95"] }, dot, dotDisplay };
+}
+
+/** The line-up's shared axis (export R28): finite, min < max, one Display string per tick. */
+export function checkLineupAxis(a: unknown): LineupAxis | null {
+  if (!isObject(a)) return null;
+  const { min, max, ticks, ticks_display: td, label_text: label } = a;
+  if (!finite(min) || !finite(max) || !(min < max) || !text(label)) return null;
+  if (!Array.isArray(ticks) || !Array.isArray(td) || ticks.length !== td.length) return null;
+  if (!ticks.every(finite) || !td.every(text)) return null;
+  return a as unknown as LineupAxis;
 }
