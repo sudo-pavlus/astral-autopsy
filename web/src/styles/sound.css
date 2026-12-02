@@ -235,13 +235,3 @@
     padding: 0;
   }
 }
-
-/* Narrow phones: the header keeps the brand, the contents menu and both toggles on one row. */
-@media (max-width: 479px) {
-  .masthead__brand {
-    white-space: normal;
-    width: min-content;
-    font-size: var(--t-body);
-    line-height: var(--lh-heading);
-  }
-}

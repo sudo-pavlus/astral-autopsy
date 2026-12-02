@@ -143,7 +143,12 @@ async function shootHouses(vp, dir, reduced) {
   await page.evaluate(() => { location.hash = "#/crypt"; });
   await page.waitForTimeout(300);
   if ((await page.evaluate(() => document.documentElement.dataset.houses)) !== "hub") problems.push(`${tag} an unknown route did not show the hub`);
-  await page.click("#mode-link");
+  // phones: the link lives in the contents menu
+  if (await page.isVisible("#mode-link")) await page.click("#mode-link");
+  else {
+    await page.click(".toc__summary");
+    await page.click("#mode-link-menu");
+  }
   await page.waitForTimeout(500);
   const read = await page.evaluate(() => ({ view: document.documentElement.dataset.houses, hidden: [...document.querySelectorAll("main > section[id]")].filter((s) => s.hidden).map((s) => s.id) }));
   if (read.view !== "read" || read.hidden.length) problems.push(`${tag} "Read as one page": view ${read.view}, hidden ${read.hidden.join(", ")}`);

@@ -14,6 +14,7 @@ function page(doc: FakeDocument): void {
   };
   const header = add(doc.body, "header");
   add(header, "a", "mode-link");
+  add(header, "a", "mode-link-menu");
   const main = add(doc.body, "main", "main");
   const room = add(main, "div", "room");
   room.hidden = true;
@@ -286,7 +287,10 @@ describe("houses: the linear page (#/read)", () => {
     expect(r.el("hub").hidden).toBe(true);
     expect(r.el("room").hidden).toBe(true);
     expect(r.el("mode-link").getAttribute("href")).toBe("#/");
-    expect(r.el("mode-link").byClass("masthead__mode-long")[0]?.textContent).toBe("Enter the houses");
+    expect(r.el("mode-link").textContent).toBe("Enter the houses");
+    // phones: the same link in the contents menu
+    expect(r.el("mode-link-menu").getAttribute("href")).toBe("#/");
+    expect(r.el("mode-link-menu").textContent).toBe("Enter the houses");
   });
 
   it("leaves the page's own anchors to the browser and stays linear", async () => {

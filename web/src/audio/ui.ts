@@ -11,6 +11,9 @@ import { Narrator, type NarratorView } from "./narrator";
 import { createPrefs } from "./prefs";
 import type { ContextLike, Timers } from "./types";
 
+/** Fired on document with { section, caption }: the narration line being spoken now. */
+export const NARRATION_EVENT = "astral:narration";
+
 /** The sections that have a narration and a drone colour, in page order. */
 const SECTIONS = ["opening", "summoning", "astrologer", "machine", "chance", "autopsy", "vigil", "closing"];
 
@@ -75,6 +78,8 @@ export function initSound(store: Store): void {
       replay.setAttribute("aria-label", v.played ? "Replay the narration of this act" : "Play the narration of this act");
     }
     bar.dataset["status"] = v.status;
+    // the houses' dialogue box shows the line being spoken in its own room (houses/index.ts)
+    document.dispatchEvent(new CustomEvent(NARRATION_EVENT, { detail: { section: v.playing, caption: v.playing ? v.caption : null } }));
   };
 
   const narrator = new Narrator({
@@ -147,6 +152,20 @@ export function initSound(store: Store): void {
     { rootMargin: "-33% 0px -67% 0px", threshold: 0 },
   );
   for (const s of sections) io.observe(s);
+
+  // ---- the houses: going back to the night ends the room's narration at once (no grace period)
+  const html = document.documentElement;
+  let houses = html.dataset["houses"] ?? "";
+  new MutationObserver(() => {
+    const now = html.dataset["houses"] ?? "";
+    if (now === houses) return;
+    const fromRoom = houses === "room";
+    houses = now;
+    if (now === "hub" && fromRoom) {
+      engine.setAct("opening");
+      narrator.cutTo("opening");
+    }
+  }).observe(html, { attributes: true, attributeFilter: ["data-houses"] });
 
   // ---- tolls: a certificate (once each) or the family banner coming into view
   const tolled = new WeakSet<Element>();

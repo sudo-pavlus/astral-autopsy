@@ -73,6 +73,12 @@ export interface Dialogue {
   back(): void;
   skip(): void;
   replay(): void;
+  /**
+   * The narrator's line being spoken now (`section` playing, or null). While the voice of this
+   * room's own section speaks, its current cue is shown as the narrator's line; when the voice
+   * ends (caption null) the beats continue where they were. Muted, nothing changes.
+   */
+  live(section: string | null, caption: string | null): void;
   onKey(e: DEvent): void;
   state(): DialogueState;
   /** Resolves when the latest caption load has been applied. */
@@ -134,6 +140,10 @@ export function createDialogue(deps: DialogueDeps): Dialogue {
   let flip = false;
   let loading: Promise<void> = Promise.resolve();
   let token = 0;
+  // The narrator's line being spoken in this room (sound on), shown in place of the beat until the
+  // voice ends or the visitor moves the beats on themselves.
+  let live: string | null = null;
+  let liveOff = false;
 
   function render(): void {
     if (!house || !spec) return;
@@ -145,19 +155,32 @@ export function createDialogue(deps: DialogueDeps): Dialogue {
     after.hidden = inDialogue;
     if (!inDialogue) return;
     const beat = spec.beats[index]!;
-    const master = beat.who === "master" ? spec.master : null;
-    portrait.hidden = master === null;
-    if (master) {
-      img.setAttribute("src", master.portrait);
-      img.setAttribute("alt", master.alt);
-    }
-    who.textContent = master ? master.name : NARRATOR;
-    text.textContent = texts[index] ?? beat.text;
-    box.setAttribute("data-who", beat.who);
-    if (deps.reduced()) box.removeAttribute("data-animate");
-    else {
-      flip = !flip;
-      box.setAttribute("data-animate", flip ? "a" : "b");
+    if (live !== null) {
+      // the voice is speaking: the narrator's own line, synced to it, without a fade per cue
+      portrait.hidden = true;
+      who.textContent = NARRATOR;
+      text.textContent = live;
+      text.setAttribute("aria-live", "off");
+      box.setAttribute("data-who", "narrator");
+      box.setAttribute("data-live", "true");
+      box.removeAttribute("data-animate");
+    } else {
+      const master = beat.who === "master" ? spec.master : null;
+      portrait.hidden = master === null;
+      if (master) {
+        img.setAttribute("src", master.portrait);
+        img.setAttribute("alt", master.alt);
+      }
+      who.textContent = master ? master.name : NARRATOR;
+      text.textContent = texts[index] ?? beat.text;
+      text.setAttribute("aria-live", "polite");
+      box.setAttribute("data-who", beat.who);
+      box.removeAttribute("data-live");
+      if (deps.reduced()) box.removeAttribute("data-animate");
+      else {
+        flip = !flip;
+        box.setAttribute("data-animate", flip ? "a" : "b");
+      }
     }
     backBtn.hidden = false;
     if (index === 0) backBtn.setAttribute("disabled", "");
@@ -181,6 +204,8 @@ export function createDialogue(deps: DialogueDeps): Dialogue {
       house = h;
       spec = BEATS[h];
       index = 0;
+      live = null;
+      liveOff = false;
       texts = resolveBeats(h, null);
       stage = heard.has(h) || opts.evidence ? "evidence" : "dialogue";
       const my = ++token;
@@ -190,7 +215,7 @@ export function createDialogue(deps: DialogueDeps): Dialogue {
             (cues) => {
               if (my !== token || !cues) return;
               texts = resolveBeats(h, cues);
-              if (stage === "dialogue") text.textContent = texts[index] ?? "";
+              if (stage === "dialogue" && live === null) text.textContent = texts[index] ?? "";
             },
             () => undefined,
           )
@@ -202,13 +227,28 @@ export function createDialogue(deps: DialogueDeps): Dialogue {
   function close(): void {
     house = null;
     spec = null;
+    live = null;
     token++;
     root.removeAttribute("data-room-stage");
     mount.hidden = true;
   }
 
+  /** The visitor moved the beats themselves: the live line gives way to the beats for this visit. */
+  function takeOver(): void {
+    live = null;
+    liveOff = true;
+  }
+
+  function showLive(section: string | null, caption: string | null): void {
+    const mine = spec?.section && section === spec.section && !liveOff ? caption : null;
+    if (mine === live) return;
+    live = mine;
+    if (house && stage === "dialogue") render();
+  }
+
   function next(): void {
     if (!spec || stage !== "dialogue") return;
+    takeOver();
     if (index >= spec.beats.length - 1) toEvidence(true, true);
     else {
       index++;
@@ -218,17 +258,22 @@ export function createDialogue(deps: DialogueDeps): Dialogue {
 
   function back(): void {
     if (!spec || stage !== "dialogue" || index === 0) return;
+    takeOver();
     index--;
     render();
   }
 
   /** Skipping shows the evidence but does not count the beats as heard. */
   function skip(): void {
-    if (stage === "dialogue") toEvidence(false, true);
+    if (stage === "dialogue") {
+      takeOver();
+      toEvidence(false, true);
+    }
   }
 
   function replay(): void {
     if (!spec) return;
+    takeOver();
     index = 0;
     stage = "dialogue";
     render();
@@ -282,6 +327,7 @@ export function createDialogue(deps: DialogueDeps): Dialogue {
     back,
     skip,
     replay,
+    live: showLive,
     onKey,
     state: () => ({
       house,

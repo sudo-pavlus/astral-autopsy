@@ -5,6 +5,7 @@
  */
 import { createStoredText, HEARD_KEY, VISITED_KEY } from "../audio/prefs";
 import { parseCaptions } from "../audio/narrator";
+import { NARRATION_EVENT } from "../audio/ui";
 import { tokenMs } from "../components/tokens";
 import type { Store } from "../state";
 import { createHouses, type El } from "./controller";
@@ -76,6 +77,10 @@ export function initHouses(store: Store): void {
   });
 
   window.addEventListener("hashchange", () => houses.onHash());
+  document.addEventListener(NARRATION_EVENT, (e) => {
+    const d = (e as CustomEvent<{ section: string | null; caption: string | null }>).detail;
+    dialogue?.live(d.section, d.caption);
+  });
   // On window, so that the panels' own Escape handlers on document run first and mark the event.
   window.addEventListener("keydown", (e) => {
     dialogue?.onKey(e);

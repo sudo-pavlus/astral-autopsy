@@ -50,3 +50,17 @@ Owner decision (not up for debate): the scroll page becomes a night map of house
 
 - The "The evidence" focus target shows an underline when it takes keyboard focus, not an outline. It is a heading, not a control.
 - The dialogue box does not show the live narration caption while the voice plays.
+
+## Run 3 (polish; summary added by the orchestrator, Kiro ran out of time for it)
+
+- Phone header below 800 px: brand, menu, Motion and Sound as 44 px icon buttons (words kept for screen readers);
+  "Read as one page" also in the menu (`#mode-link-menu`), kept in step with the header link.
+- Phone hub: the map is sliced per house; each door is a large card showing its own crop of the night map with
+  the numeral, name and one line; the small overview map stays on top; the list remains the fallback.
+- Desktop hub: labels sit below each house; the one-line text shows on hover/focus; numerals stay visible.
+- Leaving a room fades its narration; no room narration continues on the hub.
+- Rooms: a lighter scrim over the middle of the interior; every text block on its own opaque panel.
+- The evidence heading uses the theatre's focus ring.
+- Live caption: while a room's narration plays, the dialogue box shows the current cue as the narrator's line
+  (no live-region announcement); the beats resume after the voice; Back/Next hand control back to the beats.
+- CSS 19.0 of 20 KB gzipped (dead rules removed; budget not raised).

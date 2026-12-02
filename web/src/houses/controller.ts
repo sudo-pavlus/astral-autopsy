@@ -87,6 +87,34 @@ function cssProp(el: El, k: string, v: string | null): void {
   else el.style.setProperty(k, v);
 }
 
+/** The shape of a door's view of the map on phones (width / height); houses.css draws it so. */
+export const DOOR_VIEW_RATIO = 2;
+
+/**
+ * The part of the map a door shows on phones: a window of DOOR_VIEW_RATIO centred on the house,
+ * its height 1.3 times the house's (the house whole, with a little night around it), kept inside
+ * the image. Returned as CSS background-size (percent of the door's width) and background-position
+ * (percent), so the browser only draws it.
+ */
+export function doorCrop(s: { x: number; y: number; w: number; h: number }, imageRatio: number): { size: number; x: number; y: number } {
+  let hf = Math.min(1, (s.h / 100) * 1.3);
+  let wf = (hf * DOOR_VIEW_RATIO) / imageRatio;
+  if (wf > 1) {
+    wf = 1;
+    hf = imageRatio / DOOR_VIEW_RATIO;
+  }
+  const cx = (s.x + s.w / 2) / 100;
+  const cy = (s.y + s.h / 2) / 100;
+  const left = Math.min(Math.max(cx - wf / 2, 0), 1 - wf);
+  const top = Math.min(Math.max(cy - hf / 2, 0), 1 - hf);
+  const round = (v: number): number => Math.round(v * 10) / 10;
+  return {
+    size: round(100 / wf),
+    x: wf < 1 ? round((left / (1 - wf)) * 100) : 50,
+    y: hf < 1 ? round((top / (1 - hf)) * 100) : 50,
+  };
+}
+
 export function createHouses(deps: HousesDeps): Houses {
   const { doc, root, nav, env } = deps;
   const byId = (id: string): El | null => doc.getElementById(id);
@@ -102,6 +130,8 @@ export function createHouses(deps: HousesDeps): Houses {
   const roomLine = byId("room-line");
   const roomBackdrop = byId("room-backdrop");
   const modeLink = byId("mode-link");
+  // phones: the same link inside the contents menu (the header row has no room for it)
+  const modeLinkMenu = byId("mode-link-menu");
 
   let current: View | null = null;
   let hotspots: HotspotFile | null = null;
@@ -123,12 +153,25 @@ export function createHouses(deps: HousesDeps): Houses {
     const a = make("a", cls);
     a.setAttribute("href", roomHash(h.id));
     a.setAttribute("data-house", h.id);
+    if (cls === "hub__door") {
+      // phones: the house's own part of the night map, drawn above its door (set by setHotspots)
+      const view = make("span", "hub__door-view");
+      view.setAttribute("aria-hidden", "true");
+      a.append(view);
+    }
     if (h.numeral) {
       const n = make("span", `${cls}-numeral`, h.numeral);
       n.setAttribute("aria-hidden", "true");
       a.append(n);
     }
-    a.append(make("span", `${cls}-name`, label), make("span", `${cls}-line`, h.line));
+    const name = make("span", `${cls}-name`, label);
+    const line = make("span", `${cls}-line`, h.line);
+    if (cls === "hub__spot") {
+      // the map: the name sits below the house, so the building stays visible
+      const tag = make("span", "hub__spot-label");
+      tag.append(name, line);
+      a.append(tag);
+    } else a.append(name, line);
     const candle = make("span", `${cls}-candle`);
     candle.setAttribute("aria-hidden", "true");
     a.append(candle, make("span", "visually-hidden", ", visited"));
@@ -188,6 +231,14 @@ export function createHouses(deps: HousesDeps): Houses {
       buildSpots(res.value);
       hub.setAttribute("data-map", "ok");
       if (map) cssProp(map, "--hub-ratio", String(Math.round(res.value.ratio * 10000) / 10000));
+      cssProp(hub, "--hub-src", `url("${res.value.image}")`);
+      for (const s of res.value.hotspots) {
+        const door = doorEls.get(s.id);
+        if (!door) continue;
+        const c = doorCrop(s, res.value.ratio);
+        cssProp(door, "--door-size", `${c.size}%`);
+        cssProp(door, "--door-pos", `${c.x}% ${c.y}%`);
+      }
       if (image) {
         image.addEventListener("error", () => fallBack(["the map image could not be loaded"]), { once: true });
         image.setAttribute("src", res.value.image);
@@ -227,12 +278,11 @@ export function createHouses(deps: HousesDeps): Houses {
     else root.removeAttribute("data-house");
     if (modeLink) {
       const read = view.kind === "read";
-      modeLink.setAttribute("href", read ? HUB_HASH : READ_HASH);
-      // the long words, and two short ones for phones (the long ones stay the link's name)
-      const long = make("span", "masthead__mode-long", read ? "Enter the houses" : "Read as one page");
-      const short = make("span", "masthead__mode-short", read ? "Houses" : "One page");
-      short.setAttribute("aria-hidden", "true");
-      modeLink.replaceChildren(long, short);
+      for (const link of [modeLink, modeLinkMenu]) {
+        if (!link) continue;
+        link.setAttribute("href", read ? HUB_HASH : READ_HASH);
+        link.textContent = read ? "Enter the houses" : "Read as one page";
+      }
     }
     if (room) {
       room.hidden = view.kind !== "room";

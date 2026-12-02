@@ -330,7 +330,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   padding: 0;
 }
 
-.toc__list a {
+.toc__list a,
+.toc__mode a {
   display: flex;
   align-items: baseline;
   gap: var(--s-3);
@@ -343,7 +344,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .toc__list a:hover,
-.toc__list a:focus-visible {
+.toc__list a:focus-visible,
+.toc__mode a:hover {
   color: var(--c-text-bright);
   background: var(--c-gold-wash);
 }
@@ -362,6 +364,35 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   min-width: 1.6em;
   text-align: left;
   color: var(--c-text-bright);
+}
+
+/* Motion: a small orbit with its moon; dashed and empty when motion is off */
+.motion-toggle__icon {
+  position: relative;
+  flex: none;
+  width: var(--icon-speaker);
+  height: var(--icon-speaker);
+  border: var(--hair) solid currentColor;
+  border-radius: 50%;
+}
+
+.motion-toggle__icon::after {
+  content: "";
+  position: absolute;
+  right: calc(-1 * var(--s-1) / 2);
+  top: calc(-1 * var(--s-1) / 2);
+  width: var(--s-2);
+  height: var(--s-2);
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.motion-toggle[aria-pressed="false"] .motion-toggle__icon {
+  border-style: dashed;
+}
+
+.motion-toggle[aria-pressed="false"] .motion-toggle__icon::after {
+  display: none;
 }
 
 /* ---------- fixture stamp (Req 2.9) ---------- */
@@ -715,23 +746,31 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
 }
 
-/* Narrow phones: the header must fit 360 px without horizontal scrolling (review finding 1). */
-@media (max-width: 479px) {
+/* Phones and small tablets: one clean row from 360 px up (brand, menu, Motion, Sound). The
+   one-page link moves into the menu, the toggles and the menu keep their icons only, 44 px each;
+   their words stay for screen readers. */
+@media (max-width: 799px) {
   .masthead {
     gap: var(--s-2);
     padding: 0 var(--s-3);
   }
 
-  .masthead__brand {
-    font-size: var(--t-lead);
-    letter-spacing: var(--tracking-display);
+  .masthead .masthead__mode {
+    display: none;
   }
 
-  .toc__summary {
+  .js .toc__mode {
+    display: block;
+  }
+
+  .toc__summary,
+  .motion-toggle {
     padding: 0;
   }
 
-  .toc__summary-text {
+  .toc__summary-text,
+  .motion-toggle__word,
+  .motion-toggle__state {
     position: absolute;
     width: var(--hair);
     height: var(--hair);
@@ -746,11 +785,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
   .toc__icon {
     display: block;
-  }
-
-  .motion-toggle {
-    padding: 0 var(--s-3);
-    gap: var(--s-1);
   }
 }
 

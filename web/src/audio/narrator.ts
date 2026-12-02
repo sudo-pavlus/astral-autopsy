@@ -46,6 +46,8 @@ export interface NarratorView {
   caption: string | null;
   /** this act's narration has already started once in this visit */
   played: boolean;
+  /** the section whose voice is playing now (the captions belong to it), or null */
+  playing: string | null;
 }
 
 export interface NarratorDeps {
@@ -133,6 +135,7 @@ export class Narrator {
       status: this.status,
       caption: this.enabled ? this.caption : null,
       played: this.act !== null && this.played.has(this.act),
+      playing: this.enabled && this.status === "playing" ? this.playingId : null,
     };
   }
 
@@ -156,6 +159,35 @@ export class Narrator {
     if (id === this.act) return;
     this.act = id;
     if (this.enabled && this.index) this.maybeStart(id);
+    this.emit();
+  }
+
+  /**
+   * The houses: the visitor left a room for the hub (section `id`). Unlike enterAct there is no
+   * grace period: the room's narration fades out now, and the hub's own narration may then play
+   * once (if it has not played in this visit).
+   */
+  cutTo(id: string): void {
+    this.act = id;
+    const busy = this.status === "playing" || this.status === "loading";
+    if (busy && this.playingId === id) {
+      this.emit();
+      return;
+    }
+    if (!busy) {
+      if (this.enabled && this.index) this.maybeStart(id);
+      this.emit();
+      return;
+    }
+    this.clearLeave();
+    this.pending = id;
+    if (this.status === "loading") {
+      this.token++;
+      this.finish("done");
+      this.startPending();
+      return;
+    }
+    this.fadeOut(() => this.startPending());
     this.emit();
   }
 
