@@ -138,3 +138,17 @@ the orchestrator in the chosen voice (bm_george, candle); `render.py --only` now
 
 **This round:** 2 invocations, about 106 credits. **All rounds since round 3 began:** design about 834, Machine
 about 424, Vigil about 246, final round about 106: about 1610 credits in 20 invocations (ceiling about 2400).
+
+### After the final evaluation (2026-12-02 night; budget 5 invocations / about 400 credits)
+
+The owner ran `final` once (51ee252). The orchestrator rebuilt `web/data` from it (a52cbcb) and wrote
+`docs/final-results.md`, the Vigil workflow (`.github/workflows/vigil.yml`, manual start only, schedule commented
+out) and the Pages chaining (a push by the default token starts no other workflow).
+
+| # | Run | Kiro feature | Prompt gist | What Kiro got wrong / how it was caught |
+|---|---|---|---|---|
+| f01 | the site after the final | Spec (app R30, export R22/R30), custom agent | Act 5 verdict line, test scores on the line-up, the three above-median cases as "descriptive, not significant", test-year panels in acts 2 and 4 without p, Holm or detection limit; sealed wording kept for data without a final. | Kiro found that three export tests still assumed sealed data and were failing since the orchestrator's data rebuild (a52cbcb, committed without rerunning the Python suite: the orchestrator's miss) and fixed them. It kept "significant" out of generated text by the export's own ban and put that heading in static copy. The orchestrator's review caught one dishonest label: the test-period run text said "unseen by every oracle … positions written down before testing, unchanged" for the Machine too, which retrained monthly; fixed to an oracle-specific sentence. |
+| v05 | Vigil go-live preparation | Spec (vigil), custom agent | The pre-live loader as the second and last seal site, the HTTPS transport restricted to data.binance.vision and de421, the real sky adapters and Genesis, the monthly-funding provisional test, `docs/VIGIL-GO-LIVE.md`; no `rules/` edit, no go-live. | Kiro found a real gap: the runner has no source for the 2020–2026 history the Machine's walk-forward needs (it lives in the git-ignored cache), so the first online run would exit 2; it listed the two options instead of re-allowing monthly klines on its own. It fixed a cache bug outside the brief (a failed verification could delete an older valid file) and said so. It could not compute the rules sha256 or read σ with its commands; the orchestrator filled both from the committed report. |
+
+**This round:** 2 invocations, about 136 credits. **Total since round 3 began:** about 1746 credits in 22 invocations
+(ceiling about 2400).

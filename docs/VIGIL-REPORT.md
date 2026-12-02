@@ -139,3 +139,31 @@ https://sudo-pavlus.github.io/astral-autopsy/
 | v03 çekirdek 9–14 | ≈ 66 |
 | v04 Act 6 | ≈ 100 |
 | **Vigil toplamı** | **≈ 246 (4 çalıştırma; bütçe 6 / 400)** |
+
+## Final değerlendirmesinden sonra: go-live hazırlığı (2026-12-02 gece)
+
+Final değerlendirmesi bir kez çalıştırıldı (`51ee252`; kayıt sha256'sı `98bb4dad…`). Vigil hâlâ canlı değil.
+`rules/` klasörüne dokunulmadı.
+
+- **Pre-live yükleyici:** yalnızca final kaydı ve onun sha256'sı doğrulandıktan sonra çalışıyor. Paketteki ikinci ve
+  son `unseal_test=True` yeri bu yükleyici; mühür testleri yalnızca bu iki fonksiyona izin veriyor.
+- **Ağ taşıyıcısı:** yalnızca HTTPS ve yalnızca data.binance.vision'daki günlük mumlar ile aylık funding (ikisi de
+  sağlama dosyalarıyla), bir de JPL de421 adresi. Sahip steering satırlarını onaylayana kadar iş akışı yalnızca
+  elle başlatılabiliyor.
+- **Gerçek gökyüzü ve Genesis girdisi:** yazıldı. Bir test, içinde bulunulan ayın günlerinin aylık funding dosyası
+  gelene kadar geçici kaldığını, dosya gelince kesinleştiğini gösteriyor.
+- **Günlük iş akışı:** `.github/workflows/vigil.yml`. Yalnızca elle başlatılıyor; günlük zamanlama yorum satırında.
+  `rules/vigil.yaml` yoksa çalışmayı reddediyor. Yazma izni (`contents: write`) yalnızca bu işte ve yalnızca
+  varsayılan token ile. İş tamamlanınca Pages yeniden kuruluyor.
+- **`docs/VIGIL-GO-LIVE.md`:** commit edilecek `rules/vigil.yaml` içeriğini tam olarak veriyor.
+  - Kurallar dosyasının sha256'sı ve iki σ değerini ben doldurdum.
+  - Tarihleri (`preregistered_on`, `goes_live_on`, `live_start`) sahip dolduracak.
+
+**Yeni açık karar (sahip):** runner'da 2020–2026 fiyat geçmişi yok; bu veri yalnızca git dışındaki yerel önbellekte.
+İki seçenek var:
+
+- (a) data.binance.vision'ın **aylık** spot mumlarına da izin vermek: aynı host ve aynı sağlama kuralı. Önce
+  reachability iş akışına eklenip 200 döndüğü görülmeli. Önerim bu.
+- (b) Önbelleği özel bir kaynaktan geri yüklemek.
+
+Bu karar verilmeden ilk çevrimiçi çalıştırma 2 koduyla çıkar ve hiçbir şey yazmaz.

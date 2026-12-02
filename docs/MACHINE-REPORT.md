@@ -143,3 +143,20 @@ Sahip bu üç kararı orkestratöre bıraktı:
    başka bir anlatım isterseniz söyleyin.
 5. **Bağımlılıklar:** scikit-learn 1.9.1 ve geçişli bağımlılıkları scipy 1.18.1, joblib 1.6.0, threadpoolctl 3.8.0,
    cloudpickle 3.1.3 (hepsi BSD-3) ile narwhals 2.30.0 (MIT).
+
+## Final değerlendirmesi (2026-12-02)
+
+Test dönemi bir kez açıldı (`docs/final-results.md`).
+
+- Machine'in iki testi de ölü, neden "chance". Geliştirme aşamasını geçemedikleri için test yılları onları
+  kurtaramazdı.
+- Test dönemi Sharpe'ları, Chance ortancasıyla karşılaştırmalı:
+
+  | Test | Sharpe | Chance ortancası |
+  |---|---|---|
+  | BTC | −0.234 | −0.232 (0.002 altında) |
+  | ETH | −0.79 | −0.25 |
+
+- Machine test yıllarında da önceden kaydedilen yöntemle her ay yalnızca geçmiş günlerle yeniden eğitildi; site bunu
+  böyle söylüyor.
+- Kehanet testi eklenmedi, çünkü iki varlıkta da tutmamıştı.
