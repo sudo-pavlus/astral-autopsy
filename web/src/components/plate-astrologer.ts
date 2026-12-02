@@ -195,6 +195,6 @@ export function astrologerScene(input: AstrologerPlateInput): AstrologerPlate | 
   anims.push({ target: head, from: { transform: `translateX(${-(X1 - X0)}px)` }, at: SWEEP_AT, len: SWEEP_LEN, easing: "linear" });
   anims.push({ target: fade, from: { opacity: 1 }, at: SWEEP_AT + SWEEP_LEN, len: 0.1 });
 
-  const note = `${input.windowsText ? input.windowsText + " " : ""}Shown: ${day(win.from)} to ${day(win.to - 1)}, the real sky events and the rule's own windows. Gold is LONG, violet is SHORT, empty is FLAT.`;
+  const note = `${input.windowsText ? input.windowsText + " " : ""}Shown: ${day(win.from)} to ${day(win.to - 1)}, the real sky events and the rule's own windows. Gold is a bet up (LONG), violet a bet down (SHORT), empty is out of the market (FLAT).`;
   return { scene: { svg: root, anims }, note };
 }

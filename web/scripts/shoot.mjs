@@ -15,6 +15,7 @@ const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" });
 const problems = [];
+const plateSizes = [];
 for (const vp of viewports) {
   const dir = path.join(out, `${vp.width}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -73,6 +74,33 @@ for (const vp of viewports) {
     await page.waitForFunction((pid) => ["final", "empty"].includes(document.getElementById(pid)?.dataset.state ?? ""), id, { timeout: 15000 })
       .catch(() => problems.push(`[${vp.width}] plate ${id} did not reach its final state`));
     await page.waitForTimeout(300);
+    // Every plate text at its rendered size (computed font size times the drawing's scale), and
+    // whether a Stage covers any part of the plate at this scroll position.
+    const plateCheck = await page.evaluate((pid) => {
+      const plate = document.getElementById(pid);
+      let min = Infinity;
+      let minText = "";
+      for (const t of plate.querySelectorAll("svg text")) {
+        const svgEl = t.ownerSVGElement;
+        const ctm = svgEl?.getScreenCTM();
+        if (!ctm || !t.textContent) continue;
+        const px = parseFloat(getComputedStyle(t).fontSize) * ctm.a;
+        if (px < min) { min = px; minText = t.textContent; }
+      }
+      const r = plate.getBoundingClientRect();
+      let covered = false;
+      for (const s of document.querySelectorAll(".stage")) {
+        const q = s.getBoundingClientRect();
+        if (getComputedStyle(s).position === "sticky" && q.bottom > r.top && q.top < r.bottom && q.right > r.left && q.left < r.right) {
+          const z = Number(getComputedStyle(s).zIndex) || 0;
+          if (z > 1) covered = true;
+        }
+      }
+      return { min: Number.isFinite(min) ? Math.round(min * 10) / 10 : null, minText, covered };
+    }, id);
+    if (plateCheck.min !== null && plateCheck.min < 14) problems.push(`[${vp.width}] plate ${id}: text "${plateCheck.minText}" renders at ${plateCheck.min} px (< 14)`);
+    if (plateCheck.covered) problems.push(`[${vp.width}] plate ${id} is partly under a sticky Stage`);
+    plateSizes.push(`[${vp.width}] ${id}: smallest plate text ${plateCheck.min} px`);
     const box = await page.evaluate((pid) => {
       const r = document.getElementById(pid).getBoundingClientRect();
       return { x: Math.max(0, r.left - 8), y: Math.max(0, r.top - 8), width: Math.min(innerWidth, r.width + 16), height: Math.min(innerHeight, r.height + 16) };
@@ -130,4 +158,5 @@ for (const vp of viewports) {
   }
 }
 await browser.close();
-console.log(problems.length ? problems.join("\n") : "no console errors, no external requests, no horizontal overflow");
+console.log(plateSizes.join("\n"));
+console.log(problems.length ? problems.join("\n") : "no console errors, no external requests, no horizontal overflow, plate text >= 14 px, no plate under a sticky Stage");

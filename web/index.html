@@ -49,7 +49,7 @@
         <details class="more more--centered">
           <summary class="more__summary">How this works</summary>
           <div class="more__body">
-            <p>A séance-powered paper-trading lab that puts astrology on the dissection table. Three oracles are summoned: the Astrologer, the Machine and Chance. Each is tested the same honest way, and the autopsy reports what it finds.</p>
+            <p>A séance-powered lab that puts astrology on the dissection table. It trades only pretend money on past prices (paper trading). Three oracles are summoned: the Astrologer, the Machine and Chance. Each is tested the same honest way, and the autopsy reports what it finds.</p>
           </div>
         </details>
         <aside class="disclaimer" id="disclaimer" aria-labelledby="disclaimer-title">
@@ -85,7 +85,7 @@
             <div class="wheel-frame" id="wheel-mount"></div>
             <figcaption class="stage__caption" id="wheel-caption">
               <span class="stage__instant" id="sky-instant">The sky is being summoned</span>
-              <span class="stage__frame" id="sky-frame">geocentric, tropical</span>
+              <span class="stage__frame" id="sky-frame">as seen from Earth</span>
             </figcaption>
             <button class="pause-control" id="wheel-pause" type="button" aria-pressed="false">
               <span class="pause-control__icon" aria-hidden="true"></span>
@@ -96,8 +96,8 @@
           <figure class="stage__view stage__view--price" id="price-figure" aria-labelledby="price-caption" hidden>
             <div class="sky-price" id="price-mount"></div>
             <figcaption class="stage__caption" id="price-caption">
-              <span class="stage__instant">Bitcoin (BTCUSDT) daily close, development period 2020–2023, log scale</span>
-              <span class="stage__frame">The sky's rhythm above it. No rule has spoken yet.</span>
+              <span class="stage__instant">Bitcoin's price, 2020–2023, in US dollars</span>
+              <span class="stage__frame">The sky's rhythms above it. No rule has been applied yet.</span>
             </figcaption>
           </figure>
         </div>
@@ -130,7 +130,7 @@
                 <ul class="body-list" id="body-list" aria-labelledby="bodies-title" aria-busy="true">
                   <li class="body-list__placeholder">The sky is being summoned.</li>
                 </ul>
-                <p class="step__note">Positions are computed offline from NASA JPL's DE421 ephemeris, once per day at midnight UTC, and only looked up here. The Moon moves about thirteen degrees a day, so it can stand a little away from where it is tonight.</p>
+                <p class="step__note">Positions are computed offline from NASA JPL's DE421 ephemeris, once per day at midnight UTC, and only looked up here. They are measured as seen from the centre of the Earth, along the zodiac of the seasons (<span id="sky-frame-detail">geocentric, tropical</span>). The Moon moves about thirteen degrees a day, so it can stand a little away from where it is tonight.</p>
               </div>
             </details>
           </article>
@@ -165,8 +165,9 @@
             <details class="more">
               <summary class="more__summary">How this works</summary>
               <div class="more__body">
-                <p>Above the price, each row is one of the sky's rhythms: the phases of the Moon, the spans when Mercury appears to move backwards, and the eclipses of the Moon. They repeat whatever the market does.</p>
-                <p>No rule has been applied yet. In the next act the Astrologer turns these rhythms into positions.</p>
+                <p>Above the price, each row is one of the sky's rhythms: the phases of the Moon, the spans when Mercury appears to move backwards (retrograde), and the eclipses of the Moon. They repeat whatever the market does.</p>
+                <p>The price is each day's closing price of Bitcoin against the US-dollar stablecoin USDT (BTCUSDT). Its axis is logarithmic: equal heights are equal percentage moves, so a doubling looks the same size at any price.</p>
+                <p>These four years are the development period, the only years the oracles are tested on before the end. No rule has been applied yet. In the next act the Astrologer turns these rhythms into bets.</p>
                 <details class="table-view" id="price-table">
                   <summary>Show as table</summary>
                   <div class="table-view__body" id="price-table-body"></div>
@@ -186,25 +187,27 @@
       <header class="act__head">
         <p class="act__numeral">Act II</p>
         <h2 class="act__title" id="astrologer-title">The Astrologer speaks</h2>
-        <p class="act__period">Development period 2020–2023; the rules were fixed before any backtest.</p>
+        <p class="act__period">Tested on the years 2020–2023. Every rule was written down before it was tested.</p>
         <a class="skip-act" href="#machine">Skip this act</a>
       </header>
 
       <div class="act-controls" id="astro-controls-flow"></div>
+      <div class="method-slot method-slot--flow" id="astro-plate-flow"></div>
 
       <div class="act__body">
         <div class="stage stage--chart" data-view="chart" id="astro-stage">
           <div class="stage__light" aria-hidden="true"></div>
-          <figure class="stage__view stage__view--chart" aria-labelledby="astro-caption">
+          <figure class="stage__view stage__view--chart" aria-labelledby="astro-chart-title">
             <div class="stage__controls" id="astro-controls-stage"></div>
+            <p class="chart-title" id="astro-chart-title">The Astrologer's account</p>
             <div class="run-chart" id="astro-chart" data-state="loading"></div>
             <figcaption class="stage__caption stage__caption--chart" id="astro-caption">
               <span class="stage__instant" id="astro-caption-title">The Astrologer's account</span>
-              <span class="stage__frame">Development period, rules fixed in advance</span>
+              <span class="stage__frame">Rules written down before testing</span>
             </figcaption>
             <p class="stage__liquidation" id="astro-liquidation" hidden></p>
             <details class="stage__note" id="astro-caveat-box" hidden>
-              <summary class="stage__note-summary"><span class="stage__note-text">Buy and hold is a reference only.</span> <span class="stage__note-why">Why?</span></summary>
+              <summary class="stage__note-summary"><span class="stage__note-text">Just holding the coin is shown for comparison only.</span> <span class="stage__note-why">Why?</span></summary>
               <p class="stage__caveat" id="astro-caveat" hidden></p>
             </details>
             <div class="chart-foot">
@@ -220,7 +223,7 @@
         <div class="steps" id="astro-steps">
           <article class="step" data-step="0">
             <p class="step__eyebrow">The rules</p>
-            <p class="step__lead">The Astrologer brings rules from tradition and published studies, each written down before any backtest ran. Pick one with the controls.</p>
+            <p class="step__lead">The Astrologer brings rules from tradition and published studies, each written down before it was ever tested. Pick one with the controls.</p>
             <div class="method-slot" id="astro-plate"></div>
             <details class="more">
               <summary class="more__summary">The rules and their sources</summary>
@@ -228,33 +231,34 @@
                 <ol class="rule-list" id="astro-rules">
                   <li class="rule-list__placeholder">The rules are being read from the register.</li>
                 </ol>
-                <p>Choose a rule, an asset and a mode with the controls. The first rule of the register is shown first; nothing is chosen by its result.</p>
+                <p>Choose a rule, a coin and a market with the controls. The first rule of the register is shown first; nothing is chosen by its result.</p>
+                <p>Writing the rules down before any test is called pre-registration: it stops anyone from picking the rule that happened to look good afterwards. The years tested here, 2020 to 2023, are the development period; the later years are kept sealed.</p>
               </div>
             </details>
           </article>
 
           <article class="step" data-step="1">
             <p class="step__eyebrow">The windows</p>
-            <p class="step__lead">The lanes above the price show when the rule says LONG or SHORT. The shaded bands show what the account held.</p>
+            <p class="step__lead">The two strips above the price show when the rule bets on a rise (LONG) or a fall (SHORT). The shading on the price shows the bet actually held.</p>
             <p class="step__quote step__quote--windows" id="astro-windows" hidden></p>
             <p class="step__note-strong" id="astro-spot-note" hidden></p>
             <details class="more">
               <summary class="more__summary">How this works</summary>
               <div class="more__body">
                 <p class="step__quote" id="astro-claim" hidden></p>
-                <p>A rule is a state of the sky and the position held while that state lasts.</p>
-                <p>The two lanes above the price show the rule's LONG and SHORT windows as it decides them at each day's close. The shaded bands on the price show what the account held: each decision is filled at the next day's open.</p>
+                <p>A rule is a state of the sky and the bet held while that state lasts. LONG means the account gains when the price rises; SHORT means it gains when the price falls; FLAT means it holds nothing.</p>
+                <p>The two strips above the price show the rule's LONG and SHORT windows as it decides them at each day's close. The shading on the price shows what the account held: each decision is carried out at the next day's opening price, so no trade can use a price it could not yet have seen.</p>
               </div>
             </details>
           </article>
 
           <article class="step" data-step="2">
             <p class="step__eyebrow">The trades</p>
-            <p class="step__lead">Each tick on the rail under the price is a trade, placed on the day it was filled. Choose one to ask why the bot traded.</p>
+            <p class="step__lead">Each small tick under the price is one trade, on the day it was made. Choose one to see why the bot traded.</p>
             <details class="more">
               <summary class="more__summary">How this works</summary>
               <div class="more__body">
-                <p>A tick rising above the rail is a LONG trade, a tick hanging below it a SHORT trade. A row of the trade list below the chart opens the same explanation.</p>
+                <p>A tick rising above the line is a bet on a rise (LONG), a tick hanging below it a bet on a fall (SHORT). A row of the trade list below the chart opens the same explanation.</p>
                 <p>The small wheel shows the latest sky event the playhead has passed, at its own instant.</p>
               </div>
             </details>
@@ -262,14 +266,15 @@
 
           <article class="step" data-step="3">
             <p class="step__eyebrow">The account</p>
-            <p class="step__lead">Below the price runs the account: what the paper stake became, day by day. The dotted line is buy and hold, a reference only.</p>
+            <p class="step__lead">Below the price runs the money: what a pretend stake became, day by day, if you had followed the rule. The dotted line is what just holding the coin would have done, for comparison.</p>
             <details class="more">
               <summary class="more__summary">The details</summary>
               <div class="more__body">
-                <p>Buy and hold is not part of any verdict.</p>
+                <p>The money is shown as a multiple of the start: ×1 is what you started with, ×2 is double, ×0.5 is half. The axis is logarithmic: each equal step up is the same multiple, so ×1 to ×2 is as tall as ×2 to ×4, and a doubling looks the same size at any level. The price axis works the same way.</p>
+                <p>Just holding the coin (buy and hold) is a reference line only. It is not part of any verdict.</p>
                 <p class="step__caveat" id="astro-caveat-step" hidden></p>
                 <p class="step__liquidation" id="astro-liquidation-step" hidden></p>
-                <p>Leverage is a viewer option in futures mode. It changes the risk and can trigger a liquidation; every verdict is computed at 1x.</p>
+                <p>Futures can bet on a fall as well as a rise; spot can only buy. Leverage, a viewing option in futures mode, bets with borrowed money as well as your own, so gains and losses grow by the same multiple. It changes the risk and can wipe the account out (a liquidation); every verdict is computed at 1x, without leverage.</p>
               </div>
             </details>
           </article>
@@ -282,6 +287,7 @@
             <details class="more">
               <summary class="more__summary">The details</summary>
               <div class="more__body">
+                <p>The score is the Sharpe ratio: the average daily gain divided by how much the daily results jump around, scaled to a year. Higher means steadier gains; zero means no gain on average; below zero means losses.</p>
                 <p class="step__summary" id="astro-summary" hidden></p>
                 <dl class="figures" id="astro-figures"></dl>
               </div>
@@ -341,33 +347,35 @@
       <header class="act__head">
         <p class="act__numeral">Act IV</p>
         <h2 class="act__title" id="chance-title">Chance enters</h2>
-        <p class="act__period">Development period 2020–2023, always at 1x.</p>
+        <p class="act__period">The years 2020–2023, always without leverage (1x).</p>
         <a class="skip-act" href="#autopsy">Skip this act</a>
       </header>
 
       <div class="act-controls" id="chance-controls-flow"></div>
+      <div class="method-slot method-slot--flow" id="chance-plate-flow"></div>
 
       <div class="act__body">
         <div class="stage stage--chart" data-view="cloud" id="chance-stage">
           <div class="stage__light" aria-hidden="true"></div>
           <div class="stage__controls stage__controls--chance" id="chance-controls-stage"></div>
-          <p class="stage__flag" id="chance-lev-note" hidden>Chance comparison at 1x: verdicts are computed at 1x</p>
+          <p class="stage__flag" id="chance-lev-note" hidden>Chance is always compared without leverage (1x), like every verdict</p>
 
           <div class="stage__views">
-          <figure class="stage__view stage__view--cloud" aria-labelledby="chance-caption">
+          <figure class="stage__view stage__view--cloud" aria-labelledby="chance-cloud-title">
+            <p class="chart-title" id="chance-cloud-title">Fake astrologers: the same trades on random dates</p>
             <div class="cloud" id="chance-cloud" data-state="loading"></div>
             <figcaption class="stage__caption stage__caption--chart" id="chance-caption">
               <span class="stage__instant" id="chance-caption-title">Chance</span>
-              <span class="stage__frame">Development period, rules fixed in advance</span>
             </figcaption>
             <details class="stage__note" id="chance-caveat-box" hidden>
-              <summary class="stage__note-summary"><span class="stage__note-text">Buy and hold is a reference only.</span> <span class="stage__note-why">Why?</span></summary>
+              <summary class="stage__note-summary"><span class="stage__note-text">Just holding the coin is shown for comparison only.</span> <span class="stage__note-why">Why?</span></summary>
               <p class="stage__caveat" id="chance-caveat" hidden></p>
             </details>
             <div class="chart-foot chart-foot--end"><div class="chart-foot__transport" id="chance-transport"></div></div>
           </figure>
 
-          <figure class="stage__view stage__view--histogram" aria-labelledby="chance-hist-caption">
+          <figure class="stage__view stage__view--histogram" aria-labelledby="chance-hist-title">
+            <p class="chart-title" id="chance-hist-title">How the fake astrologers scored</p>
             <div class="histogram" id="chance-histogram"></div>
             <figcaption class="stage__caption stage__caption--chart" id="chance-hist-caption">
               <span class="stage__instant" id="chance-rank" hidden></span>
@@ -387,35 +395,35 @@
 
         <div class="steps" id="chance-steps">
           <article class="step" data-step="0">
-            <p class="step__eyebrow">The null</p>
-            <p class="step__lead">Each pale line is Chance: the rule's own positions slid along the calendar, run on the same prices with the same costs.</p>
+            <p class="step__eyebrow">The fake astrologers</p>
+            <p class="step__lead">Each pale line is a fake astrologer: the same bets as the rule, moved to random dates, on the same prices with the same costs.</p>
             <div class="method-slot" id="chance-plate"></div>
             <p class="num" id="chance-count" hidden></p>
             <details class="more">
               <summary class="more__summary">How this works</summary>
               <div class="more__body">
-                <p>Chance is summoned the same way for every rule: the rule's own positions, slid along the calendar.</p>
+                <p>This is Chance, the null: what a rule with no knowledge of the sky could do. Each fake astrologer takes the rule's own day-by-day bets and slides the whole calendar along by a random number of days, wrapping around at the end. The bets stay the same; only their dates change.</p>
                 <p class="step__quote" id="chance-method" hidden></p>
-                <p>Together the pale lines show what a rule with no knowledge of the sky could have done.</p>
+                <p>Together the pale lines show how well bets like these do when their dates mean nothing.</p>
               </div>
             </details>
           </article>
 
           <article class="step" data-step="1">
-            <p class="step__eyebrow">The rule among them</p>
-            <p class="step__lead">The gold line is the rule's own account, sampled on the same days as the cloud.</p>
+            <p class="step__eyebrow">The Astrologer among them</p>
+            <p class="step__lead">The gold line is the money of the real rule, on the same days as the pale crowd.</p>
             <details class="more">
               <summary class="more__summary">How this works</summary>
               <div class="more__body">
-                <p>Where it runs inside the pale crowd, its path is one that Chance also walks. Where it runs above every pale line, Chance rarely matched it.</p>
-                <p>The dotted line is buy and hold, a reference only.</p>
+                <p>Where it runs inside the pale crowd, its path is one that the fake astrologers also walk. Where it runs above every pale line, they rarely matched it.</p>
+                <p>The dotted line is just holding the coin, for comparison only. Both axes work as in act II: ×1 is what you started with, and each equal step up is the same multiple.</p>
               </div>
             </details>
           </article>
 
           <article class="step" data-step="2">
-            <p class="step__eyebrow">The distribution</p>
-            <p class="step__lead">Each Chance run is now one number, its Sharpe ratio, and the rule takes its place among them.</p>
+            <p class="step__eyebrow">The scores</p>
+            <p class="step__lead">Each fake astrologer is now one score for steady gains (the Sharpe ratio), and the real rule takes its place among them.</p>
             <p class="step__summary" id="chance-rank-step" hidden></p>
             <p class="step__note-strong" id="chance-untestable-step" hidden></p>
             <details class="more">
@@ -423,7 +431,7 @@
               <div class="more__body">
                 <p class="num" id="chance-p-step" hidden></p>
                 <p class="num" id="chance-median" hidden></p>
-                <p>The p-value is one-sided: the share of Chance runs whose Sharpe ratio is at least the rule's, with the rule itself counted once among them.</p>
+                <p>p is the chance that a fake astrologer does at least as well as the rule: the share of fake astrologers whose Sharpe ratio is at least the rule's, with the rule itself counted once among them. It is one-sided: only doing better counts. A small p means luck rarely matches the rule.</p>
                 <details class="table-view" id="chance-table">
                   <summary>Show the histogram as a table</summary>
                   <div class="table-view__body" id="chance-table-body"></div>
@@ -433,8 +441,8 @@
           </article>
 
           <article class="step" data-step="3">
-            <p class="step__eyebrow">The Machine's Chance</p>
-            <p class="step__lead">The Machine will face its own Chance: the same training, on labels shuffled at random.</p>
+            <p class="step__eyebrow">The Machine's fakes</p>
+            <p class="step__lead">The Machine will face its own fakes: the same training, on price moves shuffled at random.</p>
             <details class="more">
               <summary class="more__summary">The details</summary>
               <div class="more__body">
@@ -458,11 +466,12 @@
       </header>
 
       <div class="autopsy">
-        <p class="autopsy__intro">Each pre-registered test gets a certificate, read from the development period. The test period, 2024 to 2026, stays sealed.</p>
+        <p class="autopsy__intro">Each test that was written down before testing gets a certificate, based on the years 2020–2023. The later years, 2024 to 2026, stay sealed and unseen.</p>
         <details class="more more--centered more--intro">
           <summary class="more__summary">How this works</summary>
           <div class="more__body">
-            <p>Each pre-registered test receives a certificate. Its numbers come from the development period; its words are generated by the lab from those same numbers, never written by hand. The test period, 2024 to 2026, stays sealed until the final evaluation.</p>
+            <p>Each pre-registered test (written down, with its rule, coin and market, before any result was seen) receives a certificate. Its numbers come from the development period, 2020 to 2023; its words are generated by the lab from those same numbers, never written by hand. The test period, 2024 to 2026, stays sealed until the final evaluation, when it is opened once.</p>
+            <p>To be counted alive, a test must clear two bars: on 2020 to 2023 it must beat the fake astrologers clearly enough to pass the higher bar for many tests (a Holm-corrected p below 0.05), and on the sealed years its score must then land above the middle fake astrologer's. Anything else is recorded as death by chance.</p>
           </div>
         </details>
         <aside class="family-banner" id="autopsy-family" aria-label="The pre-registered family" hidden></aside>
@@ -478,7 +487,7 @@
       <section class="belief" id="belief" aria-labelledby="belief-title">
         <h3 class="belief__title" id="belief-title">Do you have a belief?</h3>
         <div class="plate plate--belief">
-          <p class="plate__lead">Soon you will pick a sky state, a position, an asset and a mode, and read its precomputed autopsy.</p>
+          <p class="plate__lead">Soon you will pick a sky state, a bet, a coin and a market, and read its precomputed autopsy.</p>
           <p class="plate__note">The menu is in preparation</p>
           <details class="more more--centered">
             <summary class="more__summary">How this works</summary>

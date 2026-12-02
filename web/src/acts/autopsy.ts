@@ -7,7 +7,7 @@
 import { byId, el } from "../el";
 import type { Loader } from "../data/loader";
 import { whenNear } from "../data/loader";
-import { certificateGroups, chancePath, parseTestKey } from "../data/lookup";
+import { assetPlain, certificateGroups, chancePath, parseTestKey } from "../data/lookup";
 import type { Certificate, VerdictsFile } from "../data/types";
 import type { Store } from "../state";
 import { renderCertificate } from "../components/certificate";
@@ -45,11 +45,11 @@ function renderPlates(loader: Loader, store: Store, v: VerdictsFile): void {
 
   const holm = createMethodPlate({
     id: "plate-holm",
-    eyebrow: "How the Holm correction works",
+    eyebrow: "A higher bar when many rules are tried (Holm)",
     caption:
       steps.length >= 2
-        ? `${fam.m} tests, one correction: the smallest p must beat ${fam.alpha_display}/${steps[0]!.divisor}, the next ${fam.alpha_display}/${steps[1]!.divisor}, and so on. The first miss stops the walk.`
-        : "One correction for every pre-registered test: the first miss stops the walk.",
+        ? `Run ${fam.m} tests and one may look good by luck alone, so the bar rises: the lowest p must be under ${fam.alpha_display}/${steps[0]!.divisor}, the next under ${fam.alpha_display}/${steps[1]!.divisor}, and so on. The first test that misses stops the walk.`
+        : "One correction for every test written down before testing: the first miss stops the walk.",
     replayLabel: "Play again: the Holm walk",
     store,
   });
@@ -63,9 +63,9 @@ function renderPlates(loader: Loader, store: Store, v: VerdictsFile): void {
         "ul",
         { class: "method-plate__legend" },
         el("li", {}, el("span", { class: "method-plate__swatch", "aria-hidden": "true" }), "one test's p"),
-        el("li", {}, el("span", { class: "method-plate__swatch method-plate__swatch--line", "aria-hidden": "true" }), "its Holm threshold"),
-        el("li", {}, el("span", { class: "method-plate__swatch method-plate__swatch--sealed", "aria-hidden": "true" }), "not built, counts as p = 1"),
-        el("li", {}, el("span", { class: "method-plate__swatch method-plate__swatch--fail", "aria-hidden": "true" }), "first miss"),
+        el("li", {}, el("span", { class: "method-plate__swatch method-plate__swatch--line", "aria-hidden": "true" }), "the bar it must get under"),
+        el("li", {}, el("span", { class: "method-plate__swatch method-plate__swatch--sealed", "aria-hidden": "true" }), "not built yet, counts as p = 1"),
+        el("li", {}, el("span", { class: "method-plate__swatch method-plate__swatch--fail", "aria-hidden": "true" }), "first miss: the walk stops"),
       ),
       built.table,
     );
@@ -76,7 +76,7 @@ function renderPlates(loader: Loader, store: Store, v: VerdictsFile): void {
   const det = createMethodPlate({
     id: "plate-detection",
     eyebrow: "How small a wound can the autopsy see?",
-    caption: "To pass the correction, the rule's Sharpe had to reach the Holm bar, out at the edge of Chance.",
+    caption: "To pass the higher bar, the rule's score had to reach the far edge of the fake astrologers' scores.",
     replayLabel: "Play again: the Holm bar",
     store,
   });
@@ -89,10 +89,10 @@ function renderPlates(loader: Loader, store: Store, v: VerdictsFile): void {
   const select = el(
     "select",
     { class: "control__select", id: "plate-detection-select" },
-    ...certs.map((c, i) => el("option", { value: String(i) }, `${c.rule_name || c.rule_id}, ${c.asset}`)),
+    ...certs.map((c, i) => el("option", { value: String(i) }, `${c.rule_name || c.rule_id}, ${assetPlain(c.asset)}`)),
   );
   det.setControl(
-    el("div", { class: "control" }, el("label", { class: "control__label", for: "plate-detection-select" }, "Certificate"), select),
+    el("div", { class: "control" }, el("label", { class: "control__label", for: "plate-detection-select" }, "Rule and coin"), select),
   );
   const pick = (): number => {
     const s = store.get();
@@ -146,7 +146,7 @@ function render(v: VerdictsFile): void {
   if (!fam.family_complete || fam.pending_owner) {
     banner.hidden = false;
     banner.replaceChildren(
-      el("p", { class: "family-banner__text" }, "The pre-registered family is still open: the details say what is pending."),
+      el("p", { class: "family-banner__text" }, "Some tests written down before testing are still pending; the details list them."),
       more(
         "The details",
         el("p", {}, fam.text),
@@ -203,8 +203,8 @@ function render(v: VerdictsFile): void {
       el(
         "details",
         { class: "cert-group cert-group--descriptive", id: "cert-descriptive" },
-        el("summary", {}, el("h3", { class: "cert-group__title", id: "cert-descriptive-title" }, "Not in the pre-registered family: spot runs, descriptive only")),
-        el("p", { class: "cert-group__summary" }, "These tests were not part of the pre-registered family, so they share no Holm correction and receive no verdict. Each certificate says what that means for it."),
+        el("summary", {}, el("h3", { class: "cert-group__title", id: "cert-descriptive-title" }, "Not part of the verdict: buy-only (spot) runs, for information")),
+        el("p", { class: "cert-group__summary" }, "These runs were not on the list written down before testing (the pre-registered family), so they share no Holm correction and receive no verdict. Each certificate says what that means for it."),
         grid(g.descriptive),
       ),
     );

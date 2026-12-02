@@ -20,6 +20,10 @@ export interface CloudOptions {
   startDay: string;
   /** label of the oracle's curve */
   oracleLabel: string;
+  /** shorter label of the oracle's curve for narrow charts */
+  oracleLabelShort?: string;
+  /** plain name of the coin, for the reference line's label */
+  assetLabel?: string;
   /** accessible text alternative (exported alt_text) */
   altText: string;
   /** exported liquidation day of the buy-and-hold reference, if any */
@@ -106,14 +110,16 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
     const root = svg("svg", { class: "cloud__svg", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": opts.altText });
     root.append(svg("defs", {}, svg("clipPath", { id: clipId }, svg("rect", { x: x0, y: plotTop, width: x1 - x0, height: bottom - plotTop }))));
     const frameG = svg("g", { class: "cloud__frame" });
+    const narrowW = W < 560;
+    const coin = opts.assetLabel ?? "the coin";
     frameG.append(
-      svg("text", { class: "cloud__pane-title", x: x0, y: pad * 0.5 + labelH * 0.75 }, W < 560 ? "Equity at 1x, log scale" : "Equity at 1x, multiple of the stake, log scale"),
+      svg("text", { class: "cloud__pane-title", x: x0, y: pad * 0.5 + labelH * 0.75 }, narrowW ? "Money (×1 = start)" : "Money (×1 = what you started with)"),
     );
     for (const t of logTicks(dom[0] / 1000, dom[1] / 1000, bottom - top, labelH * 1.25)) {
       const yy = ys(t * 1000);
       frameG.append(
         svg("line", { class: t === 1 ? "cloud__grid cloud__grid--start" : "cloud__grid", x1: x0, x2: x1, y1: yy, y2: yy }),
-        svg("text", { class: "cloud__tick", x: gutterX, y: yy, "text-anchor": "end", "dominant-baseline": "middle" }, `${tickLabel(t)}×`),
+        svg("text", { class: "cloud__tick", x: gutterX, y: yy, "text-anchor": "end", "dominant-baseline": "middle" }, `×${tickLabel(t)}`),
       );
     }
     frameG.append(svg("line", { class: "cloud__baseline", x1: x0, x2: x1, y1: bottom, y2: bottom }));
@@ -158,21 +164,21 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
       }
     }
     const clampY = (v: number): number => Math.min(bottom - 4, Math.max(top + labelH, v - 6));
-    oracleG.append(svg("text", { class: "cloud__label cloud__label--oracle", x: x1 - 2, y: clampY(lo), "text-anchor": "end" }, opts.oracleLabel));
+    oracleG.append(svg("text", { class: "cloud__label cloud__label--oracle", x: x1 - 2, y: clampY(lo), "text-anchor": "end" }, narrowW ? (opts.oracleLabelShort ?? opts.oracleLabel) : opts.oracleLabel));
     if (bahEndsInside) {
-      bahG.append(svg("text", { class: "cloud__label cloud__label--bah", x: x1 - 2, y: clampY(lb), "text-anchor": "end" }, "Buy and hold, reference only"));
+      bahG.append(svg("text", { class: "cloud__label cloud__label--bah", x: x1 - 2, y: clampY(lb), "text-anchor": "end" }, narrowW ? `Just holding ${coin}` : `Just holding ${coin} (reference)`));
     } else if (lastIn >= 0) {
       // the reference leaves the plot: a small blood-red note where it exits
       const ex = xs(cloud.day_index[Math.min(bah.length - 1, lastIn + 1)] ?? 0);
       const exitsBelow = (bah[lastIn + 1] ?? 0) < dom[0];
-      const narrow = W < 560;
+      const narrow = narrowW;
       const note = opts.bahLiquidationDay
         ? narrow
-          ? `Buy and hold liquidated ${opts.bahLiquidationDay}`
-          : `Buy and hold (reference) leaves the axis; liquidated on ${opts.bahLiquidationDay}`
+          ? `Holding ${coin}: wiped out ${opts.bahLiquidationDay}`
+          : `Just holding ${coin} (reference) leaves the chart: wiped out (liquidated) on ${opts.bahLiquidationDay}`
         : narrow
-          ? "Buy and hold leaves the axis"
-          : "Buy and hold (reference) leaves the axis here";
+          ? `Holding ${coin} leaves the chart`
+          : `Just holding ${coin} (reference) leaves the chart here`;
       const estW = note.length * labelH * 0.42;
       const right = ex + 6 + estW <= x1;
       const nx = right ? ex + 6 : Math.min(x1, Math.max(x0 + estW, ex - 6));
@@ -182,7 +188,7 @@ export function createCloud(mount: HTMLElement, cloud: Cloud, opts: CloudOptions
         svg("text", { class: "cloud__exit-note", x: nx, y: ny, "text-anchor": right ? "start" : "end" }, note),
       );
     }
-    const chanceLabel = svg("text", { class: "cloud__label cloud__label--chance", x: x0, y: top + labelH * 1.2 }, "Chance: pale curves");
+    const chanceLabel = svg("text", { class: "cloud__label cloud__label--chance", x: x0, y: top + labelH * 1.2 }, "pale lines: fake astrologers");
     layers.append(bahG, oracleG);
     root.append(frameG, chanceLabel, layers);
     overlay?.remove();

@@ -7,7 +7,7 @@
  */
 import { el, glyph } from "../el";
 import { isSealed } from "../data/guards";
-import { assetName } from "../data/lookup";
+import { assetName, modePlain } from "../data/lookup";
 import type { Certificate, TestBlock } from "../data/types";
 import { more } from "./more";
 
@@ -33,7 +33,7 @@ export function sealedBlock(): HTMLElement {
     "div",
     { class: "sealed" },
     glyph("seal", { class: "glyph sealed__glyph" }),
-    el("div", { class: "sealed__words" }, el("p", { class: "sealed__period" }, "Test period 2024–2026"), el("p", { class: "sealed__text" }, "Sealed until the final evaluation")),
+    el("div", { class: "sealed__words" }, el("p", { class: "sealed__period" }, "The years 2024–2026"), el("p", { class: "sealed__text" }, "Sealed: opened once, at the end")),
   );
 }
 
@@ -82,8 +82,8 @@ export function renderCertificate(c: Certificate): HTMLElement {
   const figures = el(
     "dl",
     { class: "certificate__figures" },
-    el("div", { class: "certificate__figure" }, el("dt", {}, "Development Sharpe"), el("dd", { class: "num" }, l.dev_sharpe ?? "—")),
-    el("div", { class: "certificate__figure" }, el("dt", {}, "Chance median"), el("dd", { class: l.chance_median ? "num" : "num is-empty" }, l.chance_median ?? "—")),
+    el("div", { class: "certificate__figure" }, el("dt", {}, "Its score (Sharpe), 2020–2023"), el("dd", { class: "num" }, l.dev_sharpe ?? "—")),
+    el("div", { class: "certificate__figure" }, el("dt", {}, "Middle fake astrologer"), el("dd", { class: l.chance_median ? "num" : "num is-empty" }, l.chance_median ?? "—")),
   );
 
   // Behind the expand: every other line of the certificate.
@@ -120,7 +120,7 @@ export function renderCertificate(c: Certificate): HTMLElement {
       "header",
       { class: "certificate__head" },
       el("h4", { class: "certificate__heading" }, c.rule_name || c.rule_id),
-      el("p", { class: "certificate__meta" }, `${assetName(c.asset)} · ${c.mode}`),
+      el("p", { class: "certificate__meta" }, `${assetName(c.asset)} · ${modePlain(c.mode)}`),
     ),
     el(
       "div",

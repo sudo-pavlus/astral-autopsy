@@ -150,3 +150,26 @@ spec, and this site reads `n_curves`, `of` and `step_days` from the data whateve
 0.01 and meet their thresholds. The design's estimate for the composite limit `#3a332c` ("about 7.6:1"
 against `--c-text`) is actually 8.86:1; the composites the site uses (candle light over `--c-bg`, grain
 over `--c-raised`, both stacked) keep `--c-text` at 8.67:1 or more and `--c-gold` at 4.70:1 or more.
+
+## Clarity pass (design round)
+
+- **Plain words first.** Every chart has a one-line plain title above it (`.chart-title`), visible at every
+  width; titles that name the rule or the coin are filled from `rule_name` and a fixed coin-name table
+  (`ASSET_PLAIN` in `data/lookup.ts`, labels only). On phones act 2 uses a shorter title variant.
+- **Vocabulary.** Chance runs are "fake astrologers"; the Sharpe ratio is "a score for steady gains (the
+  Sharpe ratio)"; p is "the chance a fake astrologer does as well"; Holm is "the higher bar for many tests";
+  buy and hold is "just holding <coin> (reference)"; positions are "betting up (LONG)" and "betting down
+  (SHORT)". The precise terms stay in the expands. Equity ticks read ×0.5, ×1, ×2 (prefix, "×1 = what you
+  started with"); logarithmic axes are explained in the expands, not named in the visible layer.
+- **Direct labels.** The rule's line is labelled "Astrologer: <rule_name>" where the full name fits right of
+  the revealed end, else "The Astrologer's rule", so a long label never sits on the curves.
+- **Controls.** "Astrologer's rule", "Coin", "Market" (Futures (can bet down) / Spot (buy only)) and
+  "Leverage" with a one-line hint. At >= 960 px the rule select has its own row; on phones the market
+  select is full width.
+- **Plates on phones.** Below 960 px the act-2 and act-4 method plates move out of the Steps into the page
+  flow under the act heading (`.method-slot--flow`), above the sticky chart, so the chart never covers them
+  and the drawing keeps about its desktop scale. `scripts/shoot.mjs` now measures the smallest rendered plate
+  text (computed font size times the drawing's scale) and fails below 14 px, and reports a plate under a
+  sticky Stage. Measured: 14 px at 1440, 15.6 px (acts 2, 4) and 14.5 px (act 5) at 375.
+- **Narration script.** `web/narration/script.md`, owner-editable; it holds no numbers in digits and no
+  result, so it cannot disagree with the data. Nothing plays yet.

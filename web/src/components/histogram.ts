@@ -71,8 +71,8 @@ export function createHistogram(mount: HTMLElement, dev: ChanceDev, markerLabel:
     });
     const frame = svg("g", { class: "histogram__frame" });
     frame.append(
-      svg("text", { class: "histogram__pane-title", x: x0, y: pad * 0.5 + labelH * 0.75 }, W < 560 ? "Chance's Sharpe ratios, 2020–2023" : "Sharpe ratios of the Chance runs, development period 2020–2023"),
-      svg("text", { class: "histogram__pane-note", x: x0, y: pad * 0.5 + labelH * 1.75 }, "bar height: runs per bin"),
+      svg("text", { class: "histogram__pane-title", x: x0, y: pad * 0.5 + labelH * 0.75 }, W < 560 ? "Each fake astrologer's score" : "The score of each fake astrologer, 2020–2023"),
+      svg("text", { class: "histogram__pane-note", x: x0, y: pad * 0.5 + labelH * 1.75 }, W < 560 ? "bar height: number of fakes" : "bar height: how many fake astrologers got that score"),
       svg("line", { class: "histogram__baseline", x1: x0, x2: x1, y1: bottom, y2: bottom }),
     );
     for (const t of linearTicks(x.domain()[0]!, x.domain()[1]!, x1 - x0, tokenPx("--t-small") * 3.2)) {
@@ -83,7 +83,7 @@ export function createHistogram(mount: HTMLElement, dev: ChanceDev, markerLabel:
       );
     }
     frame.append(
-      svg("text", { class: "histogram__axis-label", x: (x0 + x1) / 2, y: H - labelH * 0.3, "text-anchor": "middle" }, "annualised Sharpe ratio"),
+      svg("text", { class: "histogram__axis-label", x: (x0 + x1) / 2, y: H - labelH * 0.3, "text-anchor": "middle" }, W < 560 ? "score (Sharpe ratio): higher = steadier gains" : "score for steady gains (Sharpe ratio): higher is better, below 0 is a loss"),
     );
     const mx = x(h.real_x);
     const right = mx > (x0 + x1) / 2;
@@ -121,8 +121,8 @@ export function histogramTable(dev: ChanceDev): HTMLTableElement | null {
   return el(
     "table",
     { class: "data-table" },
-    el("caption", {}, "Chance's Sharpe ratios per bin: each bin holds the runs from its lower edge up to, not including, its upper edge (the last bin includes its upper edge)"),
-    el("thead", {}, el("tr", {}, ...["From", "To", "Runs"].map((t) => el("th", { scope: "col" }, t)))),
+    el("caption", {}, "How many fake astrologers got each score (Sharpe ratio): each row holds the scores from its lower edge up to, not including, its upper edge (the last row includes its upper edge)"),
+    el("thead", {}, el("tr", {}, ...["Score from", "Score to", "Fake astrologers"].map((t) => el("th", { scope: "col" }, t)))),
     tbody,
   );
 }

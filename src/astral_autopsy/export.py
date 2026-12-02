@@ -457,12 +457,13 @@ _T: Mapping[str, str] = {
     "cause_label_dev_fail": "Cause of death",
     "cause_label_other": "Status",
     "cause_dev_fail": "chance",
-    "cause_dev_pass": "survived the development stage; the test period is sealed",
-    "cause_descriptive": "not in the pre-registered family; no verdict",
+    "cause_dev_pass": "survived the first stage; the sealed years decide",
+    "cause_descriptive": "not on the list written down before testing; no verdict",
     "cause_untestable": "untestable in this mode",
     "verdict_dev_fail": (
-        "Cause of death: chance. From {y0} to {y1} its one-sided p against Chance is {p}. After the Holm "
-        "correction across the {m} pre-registered tests, p = {p_holm}, which is not below 0.05. A rule that "
+        "Cause of death: chance. From {y0} to {y1}, the chance that a fake astrologer does at least as well "
+        "(its one-sided p against Chance) is {p}. Because {m} pre-registered tests were run, the bar is raised "
+        "(the Holm correction): the corrected p = {p_holm}, and it needed to be below 0.05. A rule that "
         "fails the development stage cannot be alive, whatever the sealed test period shows."
     ),
     "verdict_dev_fail_untestable": (
@@ -484,10 +485,13 @@ _T: Mapping[str, str] = {
         "Not in the pre-registered family, and untestable: in spot mode this rule never holds a position "
         "(its SHORT windows are held FLAT), so there is nothing to compare with Chance."
     ),
-    "rank": "Its development Sharpe of {S} beats {beats} of {n} shifted calendars; Chance's median is {med}.",
+    "rank": (
+        "Its score for steady gains (Sharpe ratio) of {S} beats {beats} of {n} fake astrologers (the same "
+        "bets on shifted calendars); the middle fake astrologer scores {med}."
+    ),
     "rank_exhaustive": (
-        "Its development Sharpe of {S} beats {beats} of all {n} admissible shifted calendars; Chance's "
-        "median is {med}."
+        "Its score for steady gains (Sharpe ratio) of {S} beats {beats} of all {n} admissible fake astrologers "
+        "(every allowed shifted calendar); the middle fake astrologer scores {med}."
     ),
     "rank_untestable": "No rank: Chance cannot be measured for a rule that never changes position.",
     "detection_permutation": (
@@ -509,29 +513,38 @@ _T: Mapping[str, str] = {
         "p-values of the others can only stay the same or fall."
     ),
     "summary_none_pass": (
-        "None of the {n} pre-registered Astrologer tests passes the development stage. Even before the "
-        "correction for {m} tests, the smallest p is {min_p}; after it, the smallest is {min_p_holm}."
+        "None of the {n} Astrologer tests written down before testing clears the bar. The lowest p (the "
+        "chance a fake astrologer does as well) is {min_p}; with the higher bar for {m} tests (Holm), the "
+        "lowest is {min_p_holm}. To pass, the corrected p must be under 0.05."
     ),
     "summary_none_pass_all_one": (
-        "None of the {n} pre-registered Astrologer tests passes the development stage. Even before the "
-        "correction for {m} tests, the smallest p is {min_p}; after it, every p is {min_p_holm}."
+        "None of the {n} Astrologer tests written down before testing clears the bar. The lowest p (the "
+        "chance a fake astrologer does as well) is {min_p}; with the higher bar for {m} tests (Holm), every "
+        "p is {min_p_holm}. To pass, the corrected p must be under 0.05."
     ),
     "summary_none_pass_untestable": (
-        "None of the {n} pre-registered Astrologer tests passes the development stage."
+        "None of the {n} Astrologer tests written down before testing clears the bar."
     ),
     # ---- certificate one-liners (texts.short)
-    "short_family": "It beat {beats} of {n} shifted calendars: p = {p} before the correction, {p_holm} after it.",
+    "short_family": (
+        "It beat {beats} of {n} fake astrologers. Chance a fake does as well: p = {p}; with the higher bar "
+        "for many tests (Holm): {p_holm}, which must be under 0.05 to pass."
+    ),
     "short_family_exhaustive": (
-        "It beat {beats} of all {n} admissible shifted calendars: p = {p} before the correction, {p_holm} after it."
+        "It beat {beats} of all {n} admissible fake astrologers. Chance a fake does as well: p = {p}; with "
+        "the higher bar for many tests (Holm): {p_holm}, which must be under 0.05 to pass."
     ),
-    "short_descriptive": "It beat {beats} of {n} shifted calendars: p = {p}, uncorrected; no verdict.",
+    "short_descriptive": (
+        "It beat {beats} of {n} fake astrologers. Chance a fake does as well: p = {p}, with no higher bar; no verdict."
+    ),
     "short_descriptive_exhaustive": (
-        "It beat {beats} of all {n} admissible shifted calendars: p = {p}, uncorrected; no verdict."
+        "It beat {beats} of all {n} admissible fake astrologers. Chance a fake does as well: p = {p}, with no "
+        "higher bar; no verdict."
     ),
-    "short_untestable": "Its positions never change in this mode, so Chance cannot be measured.",
+    "short_untestable": "Its bets never change in this mode, so there is nothing for the fake astrologers to shift.",
     "summary_some_pass": (
-        "{k} of the {n} pre-registered Astrologer tests pass the development stage after the Holm "
-        "correction; their test period is sealed."
+        "{k} of the {n} Astrologer tests written down before testing clear the higher bar for many tests "
+        "(Holm) on the development years; their sealed years are still unopened."
     ),
     # ---- runs
     "run_summary": (

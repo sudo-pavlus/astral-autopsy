@@ -5,7 +5,7 @@
  * against the manifest by the caller; grouping keeps file order; extents are axis extents
  * (a Rendering operation in the Glossary of the app requirements).
  */
-import { dayIndex } from "./dates";
+import { addDays, dayIndex } from "./dates";
 import type {
   Asset,
   Availability,
@@ -262,4 +262,42 @@ export const ASSET_NAME: Record<string, string> = {
 
 export function assetName(asset: string): string {
   return ASSET_NAME[asset] ?? asset;
+}
+
+/** The coin's everyday name for chart titles and labels ("Bitcoin"). A label, not a result. */
+export const ASSET_PLAIN: Record<string, string> = {
+  BTCUSDT: "Bitcoin",
+  ETHUSDT: "Ether",
+};
+
+export function assetPlain(asset: string): string {
+  return ASSET_PLAIN[asset] ?? asset;
+}
+
+/** Plain words for the two markets (labels, not results). */
+export const MODE_PLAIN: Record<string, string> = {
+  futures: "Futures (can bet down)",
+  spot: "Spot (buy only)",
+};
+
+export function modePlain(mode: string): string {
+  return MODE_PLAIN[mode] ?? mode;
+}
+
+/** Plain words for a position (labels, not results). */
+export const POSITION_PLAIN: Record<string, string> = {
+  LONG: "Betting up (LONG)",
+  SHORT: "Betting down (SHORT)",
+  FLAT: "Out of the market (FLAT)",
+};
+
+export function positionPlain(position: string): string {
+  return POSITION_PLAIN[position] ?? position;
+}
+
+/** "2020–2023": the first and last calendar year of a daily span (a date label). */
+export function yearSpan(startDay: string, nDays: number): string {
+  const y0 = startDay.slice(0, 4);
+  const y1 = addDays(startDay, Math.max(0, nDays - 1)).slice(0, 4);
+  return y0 === y1 ? y0 : `${y0}–${y1}`;
 }

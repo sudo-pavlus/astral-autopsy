@@ -38,8 +38,8 @@ export function detectionScene(cert: Certificate, dev: ChanceDev): DetectionPlat
   const maxCount = Math.max(1, ...h.counts);
   const y = scaleLinear().domain([0, maxCount]).range([Y_BOT, Y_TOP]);
   const anims: PlateAnim[] = [];
-  const ruleText = `the rule ${dev.real_sharpe_display ?? cert.lines.dev_sharpe ?? ""}`.trim();
-  const barText = `Holm bar ${cert.holm_bar_sharpe_display ?? ""}`.trim();
+  const ruleText = `rule's score ${dev.real_sharpe_display ?? cert.lines.dev_sharpe ?? ""}`.trim();
+  const barText = `score needed ${cert.holm_bar_sharpe_display ?? ""}`.trim();
 
   const label =
     `${cert.rule_name}, ${cert.asset}, ${cert.mode}: the Sharpe ratios of ${dev.n_null} Chance runs as a histogram. ` +
@@ -83,11 +83,11 @@ export function detectionScene(cert: Certificate, dev: ChanceDev): DetectionPlat
       svg("text", { class: "plate-axis__label", x: tx, y: Y_BOT + 19, "text-anchor": "middle" }, tickLabel(t)),
     );
   }
-  axis.append(svg("text", { class: "plate-axis__label", x: (X0 + X1) / 2, y: Y_BOT + 38, "text-anchor": "middle" }, "Sharpe ratio of each Chance run"));
+  axis.append(svg("text", { class: "plate-axis__label", x: (X0 + X1) / 2, y: Y_BOT + 38, "text-anchor": "middle" }, "score (Sharpe) of each fake astrologer"));
   root.append(axis);
 
   // the Holm bar
-  const barAnchor = bx > X1 - 70 ? "end" : "start";
+  const barAnchor = bx > X1 - 130 ? "end" : "start";
   const holm = svg(
     "g",
     { class: "plate-detect__bar" },
@@ -99,7 +99,7 @@ export function detectionScene(cert: Certificate, dev: ChanceDev): DetectionPlat
 
   // the rule's own Sharpe slides in from the left edge
   const rx = x(rule);
-  const ruleAnchor = rx > X1 - 70 ? "end" : "start";
+  const ruleAnchor = rx > X1 - 130 ? "end" : "start";
   const ruleMark = svg(
     "g",
     { class: "plate-detect__rule" },

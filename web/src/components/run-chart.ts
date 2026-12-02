@@ -12,7 +12,7 @@ import { scaleLinear, scaleLog } from "d3-scale";
 import { line } from "d3-shape";
 import { el, svg } from "../el";
 import { dayIndex } from "../data/dates";
-import { logDomain, marketExtent, positiveExtent, segmentsOf, tradeAt, unionExtent } from "../data/lookup";
+import { assetPlain, logDomain, marketExtent, positionPlain, positiveExtent, segmentsOf, tradeAt, unionExtent } from "../data/lookup";
 import type { BuyAndHold, LeverageKey, MarketFile, RunFile, Trade } from "../data/types";
 import { logTicks, tickLabel, yearTicks } from "./axes";
 import { tokenPx } from "./tokens";
@@ -47,6 +47,9 @@ interface DirectLabel {
   lastPos: Int32Array;
   y: (v: number) => number;
   width: number;
+  /** full and short texts: the full one is used only where it fits right of the revealed end */
+  full?: string;
+  short?: string;
 }
 
 function lastPositiveIndex(values: readonly number[], n: number): Int32Array {
@@ -157,14 +160,14 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
     const frameG = svg("g", { class: "run-chart__frame" });
     const data = svg("g", { class: "run-chart__data", "clip-path": `url(#${id}-clip)` });
 
-    // lanes: the rule's windows as decided (before the spot mapping and the next-open shift)
-    const laneLabels = ["LONG", "SHORT"];
+    // lanes: the rule's windows as decided (before the spot mapping and the next-open shift).
+    // The plain lane names are too wide for the gutter, so they sit inside the lane, at its left,
+    // on a dark halo; the gutter keeps the short code word.
+    const narrowLanes = W < 560;
+    const laneLabels = narrowLanes ? ["Up (LONG)", "Down (SHORT)"] : ["Betting up (LONG)", "Betting down (SHORT)"];
     for (let i = 0; i < 2; i++) {
       const yy = laneTop(i);
-      frameG.append(
-        svg("rect", { class: "run-chart__lane", x: x0, y: yy, width: x1 - x0, height: laneH }),
-        svg("text", { class: "run-chart__lane-label", x: gutterX, y: yy + laneH / 2, "text-anchor": "end", "dominant-baseline": "middle" }, laneLabels[i] ?? ""),
-      );
+      frameG.append(svg("rect", { class: "run-chart__lane", x: x0, y: yy, width: x1 - x0, height: laneH }));
     }
     for (const [s, len] of segmentsOf(dev.rule_positions, 1)) {
       data.append(svg("rect", { class: "run-chart__win run-chart__win--long", x: x(s), y: laneTop(0) + laneH * 0.2, width: Math.max(1, xEnd(s + len) - x(s)), height: laneH * 0.6 }));
@@ -184,11 +187,12 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
 
     // price pane (shorter titles on narrow Stages, so that the two never overlap)
     const narrow = W < 560;
+    const coin = assetPlain(run.asset);
     frameG.append(
-      svg("text", { class: "run-chart__pane-title", x: x0, y: priceTop + labelH * 0.75 }, narrow ? `${run.asset} close, log scale` : `${run.asset} close, USDT, log scale`),
+      svg("text", { class: "run-chart__pane-title", x: x0, y: priceTop + labelH * 0.75 }, narrow ? `${coin}'s price, US dollars` : `${coin}'s price, in US dollars`),
     );
     if (!narrow) {
-      frameG.append(svg("text", { class: "run-chart__pane-note", x: x1, y: priceTop + labelH * 0.75, "text-anchor": "end" }, "shaded: position held"));
+      frameG.append(svg("text", { class: "run-chart__pane-note", x: x1, y: priceTop + labelH * 0.75, "text-anchor": "end" }, "shading: the bet held each day"));
     }
     if (yP && priceExt) {
       for (const t of logTicks(...logDomain(priceExt), priceH - labelH, labelH * 1.25)) {
@@ -219,14 +223,15 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
     );
 
     // equity pane
+    const levWords = L === "1" ? "" : ` at ${L}x leverage`;
     frameG.append(
-      svg("text", { class: "run-chart__pane-title", x: x0, y: eqTop + labelH * 0.75 }, narrow ? `Equity at ${L}x, log scale` : `Equity at ${L}x, multiple of the stake, log scale`),
+      svg("text", { class: "run-chart__pane-title", x: x0, y: eqTop + labelH * 0.75 }, narrow ? `Your money${levWords} (×1 = start)` : `Your money${levWords} (×1 = what you started with)`),
     );
     for (const t of logTicks(eqDomain[0], eqDomain[1], eqBottom - eqTop - labelH, labelH * 1.25)) {
       const yy = yE(t);
       frameG.append(
         svg("line", { class: t === 1 ? "run-chart__grid run-chart__grid--start" : "run-chart__grid", x1: x0, x2: x1, y1: yy, y2: yy }),
-        svg("text", { class: "run-chart__tick", x: gutterX, y: yy, "text-anchor": "end", "dominant-baseline": "middle" }, `${tickLabel(t)}×`),
+        svg("text", { class: "run-chart__tick", x: gutterX, y: yy, "text-anchor": "end", "dominant-baseline": "middle" }, `×${tickLabel(t)}`),
       );
     }
     const idx = Array.from({ length: T }, (_, i) => i);
@@ -235,21 +240,31 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
         .defined((i) => (values[i] ?? 0) > 0)
         .x((i) => x(i))
         .y((i) => yE(values[i] ?? 1))(idx) ?? "";
-    const labels: { values: readonly number[]; text: string; cls: string }[] = [];
+    const labels: { values: readonly number[]; text: string; short?: string; cls: string }[] = [];
     if (bah) {
       data.append(svg("path", { class: "run-chart__bah", d: series(bah.equity) }));
-      labels.push({ values: bah.equity, text: "Buy and hold, reference only", cls: "run-chart__label--bah" });
+      labels.push({ values: bah.equity, text: narrow ? `Just holding ${coin}` : `Just holding ${coin} (reference)`, cls: "run-chart__label--bah" });
       if (bah.liquidation) {
         const bi = dayIndex(bah.liquidation.day, dev.start_day);
         if (bi >= 0 && bi < T) data.append(svg("path", { class: "run-chart__bah-cross", d: cross(x(bi), eqBottom - 6, 4) }));
       }
     }
     data.append(svg("path", { class: "run-chart__equity", d: series(eq) }));
-    labels.push({ values: eq, text: L === "1" ? "The rule" : `The rule at ${L}x`, cls: "run-chart__label--rule" });
+    const at = L === "1" ? "" : ` at ${L}x`;
+    const shortRule = `The Astrologer's rule${at}`;
+    labels.push({ values: eq, text: narrow ? shortRule : `Astrologer: ${run.rule_name ?? run.rule_id}${at}`, short: shortRule, cls: "run-chart__label--rule" });
 
     // Labels are outside the reveal clip, so the reveal never cuts them.
     const labelsG = svg("g", { class: "run-chart__labels" });
     liqLabel = null;
+    for (let i = 0; i < 2; i++) {
+      const yy = laneTop(i) + laneH / 2;
+      labelsG.append(
+        narrowLanes
+          ? svg("text", { class: "run-chart__lane-label", x: gutterX, y: yy, "text-anchor": "end", "dominant-baseline": "middle" }, i === 0 ? "up" : "down")
+          : svg("text", { class: "run-chart__lane-label run-chart__lane-label--inside", x: x0 + tokenPx("--s-2"), y: yy, "dominant-baseline": "middle" }, laneLabels[i] ?? ""),
+      );
+    }
 
     // liquidation of the selected run (Req 13.3): blood-red rule, cross, equity 0 from that day on
     const liq = dev.liquidation[L];
@@ -262,7 +277,7 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
           svg("line", { class: "run-chart__zero", x1: lx, x2: x1, y1: eqBottom - 1, y2: eqBottom - 1 }),
           svg("path", { class: "run-chart__liq-cross", d: cross(lx, eqBottom - 8, 6) }),
         );
-        const node = svg("text", { class: "run-chart__liq-label", x: Math.min(lx + 6, x1 - 4), y: eqBottom - 14, "text-anchor": lx + 200 > x1 ? "end" : "start" }, "Liquidated; equity 0 from here");
+        const node = svg("text", { class: "run-chart__liq-label", x: Math.min(lx + 6, x1 - 4), y: eqBottom - 14, "text-anchor": lx + 200 > x1 ? "end" : "start" }, "Wiped out (liquidated): money 0 from here");
         labelsG.append(node);
         liqLabel = { node, from: li };
       }
@@ -271,7 +286,7 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
     directLabels = labels.map((lb) => {
       const node = svg("text", { class: `run-chart__label ${lb.cls}`, x: x0, y: eqBottom, "dominant-baseline": "middle" }, lb.text);
       labelsG.append(node);
-      return { node, values: lb.values, lastPos: lastPositiveIndex(lb.values, T), y: (v: number) => yE(v), width: 0 };
+      return { node, values: lb.values, lastPos: lastPositiveIndex(lb.values, T), y: (v: number) => yE(v), width: 0, ...(lb.short && lb.short !== lb.text ? { full: lb.text, short: lb.short } : {}) };
     });
     plot = { x0, x1, top: eqTop + labelH * 1.85, bottom: eqBottom - labelH * 0.6, labelH };
 
@@ -303,7 +318,7 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
           type: "button",
           tabindex: -1,
           "data-trade-id": tr.trade_id,
-          "aria-label": `Trade ${tr.trade_id}: ${tr.position}, filled at the open of ${tr.entry_day}. Why did the bot trade?`,
+          "aria-label": `Trade ${tr.trade_id}: ${positionPlain(tr.position)}, made at the open of ${tr.entry_day}. Why did the bot trade?`,
         },
       );
       btn.style.transform = `translate(${x(i).toFixed(1)}px, ${railY.toFixed(1)}px)`;
@@ -343,9 +358,19 @@ export function createRunChart(mount: HTMLElement, onTrade: (trade: Trade, opene
     }
     const space = tokenPx("--s-2");
     for (const { d, px, py } of placed) {
-      if (!d.width) d.width = d.node.getComputedTextLength() || (d.node.textContent ?? "").length * labelH * 0.4;
-      // to the right of the revealed end when there is room (empty, unrevealed space), else left of it
-      const right = px + space + d.width <= x1;
+      // the full name when it fits to the right of the revealed end (empty, unrevealed space);
+      // otherwise the short name, left of the end, so a long label never sits on the curves
+      let right = false;
+      if (d.full && d.short) {
+        d.node.textContent = d.full;
+        const wFull = d.node.getComputedTextLength() || d.full.length * labelH * 0.4;
+        right = px + space + wFull <= x1;
+        if (!right) d.node.textContent = d.short;
+        d.width = right ? wFull : d.node.getComputedTextLength() || d.short.length * labelH * 0.4;
+      } else {
+        if (!d.width) d.width = d.node.getComputedTextLength() || (d.node.textContent ?? "").length * labelH * 0.4;
+        right = px + space + d.width <= x1;
+      }
       d.node.setAttribute("text-anchor", right ? "start" : "end");
       d.node.setAttribute("x", (right ? px + space : Math.max(x0 + d.width, px - space)).toFixed(1));
       d.node.setAttribute("y", py.toFixed(1));

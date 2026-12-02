@@ -12,7 +12,7 @@ import { addDays, dayIndex } from "../data/dates";
 import type { DataError } from "../data/guards";
 import type { Loader } from "../data/loader";
 import { whenNear } from "../data/loader";
-import { buyAndHold, eventById, eventDays, eventsByDay, lastDayAtOrBefore, plateWindow, runPath } from "../data/lookup";
+import { assetPlain, buyAndHold, eventById, eventDays, eventsByDay, lastDayAtOrBefore, modePlain, plateWindow, runPath, yearSpan } from "../data/lookup";
 import type { EventsFile, LeverageKey, MarketFile, RuleEntry, RunFile, SkyEventEntry, SkyIndex, SkyYear } from "../data/types";
 import type { Store } from "../state";
 import { createPlayhead, observeSteps } from "../story/scroller";
@@ -122,6 +122,10 @@ function mount(ctx: ActContext, shared: Shared): void {
     store,
   });
   byId("astro-plate").append(plate.root);
+  // Phones: the plate sits in the page flow above the sticky chart, so the chart never covers it.
+  const placePlate = (): void => byId(wide.matches ? "astro-plate" : "astro-plate-flow").append(plate.root);
+  placePlate();
+  wide.addEventListener("change", placePlate);
   let plateToken = 0;
   const renderPlate = async (current: RunFile): Promise<void> => {
     const my = ++plateToken;
@@ -195,7 +199,7 @@ function mount(ctx: ActContext, shared: Shared): void {
       skyWheel?.setSnapshot({ day: "", bodies: [], moonPhaseDeg: null, sunLon: null }, "Small zodiac wheel, no event");
       return;
     }
-    eventLabel.textContent = `${addDays(run.dev.start_day, evDay)}: ${evs.map((e) => e.label_text).join("; ")}`;
+    eventLabel.textContent = `last sky event: ${evs.map((e) => e.label_text).join("; ")}, ${addDays(run.dev.start_day, evDay)}`;
     const seen = new Set<string>();
     const bodies: WheelBody[] = [];
     for (const e of evs) {
@@ -323,7 +327,7 @@ function renderTexts(run: RunFile, lev: LeverageKey, rule: RuleEntry | undefined
   setText("astro-claim", rule?.claim);
   setText(
     "astro-spot-note",
-    run.mode === "spot" && dev.spot_mapped ? "Spot mode is long or flat at 1x: the rule's SHORT windows are held FLAT." : null,
+    run.mode === "spot" && dev.spot_mapped ? "Spot can only buy or stay out: the rule's bets on a fall (SHORT) are spent out of the market (FLAT)." : null,
   );
   setText("astro-caveat", caveat);
   setText("astro-caveat-step", caveat);
@@ -338,17 +342,23 @@ function renderTexts(run: RunFile, lev: LeverageKey, rule: RuleEntry | undefined
   const main = byId("astro-figure-main");
   main.replaceChildren();
   if (sum) {
-    main.append(el("dt", {}, "Sharpe ratio"), el("dd", { class: "num" }, sum.sharpe_display));
+    main.append(el("dt", {}, "Score for steady gains (Sharpe ratio)"), el("dd", { class: "num" }, sum.sharpe_display));
     const pairs: [string, string | undefined][] = [
-      ["Sharpe ratio", sum.sharpe_display],
-      ["Total return", sum.total_return_display],
-      ["Worst drawdown", sum.max_drawdown_display],
-      ["Final equity", sum.final_equity_display],
+      ["Score for steady gains (Sharpe ratio)", sum.sharpe_display],
+      ["Total gain or loss", sum.total_return_display],
+      ["Worst fall from a high point (drawdown)", sum.max_drawdown_display],
+      ["Money at the end (×1 = start)", sum.final_equity_display],
       ["Trades", String(sum.trade_count)],
     ];
     for (const [k, v] of pairs) if (v !== undefined) list.append(el("dt", {}, k), el("dd", { class: "num" }, v));
   }
-  byId("astro-caption-title").textContent = `${run.rule_name ?? run.rule_id}, ${run.asset}, ${run.mode}, ${lev}x`;
+  const name = run.rule_name ?? run.rule_id;
+  const years = yearSpan(dev.start_day, dev.n_days);
+  byId("astro-chart-title").replaceChildren(
+    el("span", { class: "chart-title__long" }, `Your money if you had followed the Astrologer's “${name}” rule (${assetPlain(run.asset)}, ${years})`),
+    el("span", { class: "chart-title__short" }, `Your money with “${name}” (${assetPlain(run.asset)}, ${years})`),
+  );
+  byId("astro-caption-title").textContent = `${modePlain(run.mode)}, ${lev === "1" ? "no leverage (1x)" : `leverage ${lev}x`}`;
 }
 
 const POS_WORD: Record<number, string> = { 1: "LONG", 0: "FLAT", [-1]: "SHORT" };
@@ -382,14 +392,14 @@ function equityTable(run: RunFile, lev: LeverageKey, market: MarketFile): HTMLTa
   return el(
     "table",
     { class: "data-table" },
-    el("caption", {}, `${run.rule_id} on ${run.asset} (${run.mode}, ${lev}x): daily close in USDT, position held, equity and buy-and-hold equity as multiples of the stake`),
+    el("caption", {}, `${run.rule_name ?? run.rule_id} on ${assetPlain(run.asset)} (${modePlain(run.mode)}, ${lev}x): each day's closing price in US dollars, the bet held, and the money as a multiple of the start (1 = what you started with), for the rule and for just holding the coin`),
     el(
       "thead",
       {},
       el(
         "tr",
         {},
-        ...["Day (UTC)", "Close", "Held", `Equity at ${lev}x`, "Buy and hold (reference only)"].map((h) => el("th", { scope: "col" }, h)),
+        ...["Day (UTC)", "Closing price", "Bet held", `Money with the rule at ${lev}x`, "Just holding the coin (reference only)"].map((h) => el("th", { scope: "col" }, h)),
       ),
     ),
     tbody,

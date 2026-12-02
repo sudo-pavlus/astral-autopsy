@@ -42,8 +42,13 @@
 }
 
 .control--rule,
+.control--mode,
 .controls__note {
   grid-column: 1 / -1;
+}
+
+.controls {
+  grid-auto-flow: row dense;
 }
 
 .controls__note {
@@ -61,8 +66,9 @@
 }
 
 @media (min-width: 960px) {
+  /* the rule on its own row (rule names are long), then coin, market and leverage */
   .controls {
-    grid-template-columns: minmax(0, 1fr) repeat(3, max-content);
+    grid-template-columns: repeat(3, max-content) minmax(0, 1fr);
     align-items: end;
   }
 
@@ -70,16 +76,17 @@
     min-width: var(--control-select-min);
   }
 
-  .control--rule {
+  .control--mode {
     grid-column: auto;
   }
 
   .controls__note {
+    grid-column: auto;
     text-align: right;
   }
 
   .stage__controls--chance .controls {
-    grid-template-columns: minmax(0, 1fr) repeat(2, max-content);
+    grid-template-columns: repeat(2, max-content) minmax(0, 1fr);
   }
 
   .stage__controls {
@@ -213,6 +220,42 @@
   justify-content: flex-start;
   text-align: left;
   padding-top: 0;
+}
+
+/* the one-line plain title of a chart, above it, at every width; it follows the controls */
+.chart-title {
+  flex: none;
+  margin: 0;
+  font-family: var(--f-display);
+  font-size: var(--t-lead);
+  font-weight: 600;
+  line-height: var(--lh-heading);
+  color: var(--c-text-bright);
+}
+
+.chart-title__short {
+  display: none;
+}
+
+@media (max-width: 959px) {
+  .chart-title {
+    font-family: var(--f-text);
+    font-size: var(--t-small);
+    font-weight: 400;
+  }
+
+  .chart-title__long {
+    display: none;
+  }
+
+  .chart-title__short {
+    display: inline;
+  }
+
+  /* the same caveat is in Step 3's details; the phone chart keeps the room */
+  #astro-caveat-box {
+    display: none;
+  }
 }
 
 .stage__caveat,
@@ -390,6 +433,13 @@
   font-size: var(--t-label);
   font-variant-caps: all-small-caps;
   letter-spacing: var(--tracking-label);
+}
+
+.run-chart__svg .run-chart__lane-label--inside {
+  fill: var(--c-text-bright);
+  font-variant-caps: normal;
+  letter-spacing: normal;
+  stroke-width: var(--s-2);
 }
 
 .run-chart__win--long {
@@ -1096,7 +1146,7 @@
 
 .figures {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: minmax(0, max-content) max-content;
   gap: var(--s-1) var(--s-5);
   margin: 0 0 var(--s-5);
   font-variant-numeric: lining-nums tabular-nums;

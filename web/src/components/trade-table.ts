@@ -3,7 +3,7 @@
  * Every value is an exported day string or Display string, at the selected leverage.
  */
 import { el } from "../el";
-import { exitReasonText, tradeAt } from "../data/lookup";
+import { exitReasonText, positionPlain, tradeAt } from "../data/lookup";
 import type { LeverageKey, RunFile, Trade } from "../data/types";
 
 export function buildTradeTable(
@@ -17,7 +17,7 @@ export function buildTradeTable(
       "p",
       { class: "trade-list__empty" },
       dev.spot_mapped
-        ? "This run holds no position: in spot mode every SHORT window of the rule is held FLAT, so it never trades."
+        ? "This run never trades: spot can only buy or stay out, so every bet on a fall (SHORT) of the rule is spent out of the market (FLAT)."
         : "This run has no trades.",
     );
   }
@@ -25,7 +25,7 @@ export function buildTradeTable(
   const head = el(
     "tr",
     {},
-    ...["Trade", "Position", "Decided at the close of", "Filled at the open of", "Entry fill", "Exit fill day", "Exit fill", "Exit", `P/L at ${lev}x`, spot ? null : "Funding", "Costs", "Explain"]
+    ...["Trade", "Bet", "Decided at the close of", "Made at the open of", "Entry price", "Exit day", "Exit price", "Why it ended", `Gain or loss at ${lev}x`, spot ? null : "Funding fees", "Costs", "Explain"]
       .filter((h): h is string => h !== null)
       .map((h) => el("th", { scope: "col" }, h)),
   );
@@ -40,18 +40,18 @@ export function buildTradeTable(
     why.addEventListener("click", () => onOpen(tr, why));
     const cells: (HTMLElement | null)[] = [
       el("th", { scope: "row", class: "num", "data-label": "Trade" }, `#${tr.trade_id}`),
-      el("td", { "data-label": "Position" }, el("span", { class: `pos pos--${tr.position === "LONG" ? "long" : "short"}` }, tr.position)),
+      el("td", { "data-label": "Bet" }, el("span", { class: `pos pos--${tr.position === "LONG" ? "long" : "short"}` }, positionPlain(tr.position))),
       el("td", { class: "num", "data-label": "Decided" }, tr.entry_decision_day),
-      el("td", { class: "num", "data-label": "Filled" }, tr.entry_day),
-      el("td", { class: "num", "data-label": "Entry fill" }, tr.entry_fill_price_display),
+      el("td", { class: "num", "data-label": "Made" }, tr.entry_day),
+      el("td", { class: "num", "data-label": "Entry price" }, tr.entry_fill_price_display),
     ];
     if (at) {
       cells.push(
-        el("td", { class: "num", "data-label": "Exit fill day" }, at.liquidation_day ?? tr.exit_day ?? "open at the end"),
-        el("td", { class: "num", "data-label": "Exit fill" }, at.exit_reason === "liquidation" ? "liquidated" : (tr.exit_fill_price_display ?? "—")),
-        el("td", { "data-label": "Exit" }, exitReasonText(at.exit_reason)),
-        el("td", { class: "num", "data-label": `P/L at ${lev}x` }, at.pnl_display ?? "—"),
-        spot ? null : el("td", { class: "num", "data-label": "Funding" }, at.funding_display ?? "—"),
+        el("td", { class: "num", "data-label": "Exit day" }, at.liquidation_day ?? tr.exit_day ?? "open at the end"),
+        el("td", { class: "num", "data-label": "Exit price" }, at.exit_reason === "liquidation" ? "liquidated" : (tr.exit_fill_price_display ?? "—")),
+        el("td", { "data-label": "Why it ended" }, exitReasonText(at.exit_reason)),
+        el("td", { class: "num", "data-label": `Gain or loss at ${lev}x` }, at.pnl_display ?? "—"),
+        spot ? null : el("td", { class: "num", "data-label": "Funding fees" }, at.funding_display ?? "—"),
         el("td", { class: "num", "data-label": "Costs" }, at.costs_display ?? "—"),
       );
     } else {
@@ -63,7 +63,7 @@ export function buildTradeTable(
   return el(
     "table",
     { class: "data-table trade-list" },
-    el("caption", {}, `Every trade of ${run.rule_id} on ${run.asset} (${run.mode}), development period 2020–2023, at ${lev}x`),
+    el("caption", {}, `Every trade of the “${run.rule_name ?? run.rule_id}” rule on ${run.asset} (${run.mode}), 2020–2023, at ${lev}x. Funding fees are the regular payments between futures traders; costs are commission and slippage.`),
     el("thead", {}, head),
     body,
   );

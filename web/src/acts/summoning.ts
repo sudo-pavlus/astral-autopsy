@@ -91,7 +91,9 @@ export function initSummoning(ctx: SummoningContext): void {
   }
   const loader = ctx.loader;
   const m = loader.manifest;
-  d.frame.textContent = m.sky.frame;
+  d.frame.textContent = "as seen from Earth";
+  const frameDetail = document.getElementById("sky-frame-detail");
+  if (frameDetail) frameDetail.textContent = m.sky.frame;
 
   // ---- the Visitor date (Req 6.4–6.6, 6.11)
   const first = m.sky.covered_start_day;

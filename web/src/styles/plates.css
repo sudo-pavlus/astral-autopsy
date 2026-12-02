@@ -407,6 +407,18 @@
 
 /* phones: the drawing takes the full width; inside a Step the plate reaches past the Step's padding */
 @media (max-width: 959px) {
+  /* Acts 2 and 4 move their plate out of the Steps into the page flow above the sticky chart
+     (method-slot--flow), so the chart never covers it and the drawing keeps nearly its
+     desktop scale: plate text stays at or above 14 px at a 375 px viewport. */
+  .method-slot--flow {
+    max-width: var(--page-max);
+    margin: 0 auto var(--s-6);
+    padding: 0 var(--s-3);
+  }
+
+  .method-slot--flow .method-plate {
+    margin: 0;
+  }
   .method-plate {
     max-width: none;
     padding: var(--s-3) var(--s-2);

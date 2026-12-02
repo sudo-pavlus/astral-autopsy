@@ -11,7 +11,7 @@ import { scaleLinear, scaleLog } from "d3-scale";
 import { area, line } from "d3-shape";
 import { el, svg } from "../el";
 import { addDays, dayIndex } from "../data/dates";
-import { marketExtent } from "../data/lookup";
+import { assetPlain, marketExtent } from "../data/lookup";
 import type { EventsFile, MarketFile, SkyEventEntry } from "../data/types";
 import { logTicks, moonMarkPlan, tickLabel, yearTicks } from "./axes";
 import { tokenPx } from "./tokens";
@@ -190,7 +190,7 @@ export function createSkyPrice(
         svg("text", { class: "sky-price__tick", x: x0, y: yy - 4 }, tickLabel(t)),
       );
     }
-    plot.append(svg("text", { class: "sky-price__axis-label", x: x1, y: plotTop + labelH * 0.8, "text-anchor": "end" }, `${opts.asset} close, USDT, log scale`));
+    plot.append(svg("text", { class: "sky-price__axis-label", x: x1, y: plotTop + labelH * 0.8, "text-anchor": "end" }, `${assetPlain(opts.asset)}'s price, US dollars`));
 
     const idx = closes.map((_, i) => i);
     const ln = line<number>()
@@ -269,11 +269,11 @@ export function buildPriceTable(market: MarketFile, events: EventsFile, asset: s
   return el(
     "table",
     { class: "data-table" },
-    el("caption", {}, `${asset} daily close in USDT, development period, with the sky events of each day`),
+    el("caption", {}, `${assetPlain(asset)}'s closing price each day in US dollars (${asset}), 2020–2023, with the sky events of each day`),
     el(
       "thead",
       {},
-      el("tr", {}, el("th", { scope: "col" }, "Day (UTC)"), el("th", { scope: "col" }, "Close"), el("th", { scope: "col" }, "Sky events")),
+      el("tr", {}, el("th", { scope: "col" }, "Day (UTC)"), el("th", { scope: "col" }, "Closing price"), el("th", { scope: "col" }, "Sky events")),
     ),
     tbody,
   );

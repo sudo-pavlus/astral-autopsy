@@ -8,7 +8,7 @@
  * marker or row of the same trade).
  */
 import { el } from "../el";
-import { exitReasonText, tradeAt } from "../data/lookup";
+import { assetPlain, exitReasonText, modePlain, positionPlain, tradeAt } from "../data/lookup";
 import type { LeverageKey, RuleEntry, RunFile, SkyEventEntry, SkyIndex, Trade } from "../data/types";
 import { createWheel } from "./wheel";
 
@@ -128,19 +128,19 @@ export function openTrace(trade: Trade, ctx: TraceContext, from: HTMLElement): v
   const tradeDl = el(
     "dl",
     { class: "trace__dl" },
-    ...row("Position", trade.position),
+    ...row("Bet", positionPlain(trade.position)),
     ...row("Decided at the close of", trade.entry_decision_day, "num"),
-    ...row("Filled at the open of", trade.entry_day, "num"),
-    ...row("Entry fill price", trade.entry_fill_price_display, "num"),
+    ...row("Made at the open of", trade.entry_day, "num"),
+    ...row("Entry price", trade.entry_fill_price_display, "num"),
     ...row("Exit decided at the close of", trade.exit_decision_day, "num"),
-    ...row("Exit filled at the open of", trade.exit_day, "num"),
-    ...row("Exit fill price", trade.exit_fill_price_display, "num"),
+    ...row("Exit made at the open of", trade.exit_day, "num"),
+    ...row("Exit price", trade.exit_fill_price_display, "num"),
     ...(at
       ? [
-          ...row(`Exit at ${L}x`, exitReasonText(at.exit_reason)),
-          ...row(`P/L at ${L}x`, at.pnl_display, "num"),
-          ...row("Funding", at.funding_display, "num"),
-          ...row("Costs", at.costs_display, "num"),
+          ...row(`Why it ended at ${L}x`, exitReasonText(at.exit_reason)),
+          ...row(`Gain or loss at ${L}x`, at.pnl_display, "num"),
+          ...row("Funding fees (paid between futures traders)", at.funding_display, "num"),
+          ...row("Costs (commission and slippage)", at.costs_display, "num"),
         ]
       : row(`At ${L}x`, "Not opened at this leverage")),
   );
@@ -149,7 +149,7 @@ export function openTrace(trade: Trade, ctx: TraceContext, from: HTMLElement): v
   const rule = ctx.rule;
   const ruleSection = section(
     "The rule",
-    el("p", { class: "trace__rule-id" }, ctx.run.rule_id),
+    el("p", { class: "trace__rule-id" }, ctx.run.rule_name ?? ctx.run.rule_id),
     rule ? el("p", { class: "trace__claim" }, rule.claim) : null,
     rule ? el("p", { class: "trace__windows" }, rule.windows_text) : null,
     rule ? el("p", { class: "trace__source" }, el("span", { class: "trace__source-label" }, "Source: "), rule.source_text) : null,
@@ -157,7 +157,7 @@ export function openTrace(trade: Trade, ctx: TraceContext, from: HTMLElement): v
 
   d.title.textContent = `Why did the bot trade? Trade ${trade.trade_id}`;
   d.body.replaceChildren(
-    section(`The trade, ${ctx.run.asset} ${ctx.run.mode}`, tradeDl, liquidated),
+    section(`The trade, ${assetPlain(ctx.run.asset)}, ${modePlain(ctx.run.mode)}`, tradeDl, liquidated),
     ruleSection,
     eventSection(trade.reason_event_id ? ctx.eventsById.get(trade.reason_event_id) : undefined, trade.reason_event_id, ctx.sky),
     section("The séance", el("blockquote", { class: "trace__seance" }, el("p", {}, trade.seance_text))),

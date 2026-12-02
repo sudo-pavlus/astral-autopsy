@@ -10,7 +10,7 @@
 import { scaleLog } from "d3-scale";
 import { svg } from "../el";
 import { addDays, dayIndex } from "../data/dates";
-import { marketExtent, segmentsOf } from "../data/lookup";
+import { assetPlain, marketExtent, modePlain, segmentsOf } from "../data/lookup";
 import type { ChanceFile, MarketFile, RunFile } from "../data/types";
 import { plateSvg, PLATE_W, polyline, type PlateAnim, type PlateScene } from "./method-plate";
 
@@ -77,9 +77,9 @@ export function chanceScene(input: ChancePlateInput): ChancePlate | null {
     "g",
     { class: "plate-lane" },
     svg("text", { x: 4, y: Y_RULE + STRIP_H - 2 }, "Rule"),
-    svg("text", { x: 4, y: Y_SLID + STRIP_H - 2 }, "Chance"),
+    svg("text", { x: 4, y: Y_SLID + STRIP_H - 2 }, "Fake"),
     svg("text", { x: 4, y: Y_PRICE[0] + 16 }, "Price"),
-    svg("text", { x: 4, y: Y_EQ[0] + 16 }, "Account"),
+    svg("text", { x: 4, y: Y_EQ[0] + 16 }, "Money"),
   );
   root.append(lanes);
 
@@ -148,6 +148,6 @@ export function chanceScene(input: ChancePlateInput): ChancePlate | null {
     ),
   );
 
-  const note = `${chance.rule_name}, ${run.asset}, ${run.mode}: the positions slide ${offset} days (follow the outlined window); the dashed line is the stake. The pale lines are a sample of the ${cloud.of} ${noun}.`;
+  const note = `${chance.rule_name}, ${assetPlain(run.asset)}, ${modePlain(run.mode)}: the same bets slide ${offset} days later (follow the outlined window); the dashed line is the money you started with. The pale lines are a few of the ${cloud.of} fake astrologers (${noun}).`;
   return { scene: { svg: root, anims }, note };
 }

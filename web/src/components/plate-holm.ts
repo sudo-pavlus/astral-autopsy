@@ -8,6 +8,7 @@
  */
 import { scaleLog } from "d3-scale";
 import { el, svg } from "../el";
+import { assetPlain } from "../data/lookup";
 import type { Family, HolmStep } from "../data/types";
 import { plateSvg, PLATE_W, type PlateAnim, type PlateScene } from "./method-plate";
 
@@ -24,7 +25,7 @@ export interface HolmPlate {
 }
 
 function who(s: HolmStep): string {
-  return s.pending ? `${s.rule_name}, ${s.asset} (not built)` : `${s.rule_name}, ${s.asset}`;
+  return s.pending ? `${s.rule_name}, ${assetPlain(s.asset)} (not built yet)` : `${s.rule_name}, ${assetPlain(s.asset)}`;
 }
 
 export function holmScene(family: Family): HolmPlate | null {
@@ -53,7 +54,7 @@ export function holmScene(family: Family): HolmPlate | null {
   root.classList.add("method-plate__svg--holm");
 
   // log axis
-  const axis = svg("g", { class: "plate-axis" }, svg("text", { class: "plate-axis__label", x: 4, y: 14 }, "p, log scale"));
+  const axis = svg("g", { class: "plate-axis" }, svg("text", { class: "plate-axis__label", x: 4, y: 14 }, "p: chance a fake does as well"));
   for (const t of TICKS) {
     const ty = y(t);
     axis.append(
@@ -115,7 +116,7 @@ export function holmScene(family: Family): HolmPlate | null {
     root.append(mark);
     anims.push({ target: mark, from: { opacity: 0 }, at: 0.8, len: 0.08 });
   }
-  root.append(svg("text", { class: "plate-axis__label", x: (X0 + X1) / 2, y: Y_BOT + 32, "text-anchor": "middle" }, "tests, smallest p first"));
+  root.append(svg("text", { class: "plate-axis__label", x: (X0 + X1) / 2, y: Y_BOT + 32, "text-anchor": "middle" }, "the tests, lowest p first"));
 
   const note = stop
     ? `First step: ${who(stop)}, p = ${stop.p_display}, needed below ${family.alpha_display}/${stop.divisor} = ${stop.threshold_display}.` +

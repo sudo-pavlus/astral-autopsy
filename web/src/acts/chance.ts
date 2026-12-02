@@ -8,7 +8,7 @@
 import { byId } from "../el";
 import type { Loader } from "../data/loader";
 import { whenNear } from "../data/loader";
-import { availability, chancePath, runPath } from "../data/lookup";
+import { assetPlain, availability, chancePath, modePlain, runPath, yearSpan } from "../data/lookup";
 import type { Asset, ChanceFile, Mode, RuleEntry } from "../data/types";
 import type { Store } from "../state";
 import { observeSteps } from "../story/scroller";
@@ -22,11 +22,6 @@ import { errorBlock, placeholderBlock } from "../components/status";
 import { createPlayback, type Playback } from "../components/transport";
 
 const WIDE = "(min-width: 960px)";
-
-const METHOD_NOUN: Record<string, string> = {
-  circular_shift: "shifted calendars",
-  label_shuffle: "label-shuffled retrainings",
-};
 
 export interface ChanceContext {
   loader: Loader;
@@ -71,18 +66,21 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
   // Machine panel (Req 9.6): only a neutral placeholder until its Chance data exists.
   byId("chance-machine").textContent =
     availability(loader.manifest, "chance_machine") === "built"
-      ? "The Machine's own Chance cloud is in the data, but this theatre does not draw it yet."
-      : "The Machine has not been built, so its own cloud of label-shuffled retrainings has not gathered yet.";
+      ? "The Machine's own crowd of fakes is in the data, but this theatre does not draw it yet."
+      : "The Machine has not been built yet, so its own crowd of fakes (the same training on shuffled price moves, called label-shuffled retraining) has not gathered.";
 
   // ---- method plate: how Chance makes one shifted calendar
   const plate = createMethodPlate({
     id: "plate-chance",
     eyebrow: "How Chance works",
-    caption: "Chance keeps the same positions and slides them to other dates. A thousand slides make the cloud.",
+    caption: "A fake astrologer keeps the rule's bets and slides them to other dates. A thousand slides make the pale crowd.",
     replayLabel: "Play again: how Chance slides a calendar",
     store,
   });
   byId("chance-plate").append(plate.root);
+  const placePlate = (): void => byId(wide.matches ? "chance-plate" : "chance-plate-flow").append(plate.root);
+  placePlate();
+  wide.addEventListener("change", placePlate);
   let plateToken = 0;
   const renderPlate = async (file: ChanceFile, ruleId: string, asset: Asset, mode: Mode): Promise<void> => {
     const my = ++plateToken;
@@ -184,7 +182,9 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     current = null;
     tableBody.replaceChildren();
     const ruleName = rules.find((r) => r.id === s.ruleId)?.rule_name ?? s.ruleId;
-    byId("chance-caption-title").textContent = `${ruleName}, ${s.asset}, ${s.mode}, 1x`;
+    byId("chance-caption-title").textContent = `Gold line: the Astrologer's “${ruleName}” rule on ${assetPlain(s.asset)}, ${modePlain(s.mode)}, no leverage (1x)`;
+    byId("chance-cloud-title").textContent = "Fake astrologers: the same trades on random dates";
+    byId("chance-hist-title").textContent = "How the fake astrologers scored";
     if (!loader.has(path)) {
       stage.dataset["view"] = "missing";
       byId("chance-missing").replaceChildren(placeholderBlock(`No Chance file was exported for ${s.ruleId} on ${s.asset} in ${s.mode} mode.`));
@@ -224,22 +224,27 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     set("chance-untestable-step", null);
     stage.dataset["view"] = currentView;
     const c = dev.cloud;
-    const noun = METHOD_NOUN[dev.method] ?? "Chance runs";
-    set("chance-count", `${c.n_curves} of ${c.of} ${noun} shown, one point per ${c.step_days} days.`);
+    const years = yearSpan(loader.manifest.periods.dev.start_day, loader.manifest.periods.dev.n_days);
+    byId("chance-cloud-title").textContent = `${c.of} fake astrologers: the same trades on random dates (${assetPlain(s.asset)}, ${years})`;
+    byId("chance-hist-title").textContent = `How the ${dev.n_null} fake astrologers scored`;
+    set("chance-count", `${c.n_curves} of the ${c.of} fake astrologers are drawn, one point every ${c.step_days} days.`);
     set("chance-caveat", c.buy_and_hold_caveat_text ?? dev.buy_and_hold_caveat_text ?? null);
     set("chance-rank", dev.rank_text);
-    set("chance-p", dev.p_display ? `One-sided p = ${dev.p_display}` : null);
+    const pText = dev.p_display ? `Chance that a fake astrologer does at least as well (one-sided p): ${dev.p_display}` : null;
+    set("chance-p", pText);
     set("chance-rank-step", dev.rank_text);
-    set("chance-p-step", dev.p_display ? `One-sided p = ${dev.p_display}` : null);
-    set("chance-median", dev.median_display ? `Chance's median Sharpe ratio: ${dev.median_display}` : null);
+    set("chance-p-step", pText);
+    set("chance-median", dev.median_display ? `The middle fake astrologer's score (median Sharpe ratio): ${dev.median_display}` : null);
     cloudMount.dataset["state"] = "ready";
     cloud = createCloud(cloudMount, c, {
       startDay: loader.manifest.periods.dev.start_day,
-      oracleLabel: "The rule",
+      oracleLabel: `Astrologer: ${ruleName}`,
+      oracleLabelShort: "The Astrologer's rule",
+      assetLabel: assetPlain(s.asset),
       altText: dev.alt_text,
       bahLiquidationDay: dev.buy_and_hold_liquidation_day ?? null,
     });
-    hist = createHistogram(histMount, dev, dev.real_sharpe_display ? `The rule: ${dev.real_sharpe_display}` : "The rule");
+    hist = createHistogram(histMount, dev, dev.real_sharpe_display ? `Astrologer's rule: ${dev.real_sharpe_display}` : "Astrologer's rule");
     playback.setFrames(cloud.batches + 1);
     // A Test reached again after its reveal is drawn at once; the first one is revealed on its Step.
     if (revealedOnce) playback.jumpTo(cloud.batches);
