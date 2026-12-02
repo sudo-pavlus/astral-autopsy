@@ -213,6 +213,15 @@ export function checkFile<S extends SchemaName>(
         Array.isArray(blk["book"]["books"]) &&
         isObject(blk["prophecy"]);
       if (!ok) return fail("shape", `${path}: the act-3 block of ${a} is incomplete (in-sample curve, horoscope, Books or prophecy).`);
+      const books = (blk as Record<string, Record<string, unknown>>)["book"]!["books"] as unknown[];
+      const badBook = books.findIndex(
+        (b) => !isObject(b) || typeof b["book_number"] !== "number" || !Array.isArray(b["cells"]) || !Array.isArray(b["doctrine"]) || Object.keys(b).some((k) => /real|reveal/i.test(k)),
+      );
+      if (badBook >= 0) return fail("shape", `${path}: Book ${badBook} of ${a} is incomplete or carries the answer (the reveal must be stored apart).`);
+      const reveal = (getPath(data, "book_reveal") as Record<string, unknown>)[a];
+      if (!isObject(reveal) || typeof reveal["real_book_number"] !== "number" || typeof reveal["reveal_text"] !== "string") {
+        return fail("shape", `${path}: no Book reveal is stored for ${a}.`);
+      }
     }
   }
   if (sealed && "test" in data && !isSealed(data["test"])) {

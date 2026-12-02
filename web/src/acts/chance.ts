@@ -15,6 +15,7 @@ import { observeSteps } from "../story/scroller";
 import { createCloud, type CloudView } from "../components/cloud";
 import { createControls } from "../components/controls";
 import { createHistogram, histogramTable, type Histogram } from "../components/histogram";
+import { chanceView, type AstroState } from "./chance-view";
 import { announce } from "../components/live";
 import { createMethodPlate } from "../components/method-plate";
 import { chanceScene } from "../components/plate-chance";
@@ -63,38 +64,75 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
   place();
   wide.addEventListener("change", place);
 
-  // Machine step (Req 9.6): the Machine's own Chance for the selected coin and market, from its Chance file.
+  // Machine step (Req 9.6, 27.7): the Machine's own Chance for the selected coin and market, from its Chance file.
   const machineBox = byId("chance-machine");
   const machineDetails = byId("chance-machine-details");
+  const mhistMount = byId("chance-mhist");
+  const mtableDetails = byId<HTMLDetailsElement>("chance-mtable");
+  const mtableBody = byId("chance-mtable-body");
+  const MACHINE_WORDS = { one: "fake machine", many: "fake machines" };
+  let mhist: Histogram | null = null;
+  let machineCurrent: ChanceFile | null = null;
+  mtableDetails.addEventListener("toggle", () => {
+    if (mtableDetails.open && machineCurrent && !mtableBody.firstChild) {
+      mtableBody.append(histogramTable(machineCurrent.dev, MACHINE_WORDS) ?? placeholderBlock("No histogram for this Test."));
+    }
+  });
   let machineToken = 0;
   const renderMachine = async (): Promise<void> => {
     const my = ++machineToken;
     const s = store.get();
     const para = (cls: string, text: string): HTMLElement => el("p", { class: cls }, text);
     machineDetails.replaceChildren();
+    mhist?.destroy();
+    mhist = null;
+    machineCurrent = null;
+    mtableBody.replaceChildren();
+    set("chance-mhist-rank", null);
+    set("chance-mhist-p", null);
+    byId("chance-mhist-title").textContent = "How the fake machines scored";
+    const noHist = (text: string): void => {
+      mhistMount.replaceChildren(placeholderBlock(text));
+    };
     if (availability(loader.manifest, "chance_machine") !== "built") {
-      machineBox.replaceChildren(para("step__summary", "The Machine has not been built yet, so its own crowd of fakes (the same training on shuffled price moves, called label-shuffled retraining) has not gathered."));
+      const t = "The Machine has not been built yet, so its own crowd of fakes (the same training on shuffled price moves, called label-shuffled retraining) has not gathered.";
+      machineBox.replaceChildren(para("step__summary", t));
+      noHist(t);
       return;
     }
     const path = machineChancePath(s.asset, s.mode);
     if (!loader.has(path)) {
-      machineBox.replaceChildren(placeholderBlock(`No Chance file of the Machine was exported for ${assetPlain(s.asset)} in ${s.mode} mode.`));
+      const t = `No Chance file of the Machine was exported for ${assetPlain(s.asset)} in ${s.mode} mode.`;
+      machineBox.replaceChildren(placeholderBlock(t));
+      noHist(t);
       return;
     }
     const res = await loader.load(path, "astral-autopsy/chance");
     if (my !== machineToken) return;
     if (!res.ok) {
       machineBox.replaceChildren(errorBlock(res.error, () => void renderMachine()));
+      mhistMount.replaceChildren(errorBlock(res.error, () => void renderMachine()));
       return;
     }
     const d = res.value.dev;
+    machineCurrent = res.value;
     machineBox.replaceChildren(para("step__summary", d.rank_text ?? d.untestable_text ?? ""));
+    const pText = d.p_display ? `Chance that a fake machine does at least as well (one-sided p): ${d.p_display}` : null;
     machineDetails.replaceChildren(
-      ...(d.p_display ? [para("num", `Chance that a fake machine does at least as well (one-sided p): ${d.p_display}`)] : []),
+      ...(pText ? [para("num", pText)] : []),
       ...(d.median_display ? [para("num", `The middle fake machine's score (median Sharpe ratio): ${d.median_display}`)] : []),
       para("step__quote", d.method_text),
-      el("p", {}, `${assetPlain(s.asset)}, ${modePlain(s.mode)}, no leverage (1x). The Machine's own act, with its in-sample curve and its horoscope, is still being staged.`),
+      el("p", {}, `${assetPlain(s.asset)}, ${modePlain(s.mode)}, no leverage (1x). The Machine's own act, with its horoscope and its in-sample curve, is act III.`),
     );
+    if (d.untestable || !d.histogram) {
+      noHist(d.untestable_text ?? "This Test has no Chance histogram in the data.");
+      return;
+    }
+    byId("chance-mhist-title").textContent = `How the ${d.n_null} fake machines scored (${assetPlain(s.asset)}, ${modePlain(s.mode)}, 1x)`;
+    set("chance-mhist-rank", d.rank_text);
+    set("chance-mhist-p", pText);
+    mhist = createHistogram(mhistMount, d, d.real_sharpe_display ? `The Machine: ${d.real_sharpe_display}` : "The Machine", MACHINE_WORDS);
+    if (mtableDetails.open) mtableBody.append(histogramTable(d, MACHINE_WORDS) ?? placeholderBlock("No histogram for this Test."));
   };
 
   // ---- method plate: how Chance makes one shifted calendar
@@ -156,13 +194,15 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     }
   };
 
-  let currentView = "cloud";
+  let astroState: AstroState = "ok";
+  let stepNow = -1;
+  const syncView = (): void => {
+    stage.dataset["view"] = chanceView(Math.max(0, stepNow), astroState);
+  };
   const applyStep = (i: number): void => {
     stage.dataset["step"] = String(i);
-    if (stage.dataset["view"] !== "untestable" && stage.dataset["view"] !== "missing") {
-      currentView = i >= 2 ? "histogram" : "cloud";
-      stage.dataset["view"] = currentView;
-    }
+    stepNow = i;
+    syncView();
     if (!revealedOnce) reveal();
   };
   let handle = observeSteps(steps, applyStep, wide.matches ? undefined : "-80% 0px -20% 0px");
@@ -214,7 +254,8 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     byId("chance-cloud-title").textContent = "Fake astrologers: the same trades on random dates";
     byId("chance-hist-title").textContent = "How the fake astrologers scored";
     if (!loader.has(path)) {
-      stage.dataset["view"] = "missing";
+      astroState = "missing";
+      syncView();
       byId("chance-missing").replaceChildren(placeholderBlock(`No Chance file was exported for ${s.ruleId} on ${s.asset} in ${s.mode} mode.`));
       for (const id of ["chance-method", "chance-count", "chance-rank", "chance-p", "chance-median", "chance-caveat", "chance-rank-step", "chance-p-step"]) set(id, null);
       plateToken++;
@@ -226,7 +267,8 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     const res = await loader.load(path, "astral-autopsy/chance");
     if (my !== token) return;
     if (!res.ok) {
-      stage.dataset["view"] = "missing";
+      astroState = "missing";
+      syncView();
       byId("chance-missing").replaceChildren(errorBlock(res.error, () => void load()));
       plateToken++;
       plate.setMessage("The Chance file could not be read.");
@@ -238,7 +280,8 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     const dev = file.dev;
     set("chance-method", dev.method_text);
     if (dev.untestable || !dev.cloud || !dev.histogram) {
-      stage.dataset["view"] = "untestable";
+      astroState = "untestable";
+      syncView();
       byId("chance-untestable-text").textContent = dev.untestable_text ?? "This Test has no Chance comparison in the data.";
       for (const id of ["chance-count", "chance-rank", "chance-p", "chance-median", "chance-caveat", "chance-rank-step", "chance-p-step"]) set(id, null);
       set("chance-untestable-step", dev.untestable_text);
@@ -250,7 +293,8 @@ function mount(ctx: ChanceContext, rules: RuleEntry[]): void {
     }
     void renderPlate(file, s.ruleId, s.asset, s.mode);
     set("chance-untestable-step", null);
-    stage.dataset["view"] = currentView;
+    astroState = "ok";
+    syncView();
     const c = dev.cloud;
     const years = yearSpan(loader.manifest.periods.dev.start_day, loader.manifest.periods.dev.n_days);
     byId("chance-cloud-title").textContent = `${c.of} fake astrologers: the same trades on random dates (${assetPlain(s.asset)}, ${years})`;

@@ -196,6 +196,13 @@
   --c-plate-zone: rgb(214 114 94 / 0.1);
   --c-plate-sealed: rgb(143 140 184 / 0.12);
 
+  /* act 3: the Machine (verdigris; gold stays the Astrologer's) */
+  --c-verdigris-hair: rgb(127 178 180 / 0.4);
+  --c-verdigris-faint: rgb(127 178 180 / 0.2);
+  --c-verdigris-wash: rgb(127 178 180 / 0.07);
+  --dash-insample: 7px 4px;
+  --book-min: 14rem;
+
   /* Parchment grain: a cool violet-grey (--c-muted) noise; max alpha of the generated texture
      (scripts/make-textures.mjs reads this and the --c-muted colour). */
   --grain-alpha-max: 0.035;

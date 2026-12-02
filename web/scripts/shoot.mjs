@@ -107,6 +107,53 @@ for (const vp of viewports) {
     }, id);
     await page.screenshot({ path: path.join(dir, `${id}.png`), clip: box });
   }
+  // Act 3 and act 4's Machine Step (Req 27): the Stage view of each Step, nothing under the sticky
+  // Stage on phones, the Book pick and its reveal, and act 4 switching back when scrolling up.
+  if (!only || only.includes("machine") || only.includes("chance")) {
+    const at = async (sel, idx) => {
+      const y = await page.evaluate(({ s, i }) => {
+        const top = document.querySelectorAll(s)[i].getBoundingClientRect().top + scrollY;
+        if (innerWidth >= 960) return top - innerHeight * 0.35;
+        // phones: the card starts just under the sticky Stage (header + Stage height)
+        const stage = document.querySelector(s.startsWith("#machine") ? "#machine-stage" : "#chance-stage");
+        const head = document.querySelector(".masthead").getBoundingClientRect().height;
+        return top - head - stage.getBoundingClientRect().height - 8;
+      }, { s: sel, i: idx });
+      const cur = await page.evaluate(() => scrollY);
+      await page.mouse.move(vp.width / 2, vp.height / 2);
+      await page.mouse.wheel(0, y - cur);
+      await page.waitForTimeout(1400);
+    };
+    const want = ["rules", "books", "money", "prophecy", "close"];
+    for (let i = 0; i < want.length; i++) {
+      await at("#machine-steps .step", i);
+      const st = await page.evaluate((k) => {
+        const stage = document.getElementById("machine-stage");
+        const q = stage.getBoundingClientRect();
+        const step = document.querySelectorAll("#machine-steps .step")[k].getBoundingClientRect();
+        const sticky = getComputedStyle(stage).position === "sticky" && innerWidth < 960;
+        return { view: stage.dataset.view, under: sticky && step.top < q.bottom - 1 && step.bottom > q.top };
+      }, i);
+      if (st.view !== want[i]) problems.push(`[${vp.width}] act 3 Step ${i}: Stage view "${st.view}", expected "${want[i]}"`);
+      if (st.under) problems.push(`[${vp.width}] act 3 Step ${i}: the active card is under the sticky Stage`);
+      await page.screenshot({ path: path.join(dir, `machine-step${i}.png`) });
+      if (i === 1) {
+        await page.click("#machine-pick button[data-book='2']");
+        await page.waitForTimeout(400);
+        const r = await page.evaluate(() => ({ shown: !document.getElementById("machine-reveal").hidden, status: document.getElementById("machine-pick-status").textContent }));
+        if (!r.shown) problems.push(`[${vp.width}] act 3: the reveal did not show after a pick`);
+        plateSizes.push(`[${vp.width}] act 3 pick: "${r.status}"`);
+        await page.screenshot({ path: path.join(dir, "machine-1-picked.png") });
+      }
+    }
+    await at("#chance-steps .step", 3);
+    const v3 = await page.evaluate(() => ({ view: document.getElementById("chance-stage").dataset.view, bars: document.querySelectorAll("#chance-mhist .histogram__bar").length }));
+    if (v3.view !== "mhist" || v3.bars === 0) problems.push(`[${vp.width}] act 4 Machine Step: view "${v3.view}", ${v3.bars} bars`);
+    await page.screenshot({ path: path.join(dir, "chance-3-machine.png") });
+    await at("#chance-steps .step", 2);
+    const v2 = await page.evaluate(() => document.getElementById("chance-stage").dataset.view);
+    if (v2 !== "histogram") problems.push(`[${vp.width}] act 4: scrolling back up shows "${v2}", expected "histogram"`);
+  }
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   if (overflow > 0) {
     problems.push(`[${vp.width}] horizontal overflow ${overflow}px`);

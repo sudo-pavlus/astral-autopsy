@@ -15,7 +15,15 @@ export interface Histogram {
 
 let hatchUid = 0;
 
-export function createHistogram(mount: HTMLElement, dev: ChanceDev, markerLabel: string): Histogram {
+export interface HistogramWords {
+  /** "fake astrologer" */
+  one: string;
+  /** "fake astrologers" */
+  many: string;
+}
+const ASTRO_WORDS: HistogramWords = { one: "fake astrologer", many: "fake astrologers" };
+
+export function createHistogram(mount: HTMLElement, dev: ChanceDev, markerLabel: string, words: HistogramWords = ASTRO_WORDS): Histogram {
   const h = dev.histogram;
   let raf = 0;
   const ro = new ResizeObserver(() => {
@@ -71,8 +79,8 @@ export function createHistogram(mount: HTMLElement, dev: ChanceDev, markerLabel:
     });
     const frame = svg("g", { class: "histogram__frame" });
     frame.append(
-      svg("text", { class: "histogram__pane-title", x: x0, y: pad * 0.5 + labelH * 0.75 }, W < 560 ? "Each fake astrologer's score" : "The score of each fake astrologer, 2020–2023"),
-      svg("text", { class: "histogram__pane-note", x: x0, y: pad * 0.5 + labelH * 1.75 }, W < 560 ? "bar height: number of fakes" : "bar height: how many fake astrologers got that score"),
+      svg("text", { class: "histogram__pane-title", x: x0, y: pad * 0.5 + labelH * 0.75 }, W < 560 ? `Each ${words.one}'s score` : `The score of each ${words.one}, 2020–2023`),
+      svg("text", { class: "histogram__pane-note", x: x0, y: pad * 0.5 + labelH * 1.75 }, W < 560 ? "bar height: number of fakes" : `bar height: how many ${words.many} got that score`),
       svg("line", { class: "histogram__baseline", x1: x0, x2: x1, y1: bottom, y2: bottom }),
     );
     for (const t of linearTicks(x.domain()[0]!, x.domain()[1]!, x1 - x0, tokenPx("--t-small") * 3.2)) {
@@ -108,7 +116,7 @@ export function createHistogram(mount: HTMLElement, dev: ChanceDev, markerLabel:
 }
 
 /** "Show as table" for the histogram (Req 19.5): exported edges (3 decimals) and counts. */
-export function histogramTable(dev: ChanceDev): HTMLTableElement | null {
+export function histogramTable(dev: ChanceDev, words: HistogramWords = ASTRO_WORDS): HTMLTableElement | null {
   const h = dev.histogram;
   if (!h) return null;
   const tbody = el("tbody");
@@ -121,8 +129,8 @@ export function histogramTable(dev: ChanceDev): HTMLTableElement | null {
   return el(
     "table",
     { class: "data-table" },
-    el("caption", {}, "How many fake astrologers got each score (Sharpe ratio): each row holds the scores from its lower edge up to, not including, its upper edge (the last row includes its upper edge)"),
-    el("thead", {}, el("tr", {}, ...["Score from", "Score to", "Fake astrologers"].map((t) => el("th", { scope: "col" }, t)))),
+    el("caption", {}, `How many ${words.many} got each score (Sharpe ratio): each row holds the scores from its lower edge up to, not including, its upper edge (the last row includes its upper edge)`),
+    el("thead", {}, el("tr", {}, ...["Score from", "Score to", words.many.charAt(0).toUpperCase() + words.many.slice(1)].map((t) => el("th", { scope: "col" }, t)))),
     tbody,
   );
 }

@@ -423,6 +423,20 @@ Out of scope:
 12. THE narration MP3s SHALL total at most 1.5 MB (checked with the size budgets, Requirement 22.1) and SHALL be listed in `web/ASSETS.md`. THE narration SHALL load only after the visitor turns sound on, so it is not part of the first view.
 13. Unit tests with fake AudioContext and media elements SHALL cover: the toggle state, no context before the first gesture, the throttles, suspend on a hidden tab, storage failures, once-per-visit narration, Skip and Replay, caption syncing, the ducking calls, and missing files.
 
+### Requirement 27: Act 3, "The Machine writes a new astrology" (added 2026-12-02, Machine track run 6)
+
+**User Story:** As a visitor, I want to see what the Machine learned from the sky, how easily such an astrology is found, and whether it survives on years it did not see, without mistaking anything descriptive for a test.
+
+#### Acceptance Criteria
+
+1. THE act SHALL be a Stage with five Steps like acts 2 and 4: (1) the Machine's horoscope (the final development-period tree's rules, at most 8, each in exported plain words with how often it held); (2) the three Books of each coin with the question "Which one is real?"; (3) the walk-forward money at 1x against just holding the coin, with the in-sample curve as a separate dashed line labelled "trained on the answers (not a test)"; (4) the 2020–2021 doctrine applied to 2022–2023; (5) the exported closing statement and a link to the Machine's certificates in act 5.
+2. Each Step SHALL show at most 40 words outside its single expand ("details"). Every number SHALL come from a `_display` or `_text` field or be an exported integer; every sentence about a result SHALL be Generated text from `machine/act3.json`, the Machine's run file or the Machine's Chance file.
+3. THE reveal of the real Book SHALL be read from `book_reveal` and SHALL be shown only after the visitor picks a Book or presses "Reveal". The Site SHALL NOT say whether the pick was right; it SHALL show the exported reveal text and the strong-cell comparison text. The reveal region SHALL have `aria-live="off"`; one polite status line SHALL confirm the pick. The picker SHALL be operable by keyboard with a visible focus ring.
+4. THE Books Step SHALL be labelled "in-sample, descriptive, not tested". On screens below 960 px the Books SHALL be shown one at a time with a selector.
+5. THE in-sample curve SHALL be drawn only on act 3's money chart, dashed, with its label inside the plot area, and only for the market it was fitted on (`in_sample.mode`); otherwise the Stage SHALL say so.
+6. Charts in act 3 SHALL have a table view. Colours: verdigris for the Machine; gold SHALL NOT mark the Machine; benefic cells gold, malefic blood red, silent muted (Book tables only, as the tradition's words).
+7. Act 4's Step "The Machine's fakes" SHALL show the Machine's own Chance histogram (from `chance/machine/<asset>-<mode>.json`) with the Machine's marker and caption for the selected coin and market, and SHALL switch back to the Astrologer's histogram when the visitor scrolls back up.
+
 ## Resolved decisions
 
 These follow directly from the steering files and the brief, so they are fixed here.

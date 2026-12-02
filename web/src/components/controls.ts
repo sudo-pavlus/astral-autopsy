@@ -14,6 +14,10 @@ export interface ControlsOptions {
   rules: readonly RuleEntry[];
   store: Store;
   showLeverage: boolean;
+  /** false: coin and market only (act 3). Default true. */
+  showRule?: boolean;
+  /** Accessible name of the group. */
+  groupLabel?: string;
 }
 
 export interface Controls {
@@ -43,7 +47,7 @@ export function createControls(opts: ControlsOptions): Controls {
   for (const m of MODES) mode.append(el("option", { value: m, "aria-label": `${MODE_SHORT[m]}: ${MODE_FULL[m]}` }, MODE_SHORT[m]));
 
   const fields: HTMLElement[] = [
-    el("div", { class: "control control--rule" }, el("label", { class: "control__label", for: rule.id }, "Astrologer's rule"), rule),
+    ...(opts.showRule === false ? [] : [el("div", { class: "control control--rule" }, el("label", { class: "control__label", for: rule.id }, "Astrologer's rule"), rule)]),
     field(asset.id, "Coin", asset),
     el("div", { class: "control control--mode" }, el("label", { class: "control__label", for: mode.id }, "Market"), mode),
   ];
@@ -57,7 +61,7 @@ export function createControls(opts: ControlsOptions): Controls {
     fields.push(field(lev.id, "Leverage", lev), levNote);
   }
 
-  const root = el("div", { class: "controls", role: "group", "aria-label": "Choose what the Astrologer reads" }, ...fields);
+  const root = el("div", { class: "controls", role: "group", "aria-label": opts.groupLabel ?? "Choose what the Astrologer reads" }, ...fields);
 
   function sync(s: Selection): void {
     if (s.ruleId !== null) rule.value = s.ruleId;

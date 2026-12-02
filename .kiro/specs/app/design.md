@@ -508,6 +508,16 @@ Line heights: body 1.55, lead 1.45, headings 1.1. Measure: 60–68 characters fo
 - Liquidation: a blood-red vertical rule and a small engraved cross mark at the liquidation day, with the exported liquidation text as its label.
 - Sealed: a wax seal on a parchment panel where test-period content will appear, with the static line "Sealed until the final evaluation". No axes, no numbers.
 
+### Act 3: The Machine writes a new astrology (Req 27, added 2026-12-02)
+
+What makes it hard: (1) the act is designed to impress with in-sample numbers, so every in-sample element carries its label inside the plate, and the walk-forward curve (the tested one) is the solid line; (2) the Book game must not leak the answer: `book_reveal` sits apart from `books` in the data, the Site renders the Books in file order and only reads `book_reveal` after a pick or "Reveal" (a pure reducer in `src/acts/book-reveal.ts`, unit-tested); (3) the Stage on a phone is at most 375 px tall, so the Stage shows compact plates and the full exported sentences go into each Step's single expand; (4) the in-sample series exists for one market only (`in_sample.mode`, futures); in spot mode the chart says so instead of mixing markets.
+
+Stage views (`data-view`): `rules` (an engraved plate listing the final tree's leaves: position, strength k of 3, days held as an exported integer, a frequency bar whose length is `n_fired / n_dev_days` as a Rendering operation, and on wide screens the leaf's condition clause cut from `rule_text` before ", the Machine bets"); `books` (three Book plates side by side when wide, one at a time with a three-button selector below 960 px; each plate: the first doctrine sentence and a table of its strongest cells in doctrine order, with the label from `cells`; benefic gold, malefic blood red, silent muted; after the reveal the real Book gets a verdigris frame); `money` (SVG, log axis from the exported extents: walk-forward 1x solid verdigris, buy-and-hold dotted reference, in-sample dashed verdigris labelled "trained on the answers (not a test)"); `prophecy` (p display, held text, a kept/flipped/silent bar from the exported integers, the drivers sentence and the first flips of the doctrine timeline on wide screens); `close` (the exported `search_text` on the Machine's emblem).
+
+Data: `machine/act3.json` (horoscope, Books, reveal, in-sample, prophecy, walk-forward timeline), `runs/machine/<asset>-<mode>.json` (walk-forward equity, summary), `market/dev.json` (buy-and-hold). Controls: coin and market only (the store's `asset` and `mode`, shared with acts 2 and 4).
+
+Act 4 fix: Step 3 sets `data-view="mhist"`, a fourth view holding the Machine's own histogram (`chance/machine/<asset>-<mode>.json`) with its marker "The Machine: <real_sharpe_display>", its rank text and p display; the view is chosen by the pure function `chanceView(step, state)` (unit-tested), so scrolling back to Step 2 returns to the Astrologer's histogram.
+
 ### Motion tokens
 
 | Token | Value | Use |

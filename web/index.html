@@ -31,7 +31,7 @@
         <ol class="toc__list">
           <li><a href="#summoning"><span class="toc__num">I</span> The Summoning</a></li>
           <li><a href="#astrologer"><span class="toc__num">II</span> The Astrologer speaks</a></li>
-          <li><a href="#machine"><span class="toc__num">III</span> The Machine awakens</a></li>
+          <li><a href="#machine"><span class="toc__num">III</span> The Machine writes a new astrology</a></li>
           <li><a href="#chance"><span class="toc__num">IV</span> Chance enters</a></li>
           <li><a href="#autopsy"><span class="toc__num">V</span> The Autopsy</a></li>
           <li><a href="#belief"><span class="toc__num">V·b</span> Do you have a belief?</a></li>
@@ -337,24 +337,149 @@
     <section class="act act--machine" id="machine" aria-labelledby="machine-title" data-act="machine">
       <header class="act__head">
         <p class="act__numeral">Act III</p>
-        <h2 class="act__title" id="machine-title">The Machine awakens</h2>
+        <h2 class="act__title" id="machine-title">The Machine writes a new astrology</h2>
+        <p class="act__period">The years 2020–2023. Only its walk-forward line is a test; everything else here is descriptive.</p>
         <a class="skip-act" href="#chance">Skip this act</a>
       </header>
-      <div class="plate plate--machine">
-        <svg class="plate__emblem" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-          <circle cx="60" cy="60" r="52"></circle>
-          <circle cx="60" cy="60" r="34"></circle>
-          <path d="M60 8V26M60 94V112M8 60H26M94 60H112M23 23L36 36M84 84L97 97M97 23L84 36M36 84L23 97"></path>
-          <path d="M60 42V60L72 70"></path>
-        </svg>
-        <p class="plate__lead">The Machine has been tested. Its act is being staged.</p>
-        <details class="more more--centered">
-          <summary class="more__summary">The details</summary>
-          <div class="more__body">
-            <p class="plate__body" id="machine-status">Its tests and their Chance are in acts IV and V.</p>
-            <p>Its own act, with the horoscope it learned from the sky and its curves labelled with the days they were scored on, will follow.</p>
+
+      <div class="act-controls" id="machine-controls-flow"></div>
+
+      <div class="act__body">
+        <div class="stage stage--chart stage--machine" data-view="rules" id="machine-stage">
+          <div class="stage__light" aria-hidden="true"></div>
+          <div class="stage__controls" id="machine-controls-stage"></div>
+          <div class="stage__views">
+            <figure class="stage__view stage__view--rules" aria-labelledby="machine-rules-title">
+              <p class="chart-title" id="machine-rules-title">The Machine's horoscope</p>
+              <p class="mflag">In-sample, descriptive, not tested</p>
+              <div class="mplate" id="machine-rules" data-state="loading"></div>
+            </figure>
+
+            <figure class="stage__view stage__view--books" aria-labelledby="machine-books-title">
+              <p class="chart-title" id="machine-books-title">Three Books of the Machine</p>
+              <p class="mflag">In-sample, descriptive, not tested</p>
+              <div class="book-tabs" id="machine-book-tabs" role="group" aria-label="Show one Book"></div>
+              <div class="books" id="machine-books" data-shown="1"></div>
+            </figure>
+
+            <figure class="stage__view stage__view--money" aria-labelledby="machine-money-title">
+              <p class="chart-title" id="machine-money-title">The Machine's money</p>
+              <div class="money" id="machine-money"></div>
+              <figcaption class="stage__caption stage__caption--chart" id="machine-money-caption">
+                <span class="stage__instant" id="machine-money-caption-text"></span>
+              </figcaption>
+            </figure>
+
+            <figure class="stage__view stage__view--prophecy" aria-labelledby="machine-prophecy-title">
+              <p class="chart-title" id="machine-prophecy-title">The prophecy</p>
+              <div class="mplate mplate--prophecy" id="machine-prophecy"></div>
+            </figure>
+
+            <div class="stage__view stage__view--close">
+              <div class="plate plate--machine plate--inset">
+                <svg class="plate__emblem" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+                  <circle cx="60" cy="60" r="52"></circle>
+                  <circle cx="60" cy="60" r="34"></circle>
+                  <path d="M60 8V26M60 94V112M8 60H26M94 60H112M23 23L36 36M84 84L97 97M97 23L84 36M36 84L23 97"></path>
+                  <path d="M60 42V60L72 70"></path>
+                </svg>
+                <p class="plate__body" id="machine-close-text"></p>
+              </div>
+            </div>
+            <div class="stage__view stage__view--missing" id="machine-missing"></div>
           </div>
-        </details>
+        </div>
+
+        <div class="steps" id="machine-steps">
+          <article class="step" data-step="0">
+            <p class="step__eyebrow">The Machine has no tradition</p>
+            <p class="step__lead">It searched four years of sky and prices for rules that would have paid, and wrote down what it found. Each rule says how often it held.</p>
+            <details class="more">
+              <summary class="more__summary">The rules in words</summary>
+              <div class="more__body">
+                <p id="machine-intro" hidden></p>
+                <ol class="mrule-list" id="machine-rule-list"></ol>
+                <p id="machine-model" hidden></p>
+                <p id="machine-moon-angle" hidden></p>
+                <p id="machine-probability" hidden></p>
+                <p id="machine-sun-sign" hidden></p>
+                <p class="step__note" id="machine-label" hidden></p>
+              </div>
+            </details>
+          </article>
+
+          <article class="step" data-step="1">
+            <p class="step__eyebrow">The Book of the Machine</p>
+            <p class="step__lead">It also wrote a Book of kind and cruel signs. Two of these three Books are fakes. Which one is real?</p>
+            <div class="book-pick" id="machine-pick" role="group" aria-label="Which Book is real?"></div>
+            <p class="book-pick__status" id="machine-pick-status" role="status" aria-live="polite"></p>
+            <div class="book-reveal" id="machine-reveal" aria-live="off" hidden></div>
+            <details class="more">
+              <summary class="more__summary">How ordinary is the real Book?</summary>
+              <div class="more__body">
+                <p id="machine-books-text" hidden></p>
+                <p id="machine-comparison" hidden></p>
+                <p>Benefic (gold) cells are signs on whose days the coin rose on average; malefic (red) cells are those on whose days it fell; silent cells had too few days. A strong cell is one whose average move is at least about two of its own standard errors away from zero (|t| of at least 2).</p>
+                <details class="table-view" id="machine-books-table">
+                  <summary>Show the Books' strongest cells as a table</summary>
+                  <div class="table-view__body" id="machine-books-table-body"></div>
+                </details>
+              </div>
+            </details>
+          </article>
+
+          <article class="step" data-step="2">
+            <p class="step__eyebrow">The Machine's money</p>
+            <p class="step__lead">The solid line is the tested Machine: each day decided by a tree that never saw it. The dashed line was trained on the answers.</p>
+            <details class="more">
+              <summary class="more__summary">The details</summary>
+              <div class="more__body">
+                <p class="step__summary" id="machine-note" hidden></p>
+                <p id="machine-in-caption" hidden></p>
+                <p id="machine-run-summary" hidden></p>
+                <p id="machine-wf-summary" hidden></p>
+                <p id="machine-wf-bodies" hidden></p>
+                <p class="step__caveat" id="machine-caveat" hidden></p>
+                <p>The dotted line is just holding the coin, for comparison only. The money axis is logarithmic, as in act II.</p>
+                <details class="table-view" id="machine-money-table">
+                  <summary>Show the money as a table</summary>
+                  <div class="table-view__body" id="machine-money-table-body"></div>
+                </details>
+              </div>
+            </details>
+          </article>
+
+          <article class="step" data-step="3">
+            <p class="step__eyebrow">Does the prophecy hold?</p>
+            <p class="step__lead">The Book written on 2020–2021 was tried on 2022–2023, in a separate test written down in advance. The stage shows how it fared against Chance.</p>
+            <details class="more">
+              <summary class="more__summary">The details</summary>
+              <div class="more__body">
+                <p id="machine-prophecy-text" hidden></p>
+                <p id="machine-keep-text" hidden></p>
+                <p id="machine-days-text" hidden></p>
+                <p id="machine-drivers-text" hidden></p>
+                <p class="step__quote" id="machine-null-text" hidden></p>
+                <p id="machine-family-text" hidden></p>
+                <p class="step__subhead">How the doctrine changed, month by month</p>
+                <p id="machine-timeline-text" hidden></p>
+                <ol class="flip-list" id="machine-timeline"></ol>
+              </div>
+            </details>
+          </article>
+
+          <article class="step" data-step="4">
+            <p class="step__eyebrow">Any search finds an astrology</p>
+            <p class="step__lead" id="machine-search">The Machine's last words are being read.</p>
+            <details class="more">
+              <summary class="more__summary">The details</summary>
+              <div class="more__body">
+                <p>The Machine's walk-forward tests, against its own crowd of fake machines, are in act IV; its certificates are in act V.</p>
+              </div>
+            </details>
+            <p class="step__next"><a href="#cert-machine-title">The Machine's certificates</a></p>
+          </article>
+        </div>
       </div>
       <footer class="act__foot"><p>Entertainment only. Not financial advice. Paper trading only. <a href="#disclaimer">Read the full disclaimer</a>.</p></footer>
     </section>
@@ -397,6 +522,15 @@
             <figcaption class="stage__caption stage__caption--chart" id="chance-hist-caption">
               <span class="stage__instant" id="chance-rank" hidden></span>
               <span class="stage__frame num" id="chance-p" hidden></span>
+            </figcaption>
+          </figure>
+
+          <figure class="stage__view stage__view--mhist" aria-labelledby="chance-mhist-title">
+            <p class="chart-title" id="chance-mhist-title">How the fake machines scored</p>
+            <div class="histogram histogram--machine" id="chance-mhist"></div>
+            <figcaption class="stage__caption stage__caption--chart" id="chance-mhist-caption">
+              <span class="stage__instant" id="chance-mhist-rank" hidden></span>
+              <span class="stage__frame num" id="chance-mhist-p" hidden></span>
             </figcaption>
           </figure>
 
@@ -466,6 +600,10 @@
               <div class="more__body">
                 <div id="chance-machine-details"></div>
                 <p>Each fake machine is the same Machine trained again from scratch on the same sky, but with the up-or-down days of every training window slid along so that they no longer match the sky. Its trades then run on the same prices with the same costs.</p>
+                <details class="table-view" id="chance-mtable">
+                  <summary>Show the fake machines' scores as a table</summary>
+                  <div class="table-view__body" id="chance-mtable-body"></div>
+                </details>
               </div>
             </details>
             <p class="step__next"><a href="#autopsy">The Autopsy</a></p>

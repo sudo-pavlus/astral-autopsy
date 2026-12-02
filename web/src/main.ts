@@ -10,6 +10,7 @@ import "./styles/autopsy.css";
 import "./styles/plates.css";
 import "./styles/sound.css";
 import "./styles/sky-map.css";
+import "./styles/machine.css";
 
 import { byId } from "./el";
 import type { DataError } from "./data/guards";
@@ -79,7 +80,7 @@ async function boot(): Promise<void> {
   if (started) return;
   started = true;
   initAstrologer({ loader, store });
-  initMachine(loader);
+  initMachine(loader, store);
   initChance({ loader, store });
   initAutopsy(loader, store);
   initClosing(loader);

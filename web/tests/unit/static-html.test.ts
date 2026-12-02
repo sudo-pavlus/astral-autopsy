@@ -42,9 +42,13 @@ describe("static shell (index.html)", () => {
     expect(html.match(/<footer class="act__foot"><p>Entertainment only\. Not financial advice\. Paper trading only\./g)?.length).toBe(5);
   });
 
-  it("says in act 3, in one plain line, that the Machine has been tested and its act is being staged", () => {
+  it("stages act 3 as five Steps on one Stage, labels the in-sample plates and links the Machine's certificates", () => {
     const act3 = html.split('id="machine"')[1]?.split("</section>")[0] ?? "";
-    expect(act3).toContain("The Machine has been tested. Its act is being staged.");
+    expect(act3.match(/<article class="step"/g)).toHaveLength(5);
+    expect(act3.match(/In-sample, descriptive, not tested/g)?.length).toBe(2);
+    expect(act3).toContain('href="#cert-machine-title"');
+    expect(act3).toMatch(/id="machine-reveal" aria-live="off" hidden/);
+    expect(act3).toMatch(/id="machine-pick-status" role="status" aria-live="polite"/);
     expect(act3).not.toMatch(/not (yet )?been built|has not yet spoken/);
   });
 
@@ -53,7 +57,7 @@ describe("static shell (index.html)", () => {
     for (const id of [
       "astro-chart", "astro-controls-stage", "astro-controls-flow", "astro-steps", "astro-trades", "astro-transport",
       "chance-cloud", "chance-histogram", "chance-steps", "chance-transport", "autopsy-certificates", "autopsy-family",
-      "machine-status", "closing-build",
+      "machine-stage", "machine-steps", "machine-controls-stage", "machine-controls-flow", "chance-mhist", "closing-build",
     ]) {
       expect(html, id).toContain(`id="${id}"`);
     }
@@ -61,7 +65,7 @@ describe("static shell (index.html)", () => {
 
   it("gives every Step one 'more' expand and keeps the Step's visible text at about 40 words", () => {
     const steps = [...html.matchAll(/<article class="step"[^>]*>([\s\S]*?)<\/article>/g)];
-    expect(steps).toHaveLength(14);
+    expect(steps).toHaveLength(19);
     for (const [, inner = ""] of steps) {
       expect(inner.match(/<details class="more[ "]/g), inner.slice(0, 120)).toHaveLength(1);
       // The expand is the Step's last block before the "next" link; drop it (greedy: it may nest a table view).
