@@ -53,13 +53,21 @@
 
 .autopsy__intro {
   max-width: var(--measure);
-  margin: 0 auto var(--s-7);
+  margin: 0 auto var(--s-4);
   font-family: var(--f-display);
   font-style: italic;
   font-size: var(--t-lead);
   line-height: var(--lh-lead);
   text-align: center;
   color: var(--c-text-bright);
+}
+
+.more--intro {
+  margin-bottom: var(--s-7);
+}
+
+.family-banner .more {
+  margin-top: var(--s-2);
 }
 
 .family-banner {
@@ -312,8 +320,73 @@
 }
 
 .certificate__test {
-  margin-top: auto;
   padding-top: var(--s-3);
+  margin-bottom: var(--s-4);
+}
+
+/* the plate's two numbers: the development Sharpe against Chance's median */
+.certificate__figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+  margin: 0 0 var(--s-3);
+}
+
+.certificate__figure {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.certificate__figure dt {
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+}
+
+.certificate__figure dd {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-number-xl);
+  line-height: var(--lh-tight);
+  color: var(--c-text-bright);
+}
+
+.certificate__figure dd.is-empty {
+  color: var(--c-text);
+}
+
+.certificate__short {
+  margin: 0;
+  font-size: var(--t-small);
+  color: var(--c-text);
+}
+
+/* the expand sits at the foot of the plate so the plates of a row line up */
+.certificate > .more {
+  margin-top: auto;
+  padding-top: var(--s-4);
+}
+
+.certificate .more__body {
+  font-size: var(--t-small);
+}
+
+.certificate__full-heading {
+  margin: 0 0 var(--s-1);
+  font-family: var(--f-display);
+  font-size: var(--t-lead);
+  font-weight: 600;
+  line-height: var(--lh-heading);
+  color: var(--c-text-bright);
+}
+
+.certificate__notes-title {
+  margin: var(--s-4) 0 var(--s-2);
+  color: var(--c-gold);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
 }
 
 .certificate__notes {

@@ -339,6 +339,8 @@ export interface CertificateTexts {
   verdict?: string | null;
   detection?: string | null;
   rank?: string | null;
+  /** One line for the certificate plate (export: texts.short). */
+  short?: string | null;
   [key: string]: string | null | undefined;
 }
 export interface CertificateNotes {
@@ -382,9 +384,15 @@ export interface Family {
   n_pending?: number;
   text: string;
 }
+export interface OracleSummaryDisplay {
+  /** Smallest uncorrected p among the oracle's in-family certificates, 4 decimals; null when some pass. */
+  min_p_raw_display: string | null;
+  min_p_holm_display: string | null;
+}
 export interface VerdictsFile extends Envelope<"astral-autopsy/verdicts"> {
   family: Family;
   oracle_summary_text: Record<string, string | null>;
+  oracle_summary_display?: Record<string, OracleSummaryDisplay>;
   certificates: Certificate[];
   conviction_certificates?: Certificate[];
 }

@@ -284,7 +284,10 @@ function renderTexts(run: RunFile, lev: LeverageKey, rule: RuleEntry | undefined
   setText("astro-untestable", dev.untestable ? dev.untestable_text : null);
   const list = byId("astro-figures");
   list.replaceChildren();
+  const main = byId("astro-figure-main");
+  main.replaceChildren();
   if (sum) {
+    main.append(el("dt", {}, "Sharpe ratio"), el("dd", { class: "num" }, sum.sharpe_display));
     const pairs: [string, string | undefined][] = [
       ["Sharpe ratio", sum.sharpe_display],
       ["Total return", sum.total_return_display],

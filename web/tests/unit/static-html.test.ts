@@ -58,6 +58,26 @@ describe("static shell (index.html)", () => {
     }
   });
 
+  it("gives every Step one 'more' expand and keeps the Step's visible text at about 40 words", () => {
+    const steps = [...html.matchAll(/<article class="step"[^>]*>([\s\S]*?)<\/article>/g)];
+    expect(steps).toHaveLength(14);
+    for (const [, inner = ""] of steps) {
+      expect(inner.match(/<details class="more[ "]/g), inner.slice(0, 120)).toHaveLength(1);
+      // The expand is the Step's last block before the "next" link; drop it (greedy: it may nest a table view).
+      const visible = text(inner.replace(/<details class="more[\s\S]*<\/details>/, ""));
+      expect(visible.split(" ").length, visible).toBeLessThanOrEqual(45);
+    }
+  });
+
+  it("puts a 'more' expand in the opening, act 3, act 5, the belief teaser and the closing", () => {
+    const part = (id: string): string => html.split(`id="${id}"`)[1]?.split("</section>")[0] ?? "";
+    for (const id of ["opening", "machine", "autopsy", "belief", "closing"]) {
+      expect(part(id), id).toMatch(/<details class="more[ "]/);
+    }
+    // the trade list after act 2 has its own
+    expect(html.split('class="act__after"')[1]?.split("</section>")[0]).toMatch(/<details class="more[ "]/);
+  });
+
   it("says the act-5 menu is in preparation and offers no menu control yet", () => {
     const belief = html.split('id="belief"')[1]?.split("</section>")[0] ?? "";
     expect(belief).toContain("in preparation");

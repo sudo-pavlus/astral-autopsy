@@ -9,6 +9,7 @@ import { el, glyph } from "../el";
 import { isSealed } from "../data/guards";
 import { assetName } from "../data/lookup";
 import type { Certificate, TestBlock } from "../data/types";
+import { more } from "./more";
 
 /** Exported status -> tone of the cause text. Only exported statuses are read. */
 const TONE: Record<string, string> = {
@@ -76,11 +77,19 @@ export function renderCertificate(c: Certificate): HTMLElement {
   const l = c.lines;
   const tone = TONE[c.status] ?? "plain";
   const kind = l.detection_kind ? (DETECTION_KIND[l.detection_kind] ?? l.detection_kind) : undefined;
+
+  // On the plate: the development Sharpe against Chance's median, and nothing else numeric.
+  const figures = el(
+    "dl",
+    { class: "certificate__figures" },
+    el("div", { class: "certificate__figure" }, el("dt", {}, "Development Sharpe"), el("dd", { class: "num" }, l.dev_sharpe ?? "—")),
+    el("div", { class: "certificate__figure" }, el("dt", {}, "Chance median"), el("dd", { class: l.chance_median ? "num" : "num is-empty" }, l.chance_median ?? "—")),
+  );
+
+  // Behind the expand: every other line of the certificate.
   const lines = el(
     "dl",
     { class: "certificate__lines" },
-    ...line("Development Sharpe", l.dev_sharpe),
-    ...line("Chance median", l.chance_median),
     ...line("p-value, one-sided", l.p),
     ...(c.in_family ? line("Holm-adjusted p", l.p_holm, l.m ? ` across m = ${l.m}` : undefined) : []),
     ...line("Detection limit", l.detection, kind ? ` (${kind})` : undefined),
@@ -110,9 +119,8 @@ export function renderCertificate(c: Certificate): HTMLElement {
     el(
       "header",
       { class: "certificate__head" },
-      el("p", { class: "certificate__kind" }, c.in_family ? "In the pre-registered family" : "Not in the pre-registered family"),
-      el("h4", { class: "certificate__heading" }, t.heading ?? c.test_key),
-      el("p", { class: "certificate__meta" }, `${c.rule_id} · ${assetName(c.asset)} · ${c.mode} · ${c.leverage}x · ${c.question}`),
+      el("h4", { class: "certificate__heading" }, c.rule_name || c.rule_id),
+      el("p", { class: "certificate__meta" }, `${assetName(c.asset)} · ${c.mode}`),
     ),
     el(
       "div",
@@ -120,11 +128,21 @@ export function renderCertificate(c: Certificate): HTMLElement {
       t.cause_label ? el("p", { class: "certificate__cause-label" }, t.cause_label) : null,
       t.cause ? el("p", { class: `certificate__cause-text certificate__cause-text--${tone}` }, t.cause) : null,
     ),
-    lines,
-    t.verdict ? el("p", { class: "certificate__text certificate__verdict" }, t.verdict) : null,
-    t.detection ? el("p", { class: "certificate__text certificate__detection" }, t.detection) : null,
-    t.rank ? el("p", { class: "certificate__text certificate__rank" }, t.rank) : null,
-    el("div", { class: "certificate__test" }, testBlockView(c.test)),
-    el("details", { class: "certificate__notes" }, el("summary", {}, "Autopsy notes"), notes, warnings),
+    figures,
+    el("p", { class: "certificate__short" }, t.short ?? t.rank ?? ""),
+    more(
+      "The details",
+      el("p", { class: "certificate__kind" }, c.in_family ? "In the pre-registered family" : "Not in the pre-registered family"),
+      el("p", { class: "certificate__full-heading" }, t.heading ?? c.test_key),
+      el("p", { class: "certificate__meta" }, `${c.rule_id} · ${assetName(c.asset)} · ${c.mode} · ${c.leverage}x · ${c.question}`),
+      t.verdict ? el("p", { class: "certificate__text certificate__verdict" }, t.verdict) : null,
+      lines,
+      t.detection ? el("p", { class: "certificate__text certificate__detection" }, t.detection) : null,
+      t.rank ? el("p", { class: "certificate__text certificate__rank" }, t.rank) : null,
+      el("div", { class: "certificate__test" }, testBlockView(c.test)),
+      el("p", { class: "certificate__notes-title" }, "Autopsy notes"),
+      notes,
+      warnings,
+    ),
   );
 }

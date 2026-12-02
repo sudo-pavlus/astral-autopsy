@@ -10,6 +10,7 @@ import { whenNear } from "../data/loader";
 import { certificateGroups, parseTestKey } from "../data/lookup";
 import type { Certificate, VerdictsFile } from "../data/types";
 import { renderCertificate } from "../components/certificate";
+import { more } from "../components/more";
 import { errorBlock, placeholderBlock } from "../components/status";
 
 export function initAutopsy(loader: Loader): void {
@@ -45,16 +46,20 @@ function render(v: VerdictsFile): void {
   if (!fam.family_complete || fam.pending_owner) {
     banner.hidden = false;
     banner.replaceChildren(
-      el("p", { class: "family-banner__text" }, fam.text),
-      ...(fam.pending.length > 0
-        ? [
-          el(
-            "div",
-            { class: "family-banner__pending" },
-            el("p", { class: "family-banner__label" }, "Pending tests"),
-            el("ul", { class: "family-banner__list" }, ...fam.pending.map((k) => el("li", {}, keyText(k)))),
-          )]
-        : []),
+      el("p", { class: "family-banner__text" }, "The pre-registered family is still open: the details say what is pending."),
+      more(
+        "The details",
+        el("p", {}, fam.text),
+        ...(fam.pending.length > 0
+          ? [
+            el(
+              "div",
+              { class: "family-banner__pending" },
+              el("p", { class: "family-banner__label" }, "Pending tests"),
+              el("ul", { class: "family-banner__list" }, ...fam.pending.map((k) => el("li", {}, keyText(k)))),
+            )]
+          : []),
+      ),
     );
   } else {
     banner.hidden = true;
@@ -87,7 +92,7 @@ function render(v: VerdictsFile): void {
             { class: "plate plate--pending" },
             el("p", { class: "plate__lead" }, "The Machine has no certificate in the data yet."),
             machinePending.length > 0
-              ? el("ul", { class: "family-banner__list" }, ...machinePending.map((k) => el("li", {}, `${keyText(k)}: pending`)))
+              ? more("The details", el("ul", { class: "family-banner__list" }, ...machinePending.map((k) => el("li", {}, `${keyText(k)}: pending`))))
               : null,
           ),
     ),

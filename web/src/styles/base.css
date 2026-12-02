@@ -58,6 +58,7 @@ body::before {
   height: var(--s-10);
   background-image: var(--tex-stars);
   background-size: var(--tex-stars-size);
+  background-position: var(--tex-stars-pos);
   -webkit-mask-image: var(--mask-star-band);
   mask-image: var(--mask-star-band);
   pointer-events: none;
@@ -448,8 +449,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   font-size: var(--t-h3);
   line-height: var(--lh-lead);
   max-width: var(--measure-narrow);
-  margin: 0 auto var(--s-8);
+  margin: 0 auto var(--s-5);
   color: var(--c-text);
+}
+
+.opening .more {
+  margin: 0 auto var(--s-7);
 }
 
 .opening__cue {
@@ -548,7 +553,28 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .closing__title {
   font-size: var(--t-h2);
   text-align: center;
-  margin-bottom: var(--s-8);
+  margin-bottom: var(--s-5);
+}
+
+.closing__lead {
+  max-width: var(--measure-narrow);
+  margin: 0 auto var(--s-7);
+  text-align: center;
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--t-lead);
+  line-height: var(--lh-lead);
+  color: var(--c-text-bright);
+}
+
+.closing__cols > .more {
+  margin: 0;
+}
+
+@media (max-width: 959px) {
+  .closing__cols {
+    gap: var(--s-3);
+  }
 }
 
 .closing__cols {
@@ -778,4 +804,101 @@ details > summary {
 
 details > summary::-webkit-details-marker {
   color: var(--c-gold);
+}
+
+/* ---------- "more": the expand behind every section's lead ----------
+   A native details/summary (keyboard and screen-reader support for free). The summary is an
+   engraved hairline with a small-caps label and a drawn chevron that turns; no browser triangle.
+   Opening it only adds content below the summary, so the sticky Stage keeps its size and the
+   scroll position stays where it is (overflow-anchor keeps the summary in place). */
+
+.more {
+  margin: var(--s-5) 0 0;
+  overflow-anchor: auto;
+}
+
+.more > .more__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: var(--target-min);
+  list-style: none;
+  color: var(--c-gold-bright);
+  font-family: var(--f-text);
+  font-size: var(--t-label);
+  font-variant-caps: all-small-caps;
+  letter-spacing: var(--tracking-label);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  cursor: pointer;
+  transition: color var(--d-instant) var(--ease-out);
+}
+
+.more > .more__summary::-webkit-details-marker {
+  display: none;
+}
+
+.more > .more__summary::marker {
+  content: "";
+}
+
+/* the drawn chevron: two hairlines of a square, turned to point down; up when open */
+.more > .more__summary::before {
+  content: "";
+  flex: none;
+  width: var(--ornament);
+  height: var(--ornament);
+  margin: 0 var(--s-1);
+  border-right: var(--hair) solid currentColor;
+  border-bottom: var(--hair) solid currentColor;
+  transform: translateY(-25%) rotate(45deg);
+  transition: transform var(--d-short) var(--ease-out);
+}
+
+.more[open] > .more__summary::before {
+  transform: translateY(25%) rotate(-135deg);
+}
+
+/* the engraved hairline that runs from the label to the edge */
+.more > .more__summary::after {
+  content: "";
+  flex: 1 1 auto;
+  min-width: var(--s-5);
+  height: var(--hair);
+  background: linear-gradient(90deg, var(--c-gold-hair), var(--c-gold-hair-faint) 60%, transparent);
+}
+
+.more > .more__summary:hover {
+  color: var(--c-text-bright);
+}
+
+.more__body {
+  padding: var(--s-3) 0 0 calc(var(--ornament) + var(--s-2) + var(--s-3));
+  border-left: var(--hair) solid var(--c-gold-hair-faint);
+  margin-left: calc(var(--s-1) + var(--ornament) / 2);
+  color: var(--c-text);
+}
+
+.more__body > :last-child {
+  margin-bottom: 0;
+}
+
+/* centred settings (opening, plates): the hairline runs out on both sides of the label */
+.more--centered {
+  max-width: var(--measure-narrow);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.more--centered > .more__summary {
+  justify-content: center;
+}
+
+.more--centered > .more__summary::after {
+  flex: 0 1 var(--s-8);
+  background: linear-gradient(90deg, var(--c-gold-hair), transparent);
+}
+
+.more--centered .more__body {
+  text-align: left;
 }

@@ -8,7 +8,8 @@
 //    WCAG 2.x ratio from the token colours, and fails if a value differs by more than 0.01 or an
 //    allowed pair falls below its threshold (4.5 normal text; 3.0 large text and non-text).
 // 4. Checks the composites the design allows under text (design "Contrast"): the nebula and the
-//    candle light over --c-bg, and the parchment grain (and the light on it) over --c-raised.
+//    candle light over --c-bg, and the parchment grain (cool --c-muted, and the light on it) over
+//    --c-raised.
 //    --c-text and --c-text-bright must stay at or above 7:1 on each, and every other text colour
 //    allowed on that background at or above 4.5:1. The stars are not checked here because they
 //    never sit under text.
@@ -24,7 +25,7 @@ const out = [];
 const PALETTE = {
   "--c-bg": "#0b0a1a", "--c-bg-darker": "#06050f", "--c-raised": "#17152e",
   "--c-text": "#dcdcf0", "--c-text-bright": "#f4f2ff", "--c-muted": "#8f8cb8",
-  "--c-gold": "#bb9b81", "--c-gold-bright": "#e0c278", "--c-blood": "#d6725e",
+  "--c-gold": "#c9a86c", "--c-gold-bright": "#e0c278", "--c-blood": "#d6725e",
   "--c-verdigris": "#7fb2b4", "--c-bruise": "#a98ae6", "--c-sage": "#9caa77",
 };
 
@@ -100,7 +101,8 @@ const nebV = alphaTok("--c-nebula-violet");
 const nebB = alphaTok("--c-nebula-blue");
 const grainMax = Number(tokens.match(/--grain-alpha-max:\s*([0-9.]+)/)?.[1] ?? NaN);
 const bg = hexToRgb(PALETTE["--c-bg"]), raised = hexToRgb(PALETTE["--c-raised"]);
-const goldBright = hexToRgb(PALETTE["--c-gold-bright"]);
+// The grain is drawn in --c-muted (make-textures.mjs reads the same token), at most --grain-alpha-max.
+const grainColour = hexToRgb(PALETTE["--c-muted"]);
 const over = (t, base) => (t ? blend(t.rgb, t.a, base) : base);
 // [name, composite, surface] — surface decides which text colours may sit there (design "Contrast").
 const composites = [];
@@ -111,10 +113,10 @@ if (nebV && nebB) {
   composites.push(["nebula peaks over --c-bg", neb, "bg"]);
   if (light) composites.push(["candle light + nebula peaks over --c-bg", over(light, neb), "bg"]);
 }
-if (Number.isFinite(grainMax)) composites.push(["grain (max alpha) over --c-raised", blend(goldBright, grainMax, raised), "raised"]);
+if (Number.isFinite(grainMax)) composites.push(["grain (max alpha) over --c-raised", blend(grainColour, grainMax, raised), "raised"]);
 else errors.push("tokens.css: --grain-alpha-max not found");
 // Stacked worst case: the light can fall on a raised panel with grain.
-if (light && Number.isFinite(grainMax)) composites.push(["light + grain over --c-raised", over(light, blend(goldBright, grainMax, raised)), "raised"]);
+if (light && Number.isFinite(grainMax)) composites.push(["light + grain over --c-raised", over(light, blend(grainColour, grainMax, raised)), "raised"]);
 const TEXT_ON = {
   bg: [["--c-text", 7], ["--c-text-bright", 7], ["--c-muted", 4.5], ["--c-gold", 4.5], ["--c-gold-bright", 4.5],
     ["--c-blood", 4.5], ["--c-verdigris", 4.5], ["--c-bruise", 4.5], ["--c-sage", 4.5]],

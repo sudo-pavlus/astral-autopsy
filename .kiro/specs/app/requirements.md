@@ -255,8 +255,8 @@ Out of scope:
 
 #### Acceptance Criteria
 
-1. THE Site SHALL use exactly these colour Tokens as its base palette: background `#0f0d0b`, darker `#090807`, raised `#211f1d`, text `#e8d8bb`, bright text `#fff0d1`, muted `#8c7764`, accent gold `#bb9b81` and `#e0c278`, blood red `#c76552`, verdigris `#86a79e`, bruise `#b18a9b`, sage `#9caa77`. Any other colour SHALL be one of these with an alpha value, and SHALL be defined as a named Token.
-2. THE Site SHALL use the oracle colours: the Astrologer in gold, the Machine in cold verdigris, Chance in pale umber (muted `#8c7764` at reduced alpha), and verdicts in blood red.
+1. THE Site SHALL use exactly these colour Tokens as its base palette (the cosmic night palette of 2026-12-02, design.md "Colour tokens"; it replaced the first umber palette at the owner's request): background `#0b0a1a`, darker `#06050f`, raised `#17152e`, text `#dcdcf0`, bright text `#f4f2ff`, muted `#8f8cb8`, accent gold `#c9a86c` and gold bright `#e0c278`, blood red `#d6725e`, verdigris `#7fb2b4`, bruise `#a98ae6`, sage `#9caa77`. Any other colour SHALL be one of these with an alpha value, and SHALL be defined as a named Token.
+2. THE Site SHALL use the oracle colours: the Astrologer in gold, the Machine in cold verdigris, Chance in pale cool lavender (muted `#8f8cb8` at reduced alpha, `--c-chance-curve`), and verdicts in blood red.
 3. THE Site SHALL create the chiaroscuro look with dark backgrounds and warm, localised light (radial gradients behind the active Stage element and a vignette), so that figures emerge from shadow.
 4. THE Site SHALL use subtle parchment and engraving textures (paper grain, hatching on the wheel and certificates) whose sources are public domain, CC0 or made for the project, with each source and licence listed in `web/ASSETS.md`.
 5. THE textures SHALL NOT reduce the Contrast ratio of any text below the levels of Requirement 19.2, and SHALL NOT sit under text set in muted, blood red or bruise (design.md, "Contrast").

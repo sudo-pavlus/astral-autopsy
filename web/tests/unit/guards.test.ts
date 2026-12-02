@@ -56,6 +56,21 @@ describe("checkManifest", () => {
   });
 });
 
+describe("checkFile: verdicts plate lines", () => {
+  it("accepts the fixture verdicts and rejects a certificate without texts.short or a file without oracle_summary_display", () => {
+    expect(checkFile("verdicts.json", fixture("verdicts.json"), "astral-autopsy/verdicts", manifest.build_id, true).ok).toBe(true);
+    const v = fixture("verdicts.json");
+    const certs = v["certificates"] as { texts: Record<string, unknown> }[];
+    delete certs[1]!.texts["short"];
+    const r = checkFile("verdicts.json", v, "astral-autopsy/verdicts", manifest.build_id, true);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.message).toContain("certificate 1");
+    const w = fixture("verdicts.json");
+    delete w["oracle_summary_display"];
+    expect(checkFile("verdicts.json", w, "astral-autopsy/verdicts", manifest.build_id, true).ok).toBe(false);
+  });
+});
+
 describe("checkFile", () => {
   const ok = (p: string, schema: SchemaName) => checkFile(p, fixture(p), schema, manifest.build_id, true);
 

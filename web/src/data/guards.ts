@@ -93,6 +93,7 @@ const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | 
     ["family.pending_owner", "boolean"],
     ["family.text", "string"],
     ["oracle_summary_text", "object"],
+    ["oracle_summary_display", "object"],
     ["certificates", "array"],
   ],
 };
@@ -171,6 +172,11 @@ export function checkFile<S extends SchemaName>(
     if (typeOf(v) !== kind) {
       return fail("shape", `${path}: field "${field}" is missing or not of type ${kind}.`);
     }
+  }
+  if (expected === "astral-autopsy/verdicts") {
+    const certs = getPath(data, "certificates") as unknown[];
+    const bad = certs.findIndex((c) => !isObject(c) || !isObject(c["texts"]) || typeof c["texts"]["short"] !== "string");
+    if (bad >= 0) return fail("shape", `${path}: certificate ${bad} has no texts.short line.`);
   }
   if (sealed && "test" in data && !isSealed(data["test"])) {
     return fail("unsealed", `${path}: the test period is sealed, but this file carries a test block that is not sealed.`);

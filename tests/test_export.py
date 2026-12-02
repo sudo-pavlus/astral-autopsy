@@ -1840,3 +1840,46 @@ def test_committed_texts_numbers_and_phrases(committed) -> None:
     _, rs = _real_rules()
     assert export.text_problems(committed, rs) == []
     assert export.reference_problems(committed) == []
+
+
+def test_short_text_templates() -> None:
+    kw = dict(beats="813", n="1000", p="0.1878", p_holm="1.0000")
+    assert export.short_text(in_family=True, untestable=False, exhaustive=False, **kw) == (
+        "It beat 813 of 1000 shifted calendars: p = 0.1878 before the correction, 1.0000 after it.")
+    assert export.short_text(in_family=False, untestable=False, exhaustive=False, **{**kw, "p_holm": ""}) == (
+        "It beat 813 of 1000 shifted calendars: p = 0.1878, uncorrected; no verdict.")
+    assert "all 1000 admissible" in export.short_text(in_family=True, untestable=False, exhaustive=True, **kw)
+    assert export.numbers_in(export.short_text(in_family=False, untestable=True, exhaustive=False, **kw)) == []
+    assert export.fmt_p_value(142, 1000) == "0.1429" and export.fmt_p(142, 1000).startswith("0.1429 ")
+
+
+def test_summary_text_templates() -> None:
+    t = export.summary_text(n="10", m="12", min_p="0.1429", min_p_holm="1.0000")
+    assert t == ("None of the 10 pre-registered Astrologer tests passes the development stage. Even before the "
+                 "correction for 12 tests, the smallest p is 0.1429; after it, every p is 1.0000.")
+    assert "the smallest is 0.0500." in export.summary_text(n="10", m="12", min_p="0.0040", min_p_holm="0.0500")
+    assert export.summary_text(n="10", m="12", min_p=None, min_p_holm=None).endswith("development stage.")
+
+
+def test_committed_short_and_summary_follow_certificates(committed) -> None:
+    from fractions import Fraction
+
+    ver = json.loads(committed["verdicts.json"])
+    for c in ver["certificates"]:
+        s = c["texts"]["short"]
+        assert s and export.forbidden_in(s) == []
+        if c["untestable"]:
+            assert export.numbers_in(s) == []
+        else:
+            assert c["lines"]["p"].startswith(s.split("p = ", 1)[1][:6] + " ")
+            assert f"beat {c['notes']['beats']} of" in s
+            assert ("after it" in s) == c["in_family"]
+            if c["in_family"]:
+                assert s.endswith(f"{c['lines']['p_holm']} after it.")
+    fam = [c for c in ver["certificates"] if c["in_family"] and c["oracle"] == "astrologer" and not c["untestable"]]
+    best = min(fam, key=lambda c: Fraction(c["notes"]["k"] + 1, c["notes"]["n_null"] + 1))
+    sd = ver["oracle_summary_display"]["astrologer"]
+    if not any(c["holm_pass"] for c in fam):
+        assert best["lines"]["p"].startswith(sd["min_p_raw_display"] + " ")
+        assert sd["min_p_raw_display"] in ver["oracle_summary_text"]["astrologer"]
+        assert sd["min_p_holm_display"] in ver["oracle_summary_text"]["astrologer"]

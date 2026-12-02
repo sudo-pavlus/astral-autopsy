@@ -74,7 +74,7 @@
   --c-text: #dcdcf0;
   --c-text-bright: #f4f2ff;
   --c-muted: #8f8cb8;
-  --c-gold: #bb9b81;
+  --c-gold: #c9a86c;
   --c-gold-bright: #e0c278;
   --c-blood: #d6725e;
   --c-verdigris: #7fb2b4;
@@ -82,11 +82,11 @@
   --c-sage: #9caa77;
 
   /* ---------- Derived alpha tokens (palette colours with alpha only) ---------- */
-  --c-gold-hair: rgb(187 155 129 / 0.35);
-  --c-gold-hair-faint: rgb(187 155 129 / 0.18);
-  --c-gold-wash: rgb(187 155 129 / 0.035);
-  --c-hatch: rgb(187 155 129 / 0.22);
-  --c-hatch-dark: rgb(187 155 129 / 0.12);
+  --c-gold-hair: rgb(201 168 108 / 0.35);
+  --c-gold-hair-faint: rgb(201 168 108 / 0.18);
+  --c-gold-wash: rgb(201 168 108 / 0.035);
+  --c-hatch: rgb(201 168 108 / 0.22);
+  --c-hatch-dark: rgb(201 168 108 / 0.12);
   /* Candle light: a small warm pool on a cold night. Composite limits in design "Contrast". */
   --c-light: rgb(224 194 120 / 0.08);
   --c-light-edge: rgb(224 194 120 / 0);
@@ -116,37 +116,69 @@
   --tex-nebula:
     radial-gradient(ellipse 55% 45% at 78% 18%, var(--c-nebula-violet), var(--c-nebula-violet-edge)),
     radial-gradient(ellipse 50% 40% at 16% 72%, var(--c-nebula-blue), var(--c-nebula-blue-edge));
-  /* one dot per tile and layer; co-prime tile sizes keep the pattern from visibly repeating */
+  /* 24 layers, one dot per tile each. The tiles are wide (887-1709 px, all widths and heights
+     co-prime-ish primes) and offset per layer, so a single layer puts at most one or two dots
+     across a 1440 px row: no row or grid of evenly spaced dots can form (the first version's
+     59-331 px tiles drew visible rows). Dot sizes 0.5-1.1 px, three alphas. Sparse: about 15-20
+     stars in an act's 128 px band at 1440 px. */
   --tex-stars:
-    radial-gradient(circle at 23% 31%, var(--c-star) 0 0.7px, transparent 1.3px),
-    radial-gradient(circle at 71% 64%, var(--c-star-dim) 0 0.6px, transparent 1.2px),
-    radial-gradient(circle at 42% 87%, var(--c-star-faint) 0 0.6px, transparent 1.2px),
-    radial-gradient(circle at 88% 12%, var(--c-star-dim) 0 0.5px, transparent 1.1px),
-    radial-gradient(circle at 9% 58%, var(--c-star-faint) 0 0.5px, transparent 1.1px),
-    radial-gradient(circle at 57% 44%, var(--c-star) 0 1px, transparent 1.7px);
-  --tex-stars-size: 97px 89px, 131px 113px, 173px 151px, 59px 67px, 211px 193px, 331px 293px;
+    radial-gradient(circle at 13% 27%, var(--c-star) 0 0.8px, transparent 1.4px),
+    radial-gradient(circle at 67% 71%, var(--c-star-dim) 0 0.6px, transparent 1.2px),
+    radial-gradient(circle at 38% 9%, var(--c-star-faint) 0 0.7px, transparent 1.3px),
+    radial-gradient(circle at 82% 46%, var(--c-star-dim) 0 0.5px, transparent 1px),
+    radial-gradient(circle at 5% 83%, var(--c-star-faint) 0 0.5px, transparent 1.1px),
+    radial-gradient(circle at 54% 58%, var(--c-star) 0 1.1px, transparent 1.8px),
+    radial-gradient(circle at 91% 14%, var(--c-star-faint) 0 0.6px, transparent 1.2px),
+    radial-gradient(circle at 29% 64%, var(--c-star-dim) 0 0.7px, transparent 1.3px),
+    radial-gradient(circle at 73% 92%, var(--c-star-faint) 0 0.5px, transparent 1px),
+    radial-gradient(circle at 46% 38%, var(--c-star-dim) 0 0.9px, transparent 1.5px),
+    radial-gradient(circle at 21% 51%, var(--c-star-faint) 0 0.6px, transparent 1.1px),
+    radial-gradient(circle at 87% 77%, var(--c-star) 0 0.7px, transparent 1.3px),
+    radial-gradient(circle at 59% 19%, var(--c-star-dim) 0 0.5px, transparent 1px),
+    radial-gradient(circle at 34% 88%, var(--c-star-faint) 0 0.8px, transparent 1.4px),
+    radial-gradient(circle at 76% 33%, var(--c-star-dim) 0 0.6px, transparent 1.2px),
+    radial-gradient(circle at 8% 41%, var(--c-star) 0 0.5px, transparent 1.1px),
+    radial-gradient(circle at 49% 74%, var(--c-star-faint) 0 0.7px, transparent 1.2px),
+    radial-gradient(circle at 95% 57%, var(--c-star-dim) 0 0.5px, transparent 1px),
+    radial-gradient(circle at 17% 6%, var(--c-star-faint) 0 0.6px, transparent 1.2px),
+    radial-gradient(circle at 63% 49%, var(--c-star) 0 0.9px, transparent 1.6px),
+    radial-gradient(circle at 42% 23%, var(--c-star-faint) 0 0.5px, transparent 1px),
+    radial-gradient(circle at 84% 95%, var(--c-star-dim) 0 0.7px, transparent 1.3px),
+    radial-gradient(circle at 26% 79%, var(--c-star-dim) 0 0.5px, transparent 1.1px),
+    radial-gradient(circle at 70% 4%, var(--c-star-faint) 0 0.6px, transparent 1.1px);
+  --tex-stars-size:
+    1009px 211px, 1153px 179px, 887px 241px, 1301px 197px, 1427px 167px, 1709px 263px,
+    953px 223px, 1213px 151px, 1531px 233px, 1097px 271px, 1619px 191px, 919px 157px,
+    1373px 229px, 1031px 199px, 1459px 251px, 1187px 173px, 1663px 211px, 977px 283px,
+    1279px 163px, 1567px 239px, 1069px 181px, 1399px 269px, 1123px 149px, 1597px 227px;
+  --tex-stars-pos:
+    0 0, 431px 47px, 159px 103px, 811px 89px, 317px 21px, 1207px 139px,
+    97px 73px, 663px 11px, 1051px 167px, 541px 59px, 241px 131px, 877px 37px,
+    389px 97px, 1123px 7px, 733px 151px, 19px 113px, 947px 67px, 607px 173px,
+    283px 29px, 1301px 83px, 467px 121px, 1033px 157px, 151px 43px, 769px 109px;
   /* the star bands fade in and out so they have no hard edge */
   --mask-star-band: linear-gradient(to bottom, transparent, black 30%, black 70%, transparent);
   /* behind the wheel: stars stop well above the caption at the bottom of the Stage */
   --mask-wheel-sky: linear-gradient(to bottom, black, black calc(100% - 9rem), transparent calc(100% - 6rem));
 
   /* the wheel as an engraved brass plate under candlelight (tonal alternation, not a checkerboard) */
-  --c-plate-a: rgb(187 155 129 / 0.07);
-  --c-plate-b: rgb(187 155 129 / 0.025);
+  --c-plate-a: rgb(201 168 108 / 0.07);
+  --c-plate-b: rgb(201 168 108 / 0.025);
   --c-brass-hi: rgb(224 194 120 / 0.13);
-  --c-brass-mid: rgb(187 155 129 / 0.05);
-  --c-brass-lo: rgb(187 155 129 / 0.015);
+  --c-brass-mid: rgb(201 168 108 / 0.05);
+  --c-brass-lo: rgb(201 168 108 / 0.015);
 
   /* charts and verdicts */
   --c-blood-hair: rgb(214 114 94 / 0.7);
   --c-blood-wash: rgb(214 114 94 / 0.08);
   --c-head: rgb(224 194 120 / 0.55);
-  --c-lane: rgb(187 155 129 / 0.05);
+  --c-lane: rgb(201 168 108 / 0.05);
   --c-absent: rgb(220 220 240 / 0.35);
   --c-scrim: rgb(6 5 15 / 0.94);
 
-  /* Parchment grain: max alpha of the generated texture (scripts/make-textures.mjs reads this). */
-  --grain-alpha-max: 0.06;
+  /* Parchment grain: a cool violet-grey (--c-muted) noise; max alpha of the generated texture
+     (scripts/make-textures.mjs reads this and the --c-muted colour). */
+  --grain-alpha-max: 0.035;
   --grain-size: 8rem;
   --tex-grain: url("../assets/grain.png");
 

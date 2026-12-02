@@ -613,6 +613,9 @@ function cert(testKey, c, extra) {
       ...texts,
       detection: `This autopsy cannot see wounds smaller than ${fmtDetection(d)}: with ${c.nActive} active days and this Chance spread, a smaller true edge would on average fall short of the Holm bar for ${M} tests.`,
       rank: `Its development Sharpe of ${c.S} beats ${c.beats} of ${N_NULL} shifted calendars; Chance's median is ${fmtNum(c.med, 2)}.`,
+      short: inFamily
+        ? `It beat ${c.beats} of ${N_NULL} shifted calendars: p = ${p.split(" ")[0]} before the correction, ${fmtP4(pHolm)} after it.`
+        : `It beat ${c.beats} of ${N_NULL} shifted calendars: p = ${p.split(" ")[0]}, uncorrected; no verdict.`,
     },
     notes: { k: c.k, n_null: N_NULL, n_admissible: 1300, n_active: c.nActive, n_liquidated: 0, method: "circular_shift", warnings: [], detection_fraction: d },
     test: SEALED,
@@ -630,11 +633,15 @@ const flatCert = {
     verdict: "Not in the pre-registered family, and untestable: in spot mode this rule never holds a position (its SHORT windows are held FLAT), so there is nothing to compare with Chance.",
     detection: "No detection limit: the rule never held a position in this mode.",
     rank: "No rank: Chance cannot be measured for a rule that never changes position.",
+    short: "Its positions never change in this mode, so Chance cannot be measured.",
   },
   notes: { k: null, n_null: 0, n_admissible: 0, n_active: 0, n_liquidated: 0, method: "circular_shift", warnings: ["fixture: the spot run is always FLAT"], detection_fraction: null },
   test: SEALED,
 };
 const minHolm = Math.min(...holm);
+// smallest raw p among the testable in-family Astrologer certificates (k is the count at or above)
+const minRawK = Math.min(cWaxF.k, cMerF.k, cTri.k);
+const minRawP = ((minRawK + 1) / (N_NULL + 1)).toFixed(4);
 write("verdicts.json", "astral-autopsy/verdicts", {
   family: {
     keys: familyKeys, m: M, alpha_display: "0.05", family_complete: false, pending: familyKeys.slice(3), pending_owner: true,
@@ -642,9 +649,10 @@ write("verdicts.json", "astral-autopsy/verdicts", {
     text: `${M} pre-registered tests share one Holm correction at 0.05: ${N_ASTRO} Astrologer tests and ${N_PENDING} Machine tests. The Machine is not built yet, so its tests count with p = 1; when it is built, the corrected p-values of the others can only stay the same or fall.`,
   },
   oracle_summary_text: {
-    astrologer: `None of the ${N_ASTRO} pre-registered Astrologer tests passes the development stage after the Holm correction; the smallest corrected p is ${fmtP4(minHolm)}.`,
+    astrologer: `None of the ${N_ASTRO} pre-registered Astrologer tests passes the development stage. Even before the correction for ${M} tests, the smallest p is ${minRawP}; after it, ${fmtP4(minHolm) === "1.0000" ? "every p is" : "the smallest is"} ${fmtP4(minHolm)}.`,
     machine: null,
   },
+  oracle_summary_display: { astrologer: { min_p_raw_display: minRawP, min_p_holm_display: fmtP4(minHolm) } },
   certificates: [
     cert(familyKeys[0], cWaxF, { p_holm: holm[0] }),
     cert(familyKeys[1], cMerF, { p_holm: holm[1] }),

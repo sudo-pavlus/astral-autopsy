@@ -2,9 +2,10 @@
 // Seeded and deterministic: the same seed writes the same bytes. No dependencies.
 // Run: node web/scripts/make-textures.mjs
 //
-// The tile is RGBA with a constant warm colour (the palette's gold-bright, #e0c278)
-// and a noisy alpha whose maximum equals --grain-alpha-max in tokens.css (0.06), so the
-// composite background stays inside the contrast limit that check-contrast.mjs tests.
+// The tile is RGBA with a constant cool violet-grey colour (the palette's --c-muted, read from
+// tokens.css) and a fine, noisy alpha whose maximum equals --grain-alpha-max in tokens.css, so
+// the composite background stays inside the contrast limit that check-contrast.mjs tests.
+// It is drawn 1:1 (128 px tile at --grain-size 8rem), so the grain is one device pixel fine.
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -12,15 +13,23 @@ import zlib from "node:zlib";
 const WEB = path.resolve(import.meta.dirname, "..");
 const OUT = path.join(WEB, "src/assets/grain.png");
 const SIZE = 128;
-const SEED = 0x5eed_9a1;
-const COLOUR = [0xe0, 0xc2, 0x78];
+const SEED = 0x5eed_9a2;
+
+const css = fs.readFileSync(path.join(WEB, "src/styles/tokens.css"), "utf8");
 
 function tokenAlphaMax() {
-  const css = fs.readFileSync(path.join(WEB, "src/styles/tokens.css"), "utf8");
   const m = css.match(/--grain-alpha-max:\s*([0-9.]+)/);
   if (!m) throw new Error("--grain-alpha-max not found in tokens.css");
   return Number(m[1]);
 }
+
+function tokenColour(name) {
+  const m = css.match(new RegExp(`${name}:\\s*#([0-9a-f]{6})\\s*;`, "i"));
+  if (!m) throw new Error(`${name} not found in tokens.css`);
+  return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+}
+
+const COLOUR = tokenColour("--c-muted");
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -49,8 +58,8 @@ function lattice(rand, n) {
 }
 
 const rand = mulberry32(SEED);
-const coarse = lattice(rand, 8);    // fibres and clouding of the paper
-const medium = lattice(rand, 32);
+const coarse = lattice(rand, 16);   // a faint, small-scale clouding (no large blotches)
+const medium = lattice(rand, 64);
 const maxA = Math.round(tokenAlphaMax() * 255);
 
 const raw = Buffer.alloc((SIZE * 4 + 1) * SIZE);
@@ -59,8 +68,8 @@ for (let y = 0; y < SIZE; y++) {
   raw[row] = 0; // filter: none
   for (let x = 0; x < SIZE; x++) {
     const fine = rand();
-    let v = 0.45 * coarse(x, y) + 0.3 * medium(x, y) + 0.25 * fine;
-    v = Math.max(0, Math.min(1, (v - 0.25) / 0.6));
+    let v = 0.2 * coarse(x, y) + 0.3 * medium(x, y) + 0.5 * fine;
+    v = Math.max(0, Math.min(1, (v - 0.3) / 0.55));
     const o = row + 1 + x * 4;
     raw[o] = COLOUR[0];
     raw[o + 1] = COLOUR[1];
@@ -92,4 +101,4 @@ const png = Buffer.concat([
 ]);
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, png);
-console.log(`make-textures: wrote ${path.relative(WEB, OUT)} (${png.length} bytes, max alpha ${maxA}/255)`);
+console.log(`make-textures: wrote ${path.relative(WEB, OUT)} (${png.length} bytes, colour --c-muted, max alpha ${maxA}/255)`);

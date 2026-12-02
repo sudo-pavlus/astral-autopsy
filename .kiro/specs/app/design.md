@@ -329,6 +329,7 @@ When the Test is untestable (`degenerate_constant`), `sharpes` is empty, `histog
              "family_complete": false, "pending": ["machine|machine|BTCUSDT|futures|1|dev|direction", …],
              "pending_owner": true, "text": "<generated>"},
   "oracle_summary_text": {"astrologer": "<generated>", "machine": null},
+  "oracle_summary_display": {"astrologer": {"min_p_raw_display": "0.xxxx", "min_p_holm_display": "x.xxxx"}},   // null values when some test passes
   "certificates": [{
     "test_key": "…", "oracle": "astrologer", "rule_id": "…", "asset": "BTCUSDT", "mode": "futures",
     "leverage": 1, "question": "direction", "in_family": true, "status": "dev_fail",
@@ -336,7 +337,8 @@ When the Test is untestable (`degenerate_constant`), `sharpes` is empty, `histog
     "lines": {"dev_sharpe": "…", "chance_median": "…", "p": "…", "p_holm": "…", "m": "12",
               "detection": "…", "detection_kind": "permutation"},
     "texts": {"heading": "<generated>", "cause_label": "<generated>", "cause": "<generated>",
-              "verdict": "<generated>", "detection": "<generated>", "rank": "<generated>"},
+              "verdict": "<generated>", "detection": "<generated>", "rank": "<generated>",
+              "short": "<generated: one line for the plate>"},
     "notes": {"k": 0, "n_null": 1000, "n_admissible": 0, "n_active": 0, "method": "circular_shift",
               "warnings": []},
     "test": {"status": "sealed"}
@@ -402,18 +404,18 @@ The Site disables an option combination that is neither in `combos` nor valid (R
 
 An anatomy theatre inside an old observatory, at night: the page is a dark, steep auditorium under a cold violet-blue sky; each act's Stage is the dissecting table under one warm candle. Figures (the wheel, curves, certificates) emerge from shadow like engraved star-atlas plates. References: Rembrandt's *The Anatomy Lesson of Dr. Tulp* (1632), engraved star atlases (Bayer's *Uranometria*, 1603; Hevelius's *Firmamentum*, 1690), engraved anatomical plates and 17th-century printed broadsides for type. The look comes from restraint: deep indigo night, one small warm light, gold hairlines, serif type, square plates, a lot of empty dark space.
 
-**Palette change (2026-12-02).** The first palette was the owner's "Caravaggio" desktop theme (umber on near-black). After viewing the built site, the owner asked for "a more cosmic purple-blue theme". The backgrounds, text, muted, verdigris, bruise and blood tokens moved to the cosmic night below; gold stays the Astrologer and the candle, blood red stays for verdicts, causes and liquidations, sage stays LONG. This palette supersedes the hex values listed in requirements.md Req 15.1 and the "pale umber" of Req 15.2 (Chance is now a pale cool lavender); the requirements text is to be updated in a later step. What the night must not become: no neon glow, no gradient text, no glassmorphism, no rounded pill buttons.
+**Palette change (2026-12-02).** The first palette was the owner's "Caravaggio" desktop theme (umber on near-black). After viewing the built site, the owner asked for "a more cosmic purple-blue theme". The backgrounds, text, muted, verdigris, bruise and blood tokens moved to the cosmic night below; gold stays the Astrologer and the candle, blood red stays for verdicts, causes and liquidations, sage stays LONG. This palette supersedes the hex values first listed in requirements.md Req 15.1 and the "pale umber" of Req 15.2 (Chance is now a pale cool lavender); Req 15.1 and 15.2 were updated to these tokens on 2026-12-02. What the night must not become: no neon glow, no gradient text, no glassmorphism, no rounded pill buttons.
 
 ### Colour tokens
 
 ```css
 --c-bg: #0b0a1a;        --c-bg-darker: #06050f;   --c-raised: #17152e;
 --c-text: #dcdcf0;      --c-text-bright: #f4f2ff; --c-muted: #8f8cb8;
---c-gold: #bb9b81;      --c-gold-bright: #e0c278;
+--c-gold: #c9a86c;      --c-gold-bright: #e0c278;
 --c-blood: #d6725e;     --c-verdigris: #7fb2b4;   --c-bruise: #a98ae6;   --c-sage: #9caa77;
 ```
 
-Changes from the umber palette: bg `#0f0d0b` → `#0b0a1a`, darker `#090807` → `#06050f`, raised `#211f1d` → `#17152e`, text `#e8d8bb` → `#dcdcf0`, bright `#fff0d1` → `#f4f2ff`, muted `#8c7764` → `#8f8cb8`, blood `#c76552` → `#d6725e` (a little lighter, so that it keeps 4.5:1 over the nebula and the candle light), verdigris `#86a79e` → `#7fb2b4` (cooler), bruise `#b18a9b` → `#a98ae6` (a clear violet). Gold, gold bright and sage are unchanged.
+Changes from the umber palette: bg `#0f0d0b` → `#0b0a1a`, darker `#090807` → `#06050f`, raised `#211f1d` → `#17152e`, text `#e8d8bb` → `#dcdcf0`, bright `#fff0d1` → `#f4f2ff`, muted `#8c7764` → `#8f8cb8`, blood `#c76552` → `#d6725e` (a little lighter, so that it keeps 4.5:1 over the nebula and the candle light), verdigris `#86a79e` → `#7fb2b4` (cooler), bruise `#b18a9b` → `#a98ae6` (a clear violet). Gold bright and sage are unchanged. Gold changed in a second step (2026-12-02, screenshot review): `#bb9b81` read dusty pink on the violet night, so it moved to a warm candle gold `#c9a86c`; the derived gold alpha tokens moved with it.
 
 Roles:
 
@@ -439,14 +441,14 @@ Derived alpha Tokens are defined in `tokens.css` only (`--c-chance-curve: rgb(14
 
 WCAG 2.x contrast ratios, `(L1 + 0.05) / (L2 + 0.05)` with sRGB relative luminance, rounded to two decimals. `check-contrast.mjs` recomputes every value from `tokens.css` and fails on a difference above 0.01 (Req 25.7); the values below are its output for the 2026-12-02 palette.
 
-Relative luminance used: bg 0.00363, darker 0.00182, raised 0.00916, text 0.72693, bright 0.89957, muted 0.28056, gold 0.35593, gold-bright 0.55787, blood 0.27139, verdigris 0.39648, bruise 0.32325, sage 0.37149.
+Relative luminance used: bg 0.00363, darker 0.00182, raised 0.00916, text 0.72693, bright 0.89957, muted 0.28056, gold 0.41505, gold-bright 0.55787, blood 0.27139, verdigris 0.39648, bruise 0.32325, sage 0.37149.
 
 | Foreground | on bg `#0b0a1a` | on darker `#06050f` | on raised `#17152e` | Allowed use |
 |---|---|---|---|---|
 | text `#dcdcf0` | 14.49 | 14.99 | 13.13 | all text, all backgrounds |
 | bright text `#f4f2ff` | 17.71 | 18.33 | 16.05 | all text, all backgrounds |
 | muted `#8f8cb8` | 6.16 | 6.38 | 5.59 | normal text on bg/darker only; on raised only large text (≥ 24 px) or non-text |
-| gold `#bb9b81` | 7.57 | 7.83 | 6.86 | all text |
+| gold `#c9a86c` | 8.67 | 8.97 | 7.86 | all text |
 | gold bright `#e0c278` | 11.33 | 11.73 | 10.28 | all text |
 | blood red `#d6725e` | 5.99 | 6.20 | 5.43 | normal text on bg/darker; on raised only large text (≥ 24 px) or non-text |
 | verdigris `#7fb2b4` | 8.33 | 8.62 | 7.55 | all text |
@@ -459,7 +461,7 @@ Consequences:
 - The verdict cause (blood red) on a certificate (`--c-raised`) is set at ≥ 24 px display size. Smaller blood-red text on certificates is not allowed; use `--c-text` with a blood-red rule or mark instead.
 - Dark text on light fills (buttons in gold bright with `--c-bg-darker` text) has the same ratio as the reverse pair: 11.73.
 - Chart lines need 3:1 against their background (Req 19.2): every oracle colour passes on all three backgrounds. Individual Chance cloud curves at alpha 0.16 are deliberately below 3:1; they are a texture whose information (the distribution) is also given by the histogram, the rank text and the table view, so no information depends on seeing one curve. The cloud is drawn in muted, which is darker than gold bright, so even where many curves overlap the cloud stays dimmer than the rule's curve.
-- **Composite limit under text.** The nebula, the candle light and the grain may sit under text only while every composite keeps `--c-text` and `--c-text-bright` at ≥ 7:1 and every other text colour allowed on that surface at ≥ 4.5:1 (≥ 3:1 for the large-text-only colours on raised). `check-contrast.mjs` tests the worst cases: candle light over bg; both nebula peaks stacked over bg (pessimistic: the peaks are placed apart); candle light on top of both nebula peaks (lightest composite on bg, about `#2a2533`; blood red 4.56, muted 4.69); grain at its maximum alpha over raised; candle light on grain over raised (about `#322c38`; bruise 4.81, blood red as large text 4.14).
+- **Composite limit under text.** The nebula, the candle light and the grain may sit under text only while every composite keeps `--c-text` and `--c-text-bright` at ≥ 7:1 and every other text colour allowed on that surface at ≥ 4.5:1 (≥ 3:1 for the large-text-only colours on raised). `check-contrast.mjs` tests the worst cases: candle light over bg; both nebula peaks stacked over bg (pessimistic: the peaks are placed apart); candle light on top of both nebula peaks (lightest composite on bg, about `#2a2533`; blood red 4.56, muted 4.69); grain at its maximum alpha over raised; candle light on grain over raised (about `#2b2738`; bruise 5.15, gold 6.41, blood red as large text 4.43). The grain is cool `--c-muted` at alpha ≤ 0.035 (it was warm gold bright at 0.06 until 2026-12-02, which made certificates look mottled brown).
 - **Stars never sit under text.** The starfield is not part of any composite because it is only used where there is no text: the empty top padding of each act, of the opening and of the closing, and behind the act-1 wheel, faded out above the wheel caption. No texture or light sits under muted, blood-red or bruise text beyond the composites tested above (Req 15.5).
 
 ### Typography scale
@@ -489,9 +491,9 @@ Line heights: body 1.55, lead 1.45, headings 1.1. Measure: 60–68 characters fo
 
 - **Candle light:** a radial gradient (`--c-gold-bright` at alpha ≤ 0.08 → transparent) behind the active Stage element: a small warm pool on a cold night. When a Step activates, the light moves to its subject (transform and opacity only).
 - **Night sky:** a fixed layer behind all content with two very soft radial gradients (the nebula: `--c-bruise` at alpha 0.06 toward the upper right, `--c-muted` at alpha 0.05 toward the lower left; the token rule caps them at 0.10) and the page vignette to `--c-bg-darker`. The nebula is near-plain and may sit under text within the composite limit in "Contrast".
-- **Starfield:** CSS only (`--tex-stars`): six layered radial-gradient dots of 0.5–1 px with co-prime tile sizes, at alpha ≤ 0.35, no image download, no animation. Used only where there is no text: a band in the empty top padding of each act, the opening and the closing (faded at both edges by a mask), and behind the act-1 wheel (faded out above the caption, hidden when the Stage shows the price view).
+- **Starfield:** CSS only (`--tex-stars`): 24 layered radial-gradient dots of 0.5–1.1 px, one per tile, with wide tiles (887–1709 px by 149–283 px, prime sizes) and per-layer offsets (`--tex-stars-pos`), at alpha ≤ 0.35, no image download, no animation. A layer puts at most one or two dots across a 1440 px row, so no row or grid of evenly spaced dots can form (the first version used six tiles of 59–331 px and read as a regular grid). Sparse: about 15–20 stars in an act's 128 px band at 1440 px. Used only where there is no text: a band in the empty top padding of each act, the opening and the closing (faded at both edges by a mask), and behind the act-1 wheel (faded out above the caption, hidden when the Stage shows the price view).
 - **Flicker:** decorative only, luminance change ≤ 5%, below 1 Hz, driven by a seeded PRNG in `motion.ts` (the only allowed randomness; it never touches data). Off in Reduced-motion mode.
-- **Parchment grain:** a small tiled noise texture (generated for the project, PNG, ≤ 30 KB) in warm gold at low alpha on `--c-raised` panels, kept within the contrast limit above. It stays warm on the violet plates: the plates are lit by the candle.
+- **Parchment grain:** a small tiled noise texture (generated for the project by `scripts/make-textures.mjs`, PNG, ≤ 30 KB), fine (drawn 1:1, one device pixel) and cool: `--c-muted` violet-grey at alpha ≤ 0.035 on `--c-raised` panels, kept within the contrast limit above.
 - **Engraving:** hatching patterns (SVG patterns made for the project) on the wheel's outer ring, certificate borders and section dividers.
 - **Images:** optional public-domain paintings or engravings, desaturated and darkened, only as background figures outside text areas, each listed in `web/ASSETS.md` (open question 8).
 - **Glyphs:** zodiac signs, planets and ℞ drawn as one SVG sprite (`glyphs.svg`, made for the project in an engraved line style), each `<use>` with an accessible text equivalent (Req 19.9).
@@ -568,7 +570,8 @@ Static HTML: title, one-line premise, the full disclaimer (Req 20.1), and "Scrol
 ### Act 5: The Autopsy
 
 - Load `verdicts.json`. Certificates in Family order, grouped by oracle, then descriptive spot Tests, then (provisional) conviction certificates.
-- Each certificate: heading (generated), the rule/asset/mode/1x line, numbers from `lines`, the cause in blood red at ≥ 24 px (generated `cause_label` and `cause`), detection-limit sentence, rank sentence, the test-period lines (sealed or evaluated), and an expandable "Autopsy notes" (`<details>`) with `notes`.
+- Each certificate plate shows only: the rule name as heading with the asset and mode, the cause in blood red at ≥ 24 px (generated `cause_label` and `cause`), the development Sharpe against Chance's median (`lines.dev_sharpe`, `lines.chance_median`) and one generated line (`texts.short`). Everything else (the full generated heading, the rule/asset/mode/1x line, the verdict text, p-value, Holm p, detection limit and its sentence, the rank sentence, the test-period block, sealed or evaluated, and the `notes`) sits in the certificate's "The details" expand (`<details class="more">`).
+- Every section and Step opens with one or two plain sentences about what the Stage shows now; method detail, extra numbers, caveats and sources sit in one `<details class="more">` per section or Step ("How this works", "The details", "Sources and licences"). Visible text per Step stays at about 40 words or fewer.
 - Family status banner from `family.text` when `family_complete` is false or `pending_owner` is true.
 
 ### Act 5b: "Do you have a belief?"

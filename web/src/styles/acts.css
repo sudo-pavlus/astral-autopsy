@@ -146,6 +146,7 @@
   inset: 0;
   background-image: var(--tex-stars);
   background-size: var(--tex-stars-size);
+  background-position: var(--tex-stars-pos);
   -webkit-mask-image: var(--mask-wheel-sky);
   mask-image: var(--mask-wheel-sky);
   transition: opacity var(--d-long) var(--ease-out);

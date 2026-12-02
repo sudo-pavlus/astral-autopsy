@@ -66,3 +66,16 @@ r04 147, r05 92, r06 17, r07 21), inside the budget of 25 invocations / about 70
 - **Cross-session contracts need a single owner.** The export and web runs ran in parallel on disjoint files; the
   mismatches between them (schema names, budgets) surfaced in the export run's report and were routed to the next
   web run.
+
+## Round 3: design (2026-12-02)
+
+Requested by the owner after viewing the site locally: a cosmic purple-blue theme, less text with expands, a short
+animated explainer per method, a live sky map instead of the zodiac wheel, and sound. Budget: at most 12 Kiro
+invocations / about 700 credits. Same agent (`lab-builder`), same allowed command shapes spelled out in every prompt.
+The star and constellation data were downloaded by the orchestrator (Kiro has no network commands) and committed
+with source, licence and checksums (`data/catalogue/d3-celestial/SOURCE.md`).
+
+| # | Run | Kiro feature | Prompt gist | What Kiro got wrong / how it was caught |
+|---|---|---|---|---|
+| s01 | cosmic night palette | Custom agent, spec (app design visual system), BRIEF | Indigo/violet night, cool pale text, keep gold for the Astrologer and blood red for verdicts; CSS-only nebula and starfield; redo the contrast table; avoid stock astrology-app gloss. | The dev server was down during the run (the orchestrator's server had been stopped by the app overnight), so Kiro could not shoot or run axe; it said so plainly instead of claiming the look was right. It found on its own that a layered case (candle light over both nebula peaks) failed for the old blood red and lightened it, and that the page vignette had never been visible. It kept the gold unchanged and the grain warm, and flagged both as risks. The orchestrator's screenshots confirmed them: the gold read dusty pink on violet, the grain made certificates look mottled brown, and the CSS starfield tiled as a visible grid; sent to s02. |
+| s02 | less text + theme fixes + two export texts | Custom agent, spec (app requirements/design), export | One or two plain sentences per section, everything else behind a styled `<details class="more">`; certificates reduced to cause, Sharpe against Chance and one line; act-5 headline says the smallest raw p; T1–T4 theme fixes from the s01 review. | With the server back, Kiro shot and read its own screenshots and caught its first starfield attempt still drawing a row of dots; it fixed it with 24 wide layers. It added a unit test that caps visible Step text at 45 words and one expand per Step. It said plainly that it could not open an expand in a browser (the screenshot script cannot click) and that act 2's scroll-driven playhead shifts a little when an expand opens. It chose not to repeat the Sharpe numbers in the certificate's short line and said so. The orchestrator opened expands by keyboard and click at 1440 and 375 (no scroll jump). |

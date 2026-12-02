@@ -36,6 +36,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -361,6 +362,11 @@ def fmt_p(k: int, n: int) -> str:
     return f"{format(v, 'f')} ({int(k) + 1} in {int(n) + 1})"
 
 
+def fmt_p_value(k: int, n: int) -> str:
+    """``"0.0010"``: the 4-decimal value of :func:`fmt_p` without its count, for one-line texts."""
+    return fmt_p(k, n).split(" ", 1)[0]
+
+
 def fmt_p4(x: float) -> str:
     return fmt_num(x, 4)
 
@@ -503,9 +509,26 @@ _T: Mapping[str, str] = {
         "p-values of the others can only stay the same or fall."
     ),
     "summary_none_pass": (
-        "None of the {n} pre-registered Astrologer tests passes the development stage after the Holm "
-        "correction; the smallest corrected p is {min_p_holm}."
+        "None of the {n} pre-registered Astrologer tests passes the development stage. Even before the "
+        "correction for {m} tests, the smallest p is {min_p}; after it, the smallest is {min_p_holm}."
     ),
+    "summary_none_pass_all_one": (
+        "None of the {n} pre-registered Astrologer tests passes the development stage. Even before the "
+        "correction for {m} tests, the smallest p is {min_p}; after it, every p is {min_p_holm}."
+    ),
+    "summary_none_pass_untestable": (
+        "None of the {n} pre-registered Astrologer tests passes the development stage."
+    ),
+    # ---- certificate one-liners (texts.short)
+    "short_family": "It beat {beats} of {n} shifted calendars: p = {p} before the correction, {p_holm} after it.",
+    "short_family_exhaustive": (
+        "It beat {beats} of all {n} admissible shifted calendars: p = {p} before the correction, {p_holm} after it."
+    ),
+    "short_descriptive": "It beat {beats} of {n} shifted calendars: p = {p}, uncorrected; no verdict.",
+    "short_descriptive_exhaustive": (
+        "It beat {beats} of all {n} admissible shifted calendars: p = {p}, uncorrected; no verdict."
+    ),
+    "short_untestable": "Its positions never change in this mode, so Chance cannot be measured.",
     "summary_some_pass": (
         "{k} of the {n} pre-registered Astrologer tests pass the development stage after the Holm "
         "correction; their test period is sealed."
@@ -737,6 +760,25 @@ def certificate_texts(
         raise ValueError(f"unknown status {status!r}")
     out["rank"] = rank
     return out
+
+
+def short_text(*, in_family: bool, untestable: bool, exhaustive: bool, beats: str, n: str, p: str,
+               p_holm: str) -> str:
+    """``texts.short``: the one line shown on the certificate plate, from the same Display values."""
+    if untestable:
+        return _render("short_untestable")
+    suffix = "_exhaustive" if exhaustive else ""
+    if in_family and p_holm:
+        return _render("short_family" + suffix, beats=beats, n=n, p=p, p_holm=p_holm)
+    return _render("short_descriptive" + suffix, beats=beats, n=n, p=p)
+
+
+def summary_text(*, n: str, m: str, min_p: str | None, min_p_holm: str | None) -> str:
+    """``oracle_summary_text.astrologer`` when no Astrologer test passes the development stage."""
+    if min_p is None or min_p_holm is None:
+        return _render("summary_none_pass_untestable", n=n)
+    key = "summary_none_pass_all_one" if min_p_holm == fmt_p4(1.0) else "summary_none_pass"
+    return _render(key, n=n, m=m, min_p=min_p, min_p_holm=min_p_holm)
 
 
 def detection_text(kind: str | None, *, d: str, n_active: str, m: str) -> str:
@@ -1500,6 +1542,11 @@ def _certificate(inputs: BuildInputs, v: report.Verdict, m: int) -> dict[str, An
     )
     d = fmt_detection(value) if value is not None else None
     texts["detection"] = detection_text(kind, d=d or "", n_active=fmt_int(int(det.n_active)), m=fmt_int(m))
+    texts["short"] = short_text(
+        in_family=bool(v.in_family), untestable=untestable, exhaustive=v.null.method == "circular_shift_exhaustive",
+        beats=fmt_int(int(v.beats)), n=fmt_int(int(v.n_null)),
+        p=fmt_p_value(int(v.k), int(v.n_null)) if not untestable else "", p_holm=p_holm or "",
+    )
     return {
         "test_key": v.test_key, "oracle": v.oracle, "rule_id": v.rule_id, "rule_name": rule_name(v.rule_id),
         "asset": v.asset, "mode": v.mode,
@@ -1538,10 +1585,16 @@ def _verdicts_payload(inputs: BuildInputs) -> dict[str, Any]:
     certs = [_certificate(inputs, v, m) for v in _ordered_verdicts(inputs)]
     astro = [c for c in certs if c["in_family"] and c["oracle"] == "astrologer"]
     n_pass = sum(1 for c in astro if c["holm_pass"])
+    summary_display: dict[str, Any] = {"min_p_raw_display": None, "min_p_holm_display": None}
     if n_pass == 0:
         min_p = min((v.p_holm for v in inputs.dev_report.verdicts if v.in_family and v.oracle == "astrologer"),
                     default=1.0)
-        summary = _render("summary_none_pass", n=fmt_int(len(astro)), min_p_holm=fmt_p4(min_p))
+        testable = [c for c in astro if not c["untestable"] and c["notes"]["n_null"]]
+        raw = min(testable, key=lambda c: Fraction(c["notes"]["k"] + 1, c["notes"]["n_null"] + 1), default=None)
+        min_p_raw = fmt_p_value(raw["notes"]["k"], raw["notes"]["n_null"]) if raw is not None else None
+        min_p_holm = fmt_p4(min_p) if raw is not None else None
+        summary_display = {"min_p_raw_display": min_p_raw, "min_p_holm_display": min_p_holm}
+        summary = summary_text(n=fmt_int(len(astro)), m=fmt_int(m), min_p=min_p_raw, min_p_holm=min_p_holm)
     else:
         summary = _render("summary_some_pass", k=fmt_int(n_pass), n=fmt_int(len(astro)))
     return {
@@ -1552,6 +1605,7 @@ def _verdicts_payload(inputs: BuildInputs) -> dict[str, Any]:
             "text": family_text(m=fmt_int(m), n_astrologer=fmt_int(n_astro), n_pending=fmt_int(n_pend)),
         },
         "oracle_summary_text": {"astrologer": summary, "machine": None},
+        "oracle_summary_display": {"astrologer": summary_display},
         "oracle_summary_counts": {"astrologer": {"n_tests": len(astro), "n_pass": n_pass}},
         "certificates": certs,
     }
@@ -2088,10 +2142,13 @@ def text_scopes(path: str, doc: Mapping[str, Any], rule_set: rules.RuleSet | Non
         fam = doc["family"]
         add("family.text", fam["text"], _toks(fam["m"], fam["n_astrologer"], fam["n_pending"]))
         counts = doc.get("oracle_summary_counts", {})
+        sdisp = doc.get("oracle_summary_display", {})
         p_holms = [c["lines"]["p_holm"] for c in doc["certificates"]]
         for k, t in doc["oracle_summary_text"].items():
             cn = counts.get(k, {})
-            add(f"oracle_summary_text.{k}", t, _toks(cn.get("n_tests"), cn.get("n_pass"), *p_holms))
+            sd = sdisp.get(k, {})
+            add(f"oracle_summary_text.{k}", t, _toks(cn.get("n_tests"), cn.get("n_pass"), fam["m"], *p_holms,
+                                                      sd.get("min_p_raw_display"), sd.get("min_p_holm_display")))
         for i, c in enumerate(doc["certificates"]):
             n = c["notes"]
             allowed = _toks(*c["lines"].values(), n["k"], n["n_null"], n.get("beats"), n["n_admissible"],
