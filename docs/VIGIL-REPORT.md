@@ -71,6 +71,8 @@ de test dönemi tarihi ve kazanan dili yok; ikisini de kontrol ettim.
 - Yarının gökyüzü ve her oyuncunun yarınki kararı, gerekçesiyle.
 - Gün geçtikçe düşen tespit sınırı çizgisi.
 
+![](screenshots/design/07-vigil-days-needed-1440.jpg)
+
 ## Kontroller
 
 - Act 6'nın ardından: web'de 201 test geçiyor, `run build` ve `run check` temiz; export ve Vigil'de 197 Python testi

@@ -43,7 +43,7 @@ Sonra http://localhost:5173/ adresini açın. Ses kapalı başlar; sağ üstteki
   levhanın, sertifikanın, line-up'ın, panelin ya da sahnenin üstüne binerse başarısız oluyor (genişlik başına 33
   kaydırma konumu).
 
-![](screenshots/design/05-autopsy-headline-1440.jpg)
+![](screenshots/design/05-autopsy-lineup-1440.jpg)
 
 ## Önce / sonra
 
