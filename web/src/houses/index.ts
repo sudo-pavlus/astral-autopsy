@@ -3,6 +3,7 @@
  * the hash, the keyboard, the motion setting and the hotspot file. Loads only the site's own
  * houses/hotspots.json and narration caption files.
  */
+import { menuScene } from "../acts/belief";
 import { createStoredText, HEARD_KEY, VISITED_KEY } from "../audio/prefs";
 import { parseCaptions } from "../audio/narrator";
 import { NARRATION_EVENT } from "../audio/ui";
@@ -44,6 +45,7 @@ export function initHouses(store: Store): void {
           heard: createStoredText(HEARD_KEY),
           cues: loadCues,
           reduced,
+          extra: (h) => (h === "belief" ? menuScene() : Promise.resolve(null)),
         })
       : undefined;
   const houses = createHouses({

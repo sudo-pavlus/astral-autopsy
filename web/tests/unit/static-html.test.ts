@@ -83,9 +83,13 @@ describe("static shell (index.html)", () => {
     expect(html.split('class="act__after"')[1]?.split("</section>")[0]).toMatch(/<details class="more[ "]/);
   });
 
-  it("says the act-5 menu is in preparation and offers no menu control yet", () => {
+  it("holds the act-5 menu's mount points and the browsing caveat, always visible (no toggle)", () => {
     const belief = html.split('id="belief"')[1]?.split("</section>")[0] ?? "";
-    expect(belief).toContain("in preparation");
-    expect(belief).not.toMatch(/<select|<input/);
+    expect(belief).not.toContain("in preparation");
+    for (const id of ["menu-picker", "menu-result", "menu-caveat"]) expect(belief).toContain(`id="${id}"`);
+    const caveat = belief.split('id="menu-caveat">')[1]?.split("</p>")[0];
+    expect(caveat).toBe("A low p-value found by browsing is a reason for a new pre-registered test, not evidence.");
+    // the caveat is not inside the "How this works" details
+    expect(belief.indexOf('id="menu-caveat"')).toBeLessThan(belief.indexOf("<details"));
   });
 });

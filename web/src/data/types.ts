@@ -5,6 +5,8 @@
  * the Site only reads them. Shapes marked provisional may change with the `machine` spec.
  */
 
+import type { ComboFile, MenuIndex } from "./menu";
+
 /** Schema versions this Site can render (Req 2.2, 2.3). Python and TS change together. */
 export const SUPPORTED = {
   "astral-autopsy/manifest": [1],
@@ -20,6 +22,8 @@ export const SUPPORTED = {
   "astral-autopsy/machine-act3": [1],
   "astral-autopsy/live-index": [1],
   "astral-autopsy/live-detection": [1],
+  "astral-autopsy/menu-index": [1],
+  "astral-autopsy/combo": [1],
 } as const satisfies Record<string, readonly number[]>;
 
 export type SchemaName = keyof typeof SUPPORTED;
@@ -713,4 +717,7 @@ export interface SchemaMap {
   /** act 6 before go-live (app R29); the act reads them through data/live/index.json, see data/vigil.ts */
   "astral-autopsy/live-index": Envelope<"astral-autopsy/live-index"> & { status: string; text: string; files: unknown[] };
   "astral-autopsy/live-detection": Envelope<"astral-autopsy/live-detection"> & { status: string; rules: unknown[] };
+  /** act 5b, the belief room (menu spec): see data/menu.ts for the deeper checks */
+  "astral-autopsy/menu-index": MenuIndex;
+  "astral-autopsy/combo": ComboFile;
 }

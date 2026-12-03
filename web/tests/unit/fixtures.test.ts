@@ -21,7 +21,7 @@ const RULE_TRI = "fixture-jupiter-saturn-trine-long";
 
 describe("manifest additions of the export design", () => {
   it("declares availability and method texts", () => {
-    expect(manifest.availability).toMatchObject({ astrologer: "built", machine: "built", chance_machine: "built", machine_act3: "built", menu: "not_built" });
+    expect(manifest.availability).toMatchObject({ astrologer: "built", machine: "built", chance_machine: "built", machine_act3: "built", menu: "built" });
     for (const k of ["fills_text", "costs_text", "futures_text", "funding_text", "leverage_text"]) {
       expect(typeof manifest.methods?.[k], k).toBe("string");
     }

@@ -1115,6 +1115,107 @@ write("verdicts.json", "astral-autopsy/verdicts", {
   console.log(`make-fixtures: wrote ${files.length + 1} live fixture files to tests/fixtures/live-on (fixture: true)`);
 }
 
+// ---------------------------------------------------------------- menu (act 5b, menu spec)
+// A small SYNTHETIC menu shaped like menu/index.json and menu/combos/<id>.json: three states (one
+// complement, so the same_as reasons appear), the four mappings, both coins and markets, the spot
+// reasons, a twin of a pre-registered fixture rule, and a pick. Placeholder numbers, sealed tests.
+{
+  const MENU_STATES = [
+    { id: "fixture-waxing", group: "moon", label: "FIXTURE waxing Moon", help_text: "FIXTURE: from each New Moon until the next Full Moon." },
+    { id: "fixture-waning", group: "moon", label: "FIXTURE waning Moon", help_text: "FIXTURE: from each Full Moon until the next New Moon.", complement: "fixture-waxing" },
+    { id: "fixture-mercury-rx", group: "mercury", label: "FIXTURE Mercury retrograde", help_text: "FIXTURE: while Mercury appears to move backward." },
+  ];
+  const MAPS = [
+    ["long-in", "LONG while it lasts, FLAT otherwise"], ["short-in", "SHORT while it lasts, FLAT otherwise"],
+    ["long-in-short-out", "LONG while it lasts, SHORT otherwise"], ["short-in-long-out", "SHORT while it lasts, LONG otherwise"],
+  ];
+  const MASSETS = [["BTCUSDT", "Bitcoin (BTCUSDT)"], ["ETHUSDT", "Ether (ETHUSDT)"]];
+  const MMODES = ["spot", "futures"];
+  const key = (s, m, a, md) => `${s}|${m}|${a}|${md}`;
+  const label = (s, m, a, md) => `${MENU_STATES.find((x) => x.id === s).label} · ${MAPS.find((x) => x[0] === m)[1]} · ${MASSETS.find((x) => x[0] === a)[1]} · ${md}`;
+  const combos = {};
+  const unavailable = {};
+  const order = [];
+  for (const st of MENU_STATES) for (const [m] of MAPS) for (const [a] of MASSETS) for (const md of MMODES) {
+    const k = key(st.id, m, a, md);
+    const flip = { "long-in-short-out": "short-in-long-out", "short-in-long-out": "long-in-short-out" };
+    if (md === "spot" && m === "short-in") unavailable[k] = { code: "spot_never_holds", same_as: null, text: "Spot mode cannot hold SHORT: every SHORT day is held FLAT, so this rule would never hold a position." };
+    else if (md === "spot" && m === "long-in-short-out") { const o = key(st.id, "long-in", a, md); unavailable[k] = { code: "spot_same_as", same_as: o, text: `In spot mode SHORT is held FLAT, so this is the same rule as "${label(st.id, "long-in", a, md)}".` }; }
+    else if (st.complement && (flip[m] || (md === "spot" && m === "long-in"))) {
+      const om = md === "spot" ? (m === "long-in" ? "short-in-long-out" : "long-in") : flip[m];
+      unavailable[k] = { code: "same_as", same_as: key(st.complement, om, a, md), text: `This gives exactly the same daily positions as "${label(st.complement, om, a, md)}".` };
+    } else order.push(k);
+  }
+  const N_MENU = 50;
+  order.forEach((k, i) => {
+    const [s, m, a, md] = k.split("|");
+    const id = `c${String(i + 1).padStart(3, "0")}`;
+    const twin = s === "fixture-waxing" && m === "long-in-short-out" && a === "BTCUSDT" && md === "futures" ? "astrologer|fixture-waxing-moon-long|BTCUSDT|futures|1|dev|direction" : null;
+    combos[k] = { id, path: `menu/combos/${id}.json`, twin_of: twin, untestable: false };
+  });
+  const pickKey = key("fixture-mercury-rx", "short-in", "BTCUSDT", "futures");
+  const n = order.length;
+  const expected = fmtNum(n * 0.0499, 1);
+  const mt = {
+    n, n_display: String(n), expected_display: expected, observed: 2, observed_display: "2", min_p_display: fmtP(0, N_MENU), n_null: N_MENU, n_null_display: String(N_MENU),
+    text: `FIXTURE: This menu holds ${n} rules you can test. None was pre-registered, none is in the Holm family, and none receives a verdict. If no sky state carried any information about prices, about ${expected} of these ${n} rules would still show a p-value below 0.05 in 2020–2023 by chance alone; 2 do. A low p-value found by browsing is a reason for a new pre-registered test, not evidence.`,
+  };
+  const menuRand = mulberry32(31121);
+  for (const k of order) {
+    const [s, m, a, md] = k.split("|");
+    const c = combos[k];
+    const kk = Math.floor(menuRand() * N_MENU);
+    const sharpe = round(menuRand() * 2 - 1, 2);
+    const steps = Array.from({ length: Math.ceil(T / 14) + 1 }, (_, i) => Math.min(i * 14, T - 1));
+    const walk = (seed) => { const r = mulberry32(seed); let v = 1000; return steps.map((_, i) => (i === 0 ? 1000 : (v = Math.max(1, Math.round(v * (1 + (r() - 0.5) * 0.12)))))); };
+    const curves = Array.from({ length: 8 }, (_, j) => walk(1000 + j + order.indexOf(k) * 10));
+    const oracle = walk(77 + order.indexOf(k));
+    const all = [...curves.flat(), ...oracle];
+    const weekly = Array.from({ length: Math.ceil(T / 7) }, (_, i) => Math.min(i * 7, T - 1));
+    if (weekly[weekly.length - 1] !== T - 1) weekly.push(T - 1);
+    const twinNote = c.twin_of ? ' These are exactly the positions of the pre-registered rule "FIXTURE waxing moon"; the numbers shown are that rule\'s, and its certificate in the Autopsy is the one that counts.' : "";
+    write(c.path, "astral-autopsy/combo", {
+      key: k, id: c.id, rule_id: `menu-${s}-${m}`, twin_of: c.twin_of,
+      labels: { state: MENU_STATES.find((x) => x.id === s).label, state_help_text: MENU_STATES.find((x) => x.id === s).help_text, mapping: MAPS.find((x) => x[0] === m)[1], asset: MASSETS.find((x) => x[0] === a)[1], mode: md, combo: label(s, m, a, md) },
+      dev: {
+        period: "dev", sample: "dev", start_day: DEV.start_day, n_days: T, spot_mapped: md === "spot" && m === "short-in-long-out",
+        rule_positions: [[0, T, 1]], held: [[0, T, 1]], leverages: md === "futures" ? ["1", "2", "3"] : ["1"],
+        equity: { day_index: weekly, milli: { 1: weekly.map((_, i) => 1000 + i) } },
+        liquidation_days: { 1: null }, sharpe_display: fmtNum(sharpe, 2), seance_texts: ["FIXTURE: the spirits counsel buying."],
+        chance: {
+          method: "circular_shift", n_null: N_MENU, n_admissible: 1300, sharpes: Array.from({ length: N_MENU }, () => round(menuRand() * 2 - 1, 3)),
+          median_display: fmtNum(0.01, 2), p_display: k === pickKey ? fmtP(0, N_MENU) : fmtP(kk, N_MENU), untestable: false,
+          cloud: { n_curves: curves.length, of: N_MENU, step_days: 14, day_index: steps, offsets: curves.map((_, j) => 100 + j), curves_milli: curves, oracle_milli: oracle, buy_and_hold_milli: walk(5), extent_milli: [Math.min(...all), Math.max(...all)] },
+        },
+        certificate: {
+          heading: `Autopsy notes: ${label(s, m, a, md)}, 1x`, status: "descriptive", in_family: false, holm_pass: null, alive: null, p_holm: null,
+          sharpe_display: fmtNum(sharpe, 2), p_display: k === pickKey ? fmtP(0, N_MENU) : fmtP(kk, N_MENU), beats_display: String(N_MENU - kk), n_display: String(n), n_null_display: String(N_MENU),
+          verdict: `FIXTURE: Chosen from a menu of ${n} rules; not pre-registered and not in the Holm family, so it receives no verdict. Placeholder Sharpe ${fmtNum(sharpe, 2)}.${twinNote}`,
+        },
+        multiple_testing: { expected_display: mt.expected_display, min_p_display: mt.min_p_display, n_display: mt.n_display, observed_display: mt.observed_display, text: mt.text },
+      },
+      test: SEALED,
+    });
+  }
+  write("menu/index.json", "astral-autopsy/menu-index", {
+    dimensions: [
+      { id: "sky_state", label: "Sky state", options: MENU_STATES.map(({ complement, ...o }) => o) },
+      { id: "mapping", label: "Position while the state lasts", options: MAPS.map(([id, l]) => ({ id, label: l })) },
+      { id: "asset", label: "Asset", options: MASSETS.map(([id, l]) => ({ id, label: l })) },
+      { id: "mode", label: "Mode", options: MMODES.map((id) => ({ id, label: id })) },
+    ],
+    groups: [{ id: "moon" }, { id: "mercury" }],
+    combos, unavailable, multiple_testing: mt, n_null_display: String(N_MENU),
+    pick: {
+      key: pickKey, id: combos[pickKey].id, heading: "The menu's smallest p-value", p_display: fmtP(0, N_MENU), n_display: String(n), expected_display: expected,
+      caveat_text: "A low p-value found by browsing is a reason for a new pre-registered test, not evidence.",
+      before_reveal_text: `FIXTURE: This rule was not chosen by its stars. It was found by browsing ${n} menu rules for the smallest p-value in 2020–2023, and about ${expected} of those ${n} rules would show a p-value below 0.05 by chance alone. A low p-value found by browsing is a reason for a new pre-registered test, not evidence. Its unseen years, 2024 to 2026, follow.`,
+    },
+    preregistered_on: "fixture", menu_sha256: "fixture",
+    status_text: `FIXTURE: Autopsy notes, not verdicts: each rule here is compared with ${N_MENU} shifted calendars of itself on 2020–2023 prices.`,
+  });
+}
+
 // ---------------------------------------------------------------- manifest.json (last)
 
 written.sort((a, b) => (a.path < b.path ? -1 : 1));
@@ -1129,7 +1230,7 @@ const manifest = {
   costs: { commission: 0.001, slippage: 0.0005, display: "0.1% commission + 0.05% slippage per fill" },
   sky: { covered_start_day: COVER_START, covered_end_day: COVER_END, instant_utc: "00:00:00Z",
     frame: "geocentric, tropical ecliptic of date (FIXTURE: toy circular orbits, not the ephemeris)" },
-  availability: { astrologer: "built", chance_astrologer: "built", verdicts: "built", machine: "built", chance_machine: "built", machine_act3: "built", menu: "not_built", conviction: "not_built" },
+  availability: { astrologer: "built", chance_astrologer: "built", verdicts: "built", machine: "built", chance_machine: "built", machine_act3: "built", menu: "built", conviction: "not_built" },
   methods: {
     fills_text: "Each day's position is decided at the day's close (00:00 UTC of the next day) and filled at the next day's open.",
     costs_text: "Every fill pays 0.1% commission and 0.05% slippage.",

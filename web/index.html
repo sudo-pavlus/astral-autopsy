@@ -689,15 +689,19 @@
 
       <section class="belief" id="belief" aria-labelledby="belief-title">
         <h3 class="belief__title" id="belief-title">Do you have a belief?</h3>
-        <div class="plate plate--belief">
-          <p class="plate__lead">Soon you will pick a sky state, a bet, a coin and a market, and read its precomputed autopsy.</p>
-          <p class="plate__note">The menu is in preparation</p>
+        <div class="plate plate--belief menu" id="menu">
+          <p class="plate__lead">Pick a sky state, a bet, a coin and a market, and read its precomputed autopsy.</p>
+          <p class="menu__caveat" id="menu-caveat">A low p-value found by browsing is a reason for a new pre-registered test, not evidence.</p>
+          <div class="menu__picker" id="menu-picker" aria-busy="true"><p class="placeholder-note">The menu is being read.</p></div>
           <details class="more more--centered">
             <summary class="more__summary">How this works</summary>
             <div class="more__body">
-              <p class="plate__body">The menu is still being prepared in the lab. When it opens, every belief on it will be tested the same way as the Astrologer's rules: on the same prices, with the same costs, against the same Chance.</p>
+              <p class="plate__body">Every belief on the menu is tested like the Astrologer's rules: the same prices, the same costs, against its own Chance. None of them was written down before testing, so none receives a verdict. These are autopsy notes.</p>
+              <p class="plate__body" id="menu-status" hidden></p>
+              <p class="plate__body">Some combinations are not on the menu: spot can only buy, so a bet on a fall is held as nothing there, and some pairs give exactly the same daily positions as another rule. Each disabled choice says why.</p>
             </div>
           </details>
+          <div class="menu__result" id="menu-result" tabindex="-1" aria-live="polite"></div>
         </div>
         <aside class="disclaimer disclaimer--belief" aria-labelledby="disclaimer-belief-title">
           <h4 class="disclaimer__title" id="disclaimer-belief-title">Before you test a belief</h4>

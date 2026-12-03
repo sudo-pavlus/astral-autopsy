@@ -66,10 +66,33 @@ for (const vp of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
     await hp.evaluate((h) => { location.hash = `#/${h}`; }, id);
     await hp.waitForTimeout(500);
     await scan(hp, `${vp.width} room ${id}, dialogue`);
+    if (id === "belief") {
+      // the scene "the best of the menu": scan each of its beats (they come from the data)
+      await hp.waitForTimeout(1200);
+      for (let i = 0; i < 20; i++) {
+        const b = await hp.evaluate(() => ({ kind: document.querySelector("#room-dialogue .dialogue__box")?.getAttribute("data-beat"), next: document.querySelector("#room-dialogue .dialogue__next")?.textContent }));
+        if (b.kind === "data") await scan(hp, `${vp.width} room belief, scene beat ${i}`);
+        if (b.next !== "Next") break;
+        await hp.click("#room-dialogue .dialogue__next");
+        await hp.waitForTimeout(200);
+      }
+    }
     await hp.click("#room-dialogue .dialogue__skip").catch(() => console.log(`[${vp.width}] ${id}: no skip link to click`));
     await hp.waitForTimeout(300);
     await scrollThrough(hp, vp);
     await scan(hp, `${vp.width} room ${id}, evidence`);
+    if (id === "belief") {
+      const state = await hp.evaluate(() => [...document.querySelectorAll("#menu-state option")].map((o) => o.value).find((v) => v) ?? "");
+      if (!state) console.log(`[${vp.width}] belief: the menu did not load`);
+      else {
+        await hp.selectOption("#menu-state", state);
+        await hp.waitForSelector("#menu-result[data-state='combo']", { timeout: 10000 }).catch(() => console.log(`[${vp.width}] belief: no Combo certificate`));
+        await scan(hp, `${vp.width} room belief, Combo chosen`);
+        await hp.check("#menu-mode input[value='spot']");
+        await hp.waitForTimeout(300);
+        await scan(hp, `${vp.width} room belief, spot with disabled choices`);
+      }
+    }
   }
   await hp.close();
 }

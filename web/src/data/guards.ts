@@ -69,6 +69,23 @@ const REQUIRED: { [S in SchemaName]: [string, "string" | "number" | "boolean" | 
     ["rules", "array"],
     ["few_weeks_text", "string"],
   ],
+  "astral-autopsy/menu-index": [
+    ["dimensions", "array"],
+    ["groups", "array"],
+    ["combos", "object"],
+    ["unavailable", "object"],
+    ["multiple_testing", "object"],
+    ["multiple_testing.text", "string"],
+  ],
+  "astral-autopsy/combo": [
+    ["key", "string"],
+    ["labels", "object"],
+    ["dev.certificate", "object"],
+    ["dev.chance", "object"],
+    ["dev.equity", "object"],
+    ["dev.multiple_testing", "object"],
+    ["test.status", "string"],
+  ],
   "astral-autopsy/machine-act3": [
     ["label_text", "string"],
     ["search_text", "string"],

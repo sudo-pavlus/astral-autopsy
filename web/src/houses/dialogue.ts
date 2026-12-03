@@ -10,7 +10,7 @@
  * skip link work as ordinary controls. Every browser service is injected, so the flow is tested
  * in Node (tests/unit/dialogue.test.ts). Nothing here computes or words a result.
  */
-import { BEATS, resolveBeats, type HouseBeats } from "./beats";
+import { BEATS, resolveBeats, type Beat, type HouseBeats } from "./beats";
 import { formatVisited, parseVisited, type HouseId } from "./model";
 
 /** The part of an element the dialogue uses (an HTMLElement, or the tests' fake element). */
@@ -49,6 +49,11 @@ export interface DialogueDeps {
   /** The caption cues of a narration section, in file order; null when they cannot be read. */
   cues(section: string): Promise<string[] | null>;
   reduced(): boolean;
+  /**
+   * Beats taken from the data, appended after a house's own beats (the belief room's menu scene).
+   * Resolves to null when there are none; the texts are the data's, built by menu-scene.ts.
+   */
+  extra?(house: HouseId): Promise<string[] | null>;
 }
 
 export type Stage = "dialogue" | "evidence";
@@ -135,6 +140,7 @@ export function createDialogue(deps: DialogueDeps): Dialogue {
   let house: HouseId | null = null;
   let spec: HouseBeats | null = null;
   let texts: string[] = [];
+  let extraTexts: string[] = [];
   let index = 0;
   let stage: Stage = "dialogue";
   let flip = false;
@@ -175,6 +181,7 @@ export function createDialogue(deps: DialogueDeps): Dialogue {
       text.textContent = texts[index] ?? beat.text;
       text.setAttribute("aria-live", "polite");
       box.setAttribute("data-who", beat.who);
+      box.setAttribute("data-beat", beat.kind);
       box.removeAttribute("data-live");
       if (deps.reduced()) box.removeAttribute("data-animate");
       else {
@@ -206,20 +213,34 @@ export function createDialogue(deps: DialogueDeps): Dialogue {
       index = 0;
       live = null;
       liveOff = false;
+      extraTexts = [];
       texts = resolveBeats(h, null);
       stage = heard.has(h) || opts.evidence ? "evidence" : "dialogue";
       const my = ++token;
       const section = spec.section;
-      loading = section
+      const cueLoad = section
         ? deps.cues(section).then(
             (cues) => {
               if (my !== token || !cues) return;
-              texts = resolveBeats(h, cues);
+              texts = [...resolveBeats(h, cues), ...extraTexts];
               if (stage === "dialogue" && live === null) text.textContent = texts[index] ?? "";
             },
             () => undefined,
           )
         : Promise.resolve();
+      const extraLoad = deps.extra
+        ? deps.extra(h).then(
+            (more) => {
+              if (my !== token || !more || more.length === 0 || !spec) return;
+              extraTexts = more;
+              spec = { ...spec, beats: [...BEATS[h].beats, ...more.map((t): Beat => ({ who: "narrator", kind: "data", text: t }))] };
+              texts = [...texts.slice(0, BEATS[h].beats.length), ...more];
+              if (stage === "dialogue") render();
+            },
+            () => undefined,
+          )
+        : Promise.resolve();
+      loading = Promise.all([cueLoad, extraLoad]).then(() => undefined);
     } else if (opts.evidence) stage = "evidence";
     render();
   }

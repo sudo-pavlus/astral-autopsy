@@ -1,0 +1,42 @@
+/* Act 5b, the belief room's menu and a Combo's certificate. Tokens only. */
+.menu { text-align: left; }
+.menu__caveat {
+  border-left: var(--rule) solid var(--c-gold);
+  padding-left: var(--s-3);
+  color: var(--c-text-bright);
+  font-style: italic;
+}
+.menu__row { display: flex; flex-wrap: wrap; gap: var(--s-4); }
+.menu__state { flex: 1 1 var(--cert-min); }
+.menu__state .control__select { width: 100%; }
+.menu__help, .combo-cert__help, .combo-cert__caption { color: var(--c-muted); font-size: var(--t-small); }
+.menu__set { border: 0; padding: 0; margin: var(--s-4) 0 0; }
+.menu__radio {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--target-min);
+}
+.menu__radio[data-disabled] { color: var(--c-muted); }
+.menu__radio input { inline-size: var(--s-4); block-size: var(--s-4); accent-color: var(--c-gold); }
+.menu__why { margin: var(--s-1) 0 0; padding-left: var(--s-5); color: var(--c-muted); font-size: var(--t-small); }
+.menu__why-label { color: var(--c-text); }
+.menu__result { margin-top: var(--s-5); }
+.menu__result:focus { outline: none; }
+.menu__same { margin-top: var(--s-3); }
+.combo-cert { display: grid; gap: var(--s-3); }
+.combo-cert__caveat { font-size: var(--t-small); border: var(--hair) solid var(--c-gold-hair); padding: var(--s-3); }
+.combo-cert__title { font-family: var(--f-display); font-size: var(--t-h3); line-height: var(--lh-heading); margin: 0; }
+.combo-cert__twin { color: var(--c-verdigris); }
+.combo-cert__block { border-top: var(--hair) solid var(--c-gold-hair); padding-top: var(--s-3); }
+.combo-cert__h { font-size: var(--t-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--c-gold-bright); margin: 0 0 var(--s-2); }
+.combo-cert__figures { display: grid; grid-template-columns: auto 1fr; gap: var(--s-1) var(--s-4); margin: 0; }
+.combo-cert__figures dd { margin: 0; color: var(--c-text-bright); }
+.combo-cert__missing { color: var(--c-muted); font-style: italic; }
+.combo-cert__chart { margin: var(--s-3) 0 0; }
+.combo-cloud { display: block; width: 100%; height: auto; }
+.combo-cloud path { fill: none; }
+.combo-cloud__fake { stroke: var(--c-chance-curve); stroke-width: var(--hair); }
+.combo-cloud__hold { stroke: var(--c-reference); stroke-width: var(--hair); stroke-dasharray: var(--s-1); }
+.combo-cloud__rule { stroke: var(--c-gold-bright); stroke-width: var(--line-oracle); }
+.combo-cloud__one { stroke: var(--c-grid); stroke-width: var(--hair); }

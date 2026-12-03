@@ -21,7 +21,7 @@ export type Speaker = "master" | "narrator";
 
 export interface Beat {
   who: Speaker;
-  kind: "cue" | "lead" | "frame";
+  kind: "cue" | "lead" | "frame" | "data";
   /** For cue beats: the caption cues joined into this beat (indices into the section's cues). */
   cues?: readonly number[];
   text: string;
@@ -119,9 +119,9 @@ export const BEATS: Record<HouseId, HouseBeats> = {
     master: null,
     beats: [
       lead("Do you have a belief?"),
-      lead("Soon you will pick a sky state, a bet, a coin and a market, and read its precomputed autopsy."),
-      lead("The menu is in preparation."),
-      lead("When it opens, every belief on it will be tested the same way as the Astrologer's rules: on the same prices, with the same costs, against the same Chance."),
+      lead("Pick a sky state, a bet, a coin and a market, and read its precomputed autopsy."),
+      lead("Every belief on the menu is tested like the Astrologer's rules: the same prices, the same costs, against its own Chance."),
+      lead("None of them was written down before testing, so none receives a verdict. These are autopsy notes."),
     ],
   },
   vigil: {

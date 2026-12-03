@@ -77,3 +77,25 @@ Owner decision (not up for debate): the scroll page becomes a night map of house
 - Footer after `<main>`, both modes: "Illustrations generated with Google Gemini for this project." (no link).
 - No README hero image in the rooms (tested).
 - Tests: `tests/unit/houses-run4.test.ts`.
+
+# Menu round, run 3: the belief room gets the menu
+
+## What makes this hard
+
+1. **480 files, one at a time.** Only `menu/index.json` loads when the room comes near; a Combo file loads when a sky state is chosen (and the pick's file for the scene). Tested with a counting fetch and in `shoot.mjs`.
+2. **Unavailable combinations.** The index's `unavailable` reasons are shown next to the disabled radio; the checked choice is never disabled (its reason replaces the certificate, with a "Show that rule" button when `same_as` is set). A `same_as` may point to another unavailable key; the guard allows any grid key.
+3. **Order of the scene.** The caveat (`pick.before_reveal_text`, which holds E and n) comes before any number of the pick; then its development line; then its test block, whatever it says.
+4. **Words.** Beats built here are parts: literal parts have no digit and no winner language (tested); data parts are the files' Display and text fields. The scene title "the best of the menu" is the only place the word "best" appears in the menu copy.
+
+## Decisions
+
+- `src/data/menu.ts`: types, `checkMenuIndex`, `checkCombo` (no verdict, no test p, a known test block), the picker model (`choices`, `lookup`, `stateGroups`), and `comboView`. Plain names for mappings, groups and markets live there (the index has no group labels).
+- `src/acts/belief.ts`: the picker and the certificate (development block: Sharpe, its own Chance median, one-sided p, the detection limit, the 1x curve in its Chance cloud; test block: Sharpe, its own test Chance median, above/below and the block's text). The same section serves the room and the linear page.
+- `src/houses/menu-scene.ts`: `sceneBeats(index, combo)`; the dialogue takes data beats through a new optional `extra(house)` dependency, appended after the house's own beats (`data-beat="data"`).
+- Fixtures: a small synthetic menu (three states, 28 Combos, sealed test blocks, a twin, a pick); manifest `availability.menu` is now `built`.
+
+## Known limits
+
+- The Combo files carry no detection-limit sentence (`dev.certificate` has none), so that row reads "not in this rule's data". The export should add it.
+- The certificate's verdict text from the export says "beat … of … shifted calendars"; it is data and shown as is.
+- Leverage (2x/3x curves, liquidation days) and the Combo's trades are in the files but not shown yet.

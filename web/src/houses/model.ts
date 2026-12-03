@@ -31,8 +31,8 @@ export const HOUSES: readonly House[] = [
   { id: "astrologer", name: "House of the Astrologer", numeral: "II", line: "Every rule was written down before it was tested.", section: "astrologer", hide: [], extra: [] },
   { id: "machine", name: "House of the Machine", numeral: "III", line: "The Machine writes a new astrology.", section: "machine", hide: [], extra: [] },
   { id: "chance", name: "House of Chance", numeral: "IV", line: "Fake astrologers: the same trades on random dates.", section: "chance", hide: [], extra: [] },
-  { id: "theatre", name: "The Anatomy Theatre", numeral: "V", line: "The Autopsy. Best visited last.", section: "autopsy", hide: ["belief"], extra: ["closing"] },
-  { id: "belief", name: "Your Own Belief", numeral: "", line: "Do you have a belief? The menu is in preparation.", section: "autopsy", hide: ["autopsy-head", "autopsy-body"], extra: [] },
+  { id: "theatre", name: "The Anatomy Theatre", numeral: "V", line: "The Autopsy. Visit it last.", section: "autopsy", hide: ["belief"], extra: ["closing"] },
+  { id: "belief", name: "Your Own Belief", numeral: "", line: "Do you have a belief? Pick a rule and read its autopsy.", section: "autopsy", hide: ["autopsy-head", "autopsy-body"], extra: [] },
   { id: "vigil", name: "The Vigil Tower", numeral: "VI", line: "New days, on paper, after the sealed years.", section: "vigil", hide: [], extra: [] },
 ];
 

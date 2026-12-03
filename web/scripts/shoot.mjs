@@ -156,9 +156,90 @@ async function shootHouses(vp, dir, reduced) {
   await page.close();
 }
 
+/** The belief room: the scene "the best of the menu" beat by beat, then the menu with a Combo chosen. */
+async function shootBelief(vp, dir) {
+  const tag = `[${vp.width} belief]`;
+  const page = await browser.newPage({ viewport: vp, deviceScaleFactor: 1 });
+  page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`${tag} console ${m.type()}: ${m.text()}`); });
+  page.on("pageerror", (e) => problems.push(`${tag} pageerror: ${e.message}`));
+  const combosAsked = [];
+  page.on("request", (r) => {
+    if (!r.url().startsWith(new URL(url).origin) && !r.url().startsWith("data:")) problems.push(`${tag} external request: ${r.url()}`);
+    if (r.url().includes("/data/menu/combos/")) combosAsked.push(new URL(r.url()).pathname);
+  });
+  const u = new URL(url);
+  u.hash = "/belief";
+  await page.goto(u.toString(), { waitUntil: "networkidle" });
+  await page.waitForSelector("#room-dialogue .dialogue__box", { timeout: 10000 }).catch(() => problems.push(`${tag} no dialogue box`));
+  await page.waitForTimeout(1500);
+  const beats = [];
+  for (let i = 0; i < 20; i++) {
+    const b = await page.evaluate(() => {
+      const box = document.querySelector("#room-dialogue .dialogue__box");
+      return { text: box?.querySelector(".dialogue__text")?.textContent ?? "", kind: box?.getAttribute("data-beat") ?? "", next: box?.querySelector(".dialogue__next")?.textContent ?? "" };
+    });
+    beats.push(b);
+    if (b.kind === "data") await page.screenshot({ path: path.join(dir, `belief-scene-${beats.filter((x) => x.kind === "data").length - 1}.png`) });
+    if (b.next !== "Next") break;
+    await page.click("#room-dialogue .dialogue__next");
+    await page.waitForTimeout(350);
+  }
+  const data = beats.filter((b) => b.kind === "data");
+  plateSizes.push(`${tag} beats: ${beats.length} (${data.length} from the data)`);
+  if (data.length !== 4) problems.push(`${tag} the scene has ${data.length} data beats, expected 4`);
+  else {
+    if (!data[0].text.includes("“the best of the menu”")) problems.push(`${tag} the scene's first beat does not name the scene: ${data[0].text}`);
+    if (!/found by browsing/.test(data[1].text)) problems.push(`${tag} the caveat is not the second scene beat: ${data[1].text}`);
+    if (!/Sharpe/.test(data[2].text) || /Sharpe/.test(data[0].text + data[1].text)) problems.push(`${tag} the development result is not the third scene beat`);
+    if (!data[3].text) problems.push(`${tag} the test block beat is empty`);
+  }
+  for (const b of beats) {
+    if (b.kind !== "data" && /\d/.test(b.text)) problems.push(`${tag} a built-in beat shows a digit: ${b.text}`);
+    if (/best/i.test(b.text.split("“the best of the menu”").join(""))) problems.push(`${tag} "best" outside the quoted scene title: ${b.text}`);
+    if (/(?<![a-z])(win|wins|winner|winning|outperform\w*)(?![a-z])/i.test(b.text)) problems.push(`${tag} winner language in a beat: ${b.text}`);
+  }
+  if (combosAsked.length > 1) problems.push(`${tag} ${combosAsked.length} Combo files loaded before any choice: ${combosAsked.join(", ")}`);
+  await page.click("#room-dialogue .dialogue__next");
+  await page.waitForTimeout(800);
+  const caveat = await page.evaluate(() => { const c = document.getElementById("menu-caveat"); return c && c.getClientRects().length > 0 ? c.textContent : null; });
+  if (caveat !== "A low p-value found by browsing is a reason for a new pre-registered test, not evidence.") problems.push(`${tag} the browsing caveat is not visible next to the menu (${caveat})`);
+  await page.waitForSelector("#menu-state", { timeout: 10000 }).catch(() => problems.push(`${tag} the menu did not load`));
+  const before = combosAsked.length;
+  const state = await page.evaluate(() => [...document.querySelectorAll("#menu-state option")].map((o) => o.value).find((v) => v) ?? "");
+  await page.selectOption("#menu-state", state);
+  await page.waitForSelector("#menu-result[data-state='combo']", { timeout: 10000 }).catch(() => problems.push(`${tag} no Combo certificate after choosing ${state}`));
+  if (combosAsked.length - before !== 1) problems.push(`${tag} choosing one Combo loaded ${combosAsked.length - before} files`);
+  await page.evaluate(() => document.getElementById("menu-picker")?.scrollIntoView({ block: "start", behavior: "instant" }));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(dir, "belief-menu.png") });
+  await page.evaluate(() => document.getElementById("menu-result")?.scrollIntoView({ block: "start", behavior: "instant" }));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(dir, "belief-combo.png") });
+  await page.screenshot({ path: path.join(dir, "belief-combo-full.png"), fullPage: true });
+  const cert = await page.evaluate(() => ({
+    caveat: !!document.querySelector("#menu-result .combo-cert__caveat")?.textContent,
+    figures: [...document.querySelectorAll("#menu-result .combo-cert__figures dt")].map((d) => d.textContent),
+    chart: document.querySelectorAll("#menu-result .combo-cloud__fake").length,
+  }));
+  if (!cert.caveat || cert.chart === 0) problems.push(`${tag} the certificate lacks its caveat or its Chance cloud`);
+  plateSizes.push(`${tag} certificate rows: ${cert.figures.join(" | ")}; ${cert.chart} pale curves`);
+  // a disabled choice and its reason: spot cannot hold SHORT
+  await page.check("#menu-mode input[value='spot']");
+  await page.waitForTimeout(300);
+  const dis = await page.evaluate(() => ({ disabled: document.querySelector("#menu-mapping input[value='short-in']")?.disabled, why: document.getElementById("menu-mapping-why-short-in")?.textContent ?? "" }));
+  if (!dis.disabled || !dis.why) problems.push(`${tag} spot: "short while it holds" is not disabled with its reason`);
+  await page.evaluate(() => document.getElementById("menu-mapping")?.scrollIntoView({ block: "start", behavior: "instant" }));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(dir, "belief-menu-spot.png") });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  if (overflow > 0) problems.push(`${tag} horizontal overflow ${overflow}px`);
+  await page.close();
+}
+
 for (const vp of viewports) {
   const dir = path.join(out, `${vp.width}`);
   fs.mkdirSync(dir, { recursive: true });
+  if (!only || only.includes("belief")) await shootBelief(vp, dir);
   if (!only || only.includes("houses")) {
     await shootHouses(vp, dir, false);
     await shootHouses(vp, dir, true);

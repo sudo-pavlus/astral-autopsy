@@ -13,6 +13,7 @@ import "./styles/sky-map.css";
 import "./styles/machine.css";
 import "./styles/vigil.css";
 import "./styles/houses.css";
+import "./styles/menu.css";
 
 import { byId } from "./el";
 import { initHouses } from "./houses/index";
@@ -24,6 +25,7 @@ import { initSound } from "./audio/ui";
 import { createStore } from "./state";
 import { initAstrologer } from "./acts/astrologer";
 import { initAutopsy } from "./acts/autopsy";
+import { initBelief } from "./acts/belief";
 import { initChance } from "./acts/chance";
 import { initClosing } from "./acts/closing";
 import { initMachine } from "./acts/machine";
@@ -83,6 +85,7 @@ async function boot(): Promise<void> {
     manifestError = res.error;
   }
   initSummoning({ loader, manifestError, store, retryBoot: () => void boot() });
+  initBelief(loader);
   if (!loader) {
     // Without a manifest no act can show a number; each act shows the same in-place error.
     const err = manifestError ?? { kind: "network" as const, path: "manifest.json", message: "manifest.json: the file could not be loaded." };
