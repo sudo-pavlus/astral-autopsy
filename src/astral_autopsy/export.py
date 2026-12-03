@@ -4425,6 +4425,13 @@ _MENU_T = {
                   "correction is computed for these years.",
     "test_untestable": "In the unseen years 2024 to 2026 its positions never change, so there is no Chance median "
                        "to compare with.",
+    # The export's detection templates with the Holm clause replaced (menu design "Combo certificate", m = 1)
+    "detection_permutation": (
+        "This autopsy cannot see wounds smaller than {d}: with {n_active} active days and this Chance spread, a "
+        "smaller true edge would on average fall short of an uncorrected p below 0.05."
+    ),
+    "detection_analytic": _T["detection_analytic"],
+    "detection_none": _T["detection_none"],
 }
 
 
@@ -4513,6 +4520,24 @@ def menu_event_label(event_id: str, orb: float) -> tuple[str, str, bool]:
         who = "The Moon" if kind == "moon_sign_ingress" else "The Sun"
         return fmt_instant(ts), f"{who} enters {subtype.capitalize()}", False
     return fmt_instant(ts), event_label(kind, subtype, bodies, synthetic=synthetic, orb=orb if synthetic else None), synthetic
+
+
+def menu_detection(det: Mapping[str, Any]) -> dict[str, Any]:
+    """A Combo's descriptive detection limit (m = 1) as certificate fields, from the numbers that
+    ``report.detection_limits`` stored in the menu results; the headline rule is ``resolve_detection``'s."""
+    if int(det["m"]) != 1:
+        raise ExportError(4, f"menu detection limit has m = {det['m']}, the pre-registration fixes m = 1")
+    kind, value, _ = resolve_detection(det["headline"], det["mde_perm"], det["mde_analytic"], det["reasons"])
+    d = fmt_detection(value) if value is not None else None
+    n_active = fmt_int(int(det["n_active"]))
+    if kind == "permutation":
+        text = _menu_render("detection_permutation", d=d or "", n_active=n_active)
+    elif kind == "analytic":
+        text = _menu_render("detection_analytic", d=d or "", n_active=n_active)
+    else:
+        text = _menu_render("detection_none")
+    return {"detection_display": d, "detection_kind": kind, "detection_m_display": fmt_int(1),
+            "detection_n_active_display": n_active, "detection_text": text}
 
 
 def _menu_trades_events(d: Mapping[str, Any], state: str, mapping: str, orb: float
@@ -4608,7 +4633,8 @@ def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, p
         trades, events, seance_texts = _menu_trades_events(d, s, mp, orb)
         cert_displays = {"n_display": n_txt, "sharpe_display": fmt_sharpe(d["metrics"]["sharpe"]),
                          "beats_display": fmt_int(int(d["beats"])), "n_null_display": fmt_int(int(d["n_null"])),
-                         "p_display": None if d["untestable"] else fmt_p(int(d["k"]), int(d["n_null"]))}
+                         "p_display": None if d["untestable"] else fmt_p(int(d["k"]), int(d["n_null"])),
+                         **menu_detection(d["detection"])}
         if tests.get(c["key"]) is not None:
             cert_displays["test_n_null_display"] = fmt_int(int(tests[c["key"]]["n_null"]))
         doc = {
@@ -4714,7 +4740,7 @@ def load_menu(repo_root: Path | None = None) -> MenuInputs | None:
     res = dict(json.loads(raw.decode("utf-8")))
     menu_raw = (root / menu.MENU_PATH).read_bytes()
     if res["meta"]["menu_sha256"] != sha256_hex(menu_raw):
-        raise ExportError(f"{menu.MENU_PATH} differs from the one {MENU_RESULTS_PATH} was built from", 4)
+        raise ExportError(4, f"{menu.MENU_PATH} differs from the one {MENU_RESULTS_PATH} was built from")
     spec = menu.parse_menu_file(menu_raw.decode("utf-8"), source=menu.MENU_PATH)
     tpath = root / MENU_TEST_RESULTS_PATH
     tsha = None
@@ -4722,7 +4748,7 @@ def load_menu(repo_root: Path | None = None) -> MenuInputs | None:
         traw = tpath.read_bytes()
         tdoc = json.loads(traw.decode("utf-8"))
         if tdoc["meta"]["dev_results"]["sha256"] != sha256_hex(raw):
-            raise ExportError(f"{MENU_TEST_RESULTS_PATH} was not built from {MENU_RESULTS_PATH}", 4)
+            raise ExportError(4, f"{MENU_TEST_RESULTS_PATH} was not built from {MENU_RESULTS_PATH}")
         res["test"] = tdoc["test"]
         tsha = sha256_hex(traw)
     return MenuInputs(res, sha256_hex(raw), tsha, res["meta"]["menu_sha256"], spec.preregistered_on, spec.orb_deg)

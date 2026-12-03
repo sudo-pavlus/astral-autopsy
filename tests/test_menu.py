@@ -532,6 +532,54 @@ def test_menu_files_shape_texts_and_no_winner_language():
     assert all(t["status"] == "computed" and t["vs_median"] in ("above", "below", None) for t in blocks)
 
 
+def test_menu_certificate_carries_the_m1_detection_limit():
+    """Every Combo certificate carries its descriptive detection limit (m = 1) from the stored numbers."""
+    from astral_autopsy import export
+
+    res = _run_dev()
+    files = export.menu_files(res, build_id="b", menu_sha256="0" * 64, preregistered_on="2026-12-03")
+    assert export.menu_text_problems(files) == []
+    n = 0
+    for c in res["grid"]["combos"]:
+        det = res["dev"][c["key"]]["detection"]
+        assert det["m"] == 1
+        cert = json.loads(files[f"menu/combos/{c['id']}.json"])["dev"]["certificate"]
+        kind, value, _ = export.resolve_detection(det["headline"], det["mde_perm"], det["mde_analytic"], det["reasons"])
+        assert cert["detection_kind"] == kind and cert["detection_m_display"] == "1"
+        assert cert["detection_n_active_display"] == export.fmt_int(det["n_active"])
+        if kind is None:
+            assert cert["detection_display"] is None
+            continue
+        n += 1
+        assert cert["detection_display"] == export.fmt_detection(value)
+        assert cert["detection_display"] in cert["detection_text"]
+        assert cert["detection_n_active_display"] in cert["detection_text"]
+        assert "Holm" not in cert["detection_text"]
+        if kind == "permutation":
+            assert cert["detection_text"].endswith("fall short of an uncorrected p below 0.05.")
+    assert n > 0
+
+
+def test_menu_detection_kinds_and_m():
+    from astral_autopsy import export
+
+    base = {"m": 1, "n_active": 730, "headline": "permutation", "mde_perm": 0.0021, "mde_analytic": 0.0026,
+            "reasons": []}
+    perm = export.menu_detection(base)
+    assert perm["detection_kind"] == "permutation" and perm["detection_display"] == "0.21% per active day"
+    assert perm["detection_text"] == ("This autopsy cannot see wounds smaller than 0.21% per active day: with 730 "
+                                      "active days and this Chance spread, a smaller true edge would on average fall "
+                                      "short of an uncorrected p below 0.05.")
+    gap = export.menu_detection({**base, "mde_perm": -0.001, "reasons": ["non_positive_gap"]})
+    assert gap["detection_kind"] == "analytic" and gap["detection_display"] == "0.26% per active day"
+    assert "2.8 standard errors over 730 active days" in gap["detection_text"]
+    none = export.menu_detection({**base, "headline": None, "mde_perm": None, "mde_analytic": None, "n_active": 0})
+    assert none["detection_display"] is None and none["detection_kind"] is None
+    assert none["detection_text"] == "No detection limit: the rule never held a position in this mode."
+    with pytest.raises(export.ExportError):
+        export.menu_detection({**base, "m": 3})
+
+
 def test_winner_words_are_caught():
     from astral_autopsy import export
 

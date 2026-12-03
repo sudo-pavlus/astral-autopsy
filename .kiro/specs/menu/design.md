@@ -215,6 +215,7 @@ Same fields as the export's `descriptive` certificate with these templates:
 - `verdict`: `Chosen from a menu of {n} rules; not pre-registered and not in the Holm family, so it receives no verdict. Its Sharpe of {S} beat {beats} of {n_null} shifted calendars (uncorrected p = {p}).` + spot note when `spot_mapped` + twin note `These are exactly the positions of the pre-registered rule "{rule_name}"; the numbers shown are that rule's, and its certificate in the Autopsy is the one that counts.`
 - untestable: export's descriptive untestable text.
 - `rank`, `detection`: export templates, with the detection sentence's Holm clause replaced by `… would on average fall short of an uncorrected p below 0.05.` (m = 1).
+  Fields on `dev.certificate` (added in the menu round, run 4): `detection_display` (headline value, `export.fmt_detection`, or null), `detection_kind` (`permutation` | `analytic` | null, by `export.resolve_detection`), `detection_m_display` (`"1"`), `detection_n_active_display`, `detection_text`. The numbers are the `detection` object that `menu.evaluate_dev` stored in the menu results (`report.detection_limits`, m = 1, development period only); the export recomputes nothing.
 - `caveat_text`: the index `multiple_testing.text` (copied; same Display fields copied into the Combo's `multiple_testing` object).
 
 ### Séance

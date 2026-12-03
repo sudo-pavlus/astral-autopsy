@@ -217,6 +217,15 @@ function picker(loader: Loader, index: MenuIndex, mount: HTMLElement): void {
 const dlRow = (term: string, value: string | null, cls = ""): HTMLElement[] =>
   value === null ? [] : [el("dt", {}, term), el("dd", { class: `num ${cls}`.trim() }, value)];
 
+/** The detection-limit row: the exported headline value, then the exported sentence (m = 1, descriptive). */
+const detectionRow = (value: string | null, text: string | null): HTMLElement[] => {
+  if (value === null && text === null) return dlRow("Detection limit", "not in this rule's data", "combo-cert__missing");
+  return [
+    el("dt", {}, "Detection limit"),
+    el("dd", { class: "num" }, value ?? "", text ? el("span", { class: "combo-cert__detection-text" }, " ", text) : null),
+  ];
+};
+
 /** One Combo's certificate: the caveat above, the development block, then the test block. */
 export function renderCombo(c: ComboFile): HTMLElement {
   const v = comboView(c);
@@ -253,7 +262,7 @@ export function renderCombo(c: ComboFile): HTMLElement {
         ...dlRow("Sharpe", v.dev.sharpe),
         ...dlRow("Its own Chance median", v.dev.median),
         ...dlRow("One-sided p", v.dev.p),
-        ...dlRow("Detection limit", v.dev.detection ?? "not in this rule's data", v.dev.detection ? "" : "combo-cert__missing")),
+        ...detectionRow(v.dev.detection, v.dev.detectionText)),
       el("p", { class: "combo-cert__text" }, v.dev.verdict),
       v.dev.untestable ? el("p", { class: "combo-cert__text" }, v.dev.untestable) : null,
       cloudChart(c),

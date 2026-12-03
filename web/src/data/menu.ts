@@ -78,8 +78,10 @@ export interface ComboCertificate {
   in_family: false;
   holm_pass: null;
   alive: null;
-  /** a descriptive detection-limit sentence, when the export writes one */
-  detection?: string | null;
+  /** the descriptive detection limit (m = 1): headline Display string and its sentence */
+  detection_display?: string | null;
+  detection_kind?: string | null;
+  detection_m_display?: string;
   detection_text?: string | null;
   [key: string]: unknown;
 }
@@ -395,6 +397,7 @@ export interface ComboView {
     p: string;
     verdict: string;
     detection: string | null;
+    detectionText: string | null;
     untestable: string | null;
   };
   test:
@@ -406,7 +409,7 @@ export interface ComboView {
 /** Every line of a Combo's certificate, taken from its Display and text fields as they are. */
 export function comboView(c: ComboFile): ComboView {
   const cert = c.dev.certificate;
-  const det = typeof cert.detection === "string" ? cert.detection : typeof cert.detection_text === "string" ? cert.detection_text : null;
+  const str = (x: unknown): string | null => (typeof x === "string" ? x : null);
   const t = c.test;
   return {
     heading: cert.heading,
@@ -418,7 +421,8 @@ export function comboView(c: ComboFile): ComboView {
       median: c.dev.chance.median_display ?? null,
       p: cert.p_display,
       verdict: cert.verdict,
-      detection: det,
+      detection: str(cert.detection_display),
+      detectionText: str(cert.detection_text),
       untestable: c.dev.chance.untestable ? (c.dev.chance.untestable_text ?? null) : null,
     },
     test:

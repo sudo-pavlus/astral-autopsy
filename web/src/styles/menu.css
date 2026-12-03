@@ -40,3 +40,11 @@
 .combo-cloud__hold { stroke: var(--c-reference); stroke-width: var(--hair); stroke-dasharray: var(--s-1); }
 .combo-cloud__rule { stroke: var(--c-gold-bright); stroke-width: var(--line-oracle); }
 .combo-cloud__one { stroke: var(--c-grid); stroke-width: var(--hair); }
+
+/* The detection limit's sentence sits on its own line under the headline value (orchestrator glue fix). */
+.combo-cert__detection-text {
+  display: block;
+  margin-top: var(--s-1);
+  font-size: var(--t-small);
+  font-variant-numeric: normal;
+}

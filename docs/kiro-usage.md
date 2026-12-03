@@ -167,3 +167,18 @@ the real hotspot rectangles while the first run was working.
 
 **Houses round:** 3 invocations; credits in the closing summary of `docs/HOUSES-REPORT.md`.
 | h04 | match the delivered art | Custom agent | Ink-style dialogue and portrait frames, a CSS-only ink treatment for the painterly portraits, 44 px minimum hit areas centred on each hotspot, the Gemini credit in a footer for both modes. | Kiro replaced an earlier minimum-size rule that grew the hit box to the right and down rather than around the centre. It reported that on phones the enlarged belief and vigil boxes on the small overview map overlap by about 10 px (phones use the labelled doors, now tested), that the 44 px rule is checked as CSS text plus a worked example rather than by measuring taps, and that it did not look at the footer in a screenshot. |
+
+### Menu round (act 5b; budget 4 invocations / about 300 credits; total ceiling raised to about 2800 by the owner)
+
+The pre-registration was committed by the main session (6b3bd26). Kiro never edited `rules/menu.yaml`; its loader
+accepted the file as written.
+
+| # | Run | Kiro feature | Prompt gist | What Kiro got wrong / how it was caught |
+|---|---|---|---|---|
+| n01 | spec amendment, `menu.py`, export code | Spec (menu), custom agent | The owner's amendment (gated 500-shift test block, the fixed pick rule, the caveat with E), strict parsing, the grid, certificates, twin reuse, the third and last seal site; nothing on real data. | It flagged two literal readings for the owner (twins get their own 500-shift test block; an untestable Combo would stay a candidate) instead of deciding them, and said its astronomy states were checked only on a synthetic sky. |
+| n02 | the real menu run | Custom agent, CLI | An astronomy cross-check with no prices first (Mercury retrograde vs the Astrologer's rule, lunar phases, Venus/Mars stations), then the dev run and the gated test block once, export completion, rebuild. | The cross-check passed before any price was read. 480 Combos, E = 23.95, 34 at p < 0.05; the pick by the fixed rule. It loosened three export tests (the data-size limit now excludes the menu) and said so, and hit the time limit before the web data layer. After it, the orchestrator's full suite failed once in `test_final.py::test_determinism_identical_bytes` and then passed in every rerun (alone, six concurrent copies, the same file order, a second full run): the third sighting of the unexplained intermittent failure. |
+| n03 | the belief room | Spec (app), custom agent | The menu picker and certificate in the booth, the scene with the caveat before the reveal, no winner language. | It changed the theatre's hub line "Best visited last" to "Visit it last" to keep "best" out of the copy, and reported that the Combo files lacked the pre-registered detection limit. |
+| n04 | the detection limit | Custom agent | Carry the m = 1 limit the results already hold into the Combo files and the certificate. | The numbers were already in the results (computed by the report's own function); the export only formats them. The orchestrator put the sentence on its own line under the value (glue). |
+
+**Totals:** houses 4 invocations / about 194 credits; menu 4 / about 176; since round 3 began about 2116 credits
+(ceiling about 2800).

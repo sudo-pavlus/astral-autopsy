@@ -235,6 +235,27 @@ describe("a Combo's certificate", () => {
     expect(v.test).toEqual({ kind: "computed", sharpe: "S", median: "M", side: "below", text: "In the unseen years its Sharpe is below the median." });
   });
 
+  it("takes the detection limit (m = 1) from the certificate's Display and text, or says it is missing", () => {
+    const c = clone(fixCombo(menuKey("fixture-mercury-rx", "long-in", "BTCUSDT", "futures")));
+    const cert = c.dev.certificate as Record<string, unknown>;
+    delete cert["detection_display"];
+    delete cert["detection_text"];
+    expect([comboView(c).dev.detection, comboView(c).dev.detectionText]).toEqual([null, null]);
+    cert["detection_display"] = "D per active day";
+    cert["detection_text"] = "This autopsy cannot see wounds smaller than D per active day.";
+    const v = comboView(c);
+    expect([v.dev.detection, v.dev.detectionText]).toEqual([cert["detection_display"], cert["detection_text"]]);
+    expect(beliefSrc).toContain("detectionRow(v.dev.detection, v.dev.detectionText)");
+  });
+
+  it.runIf(HAS_REAL)("every real Combo file carries a detection limit", async () => {
+    for (const load of Object.values(realCombos)) {
+      const cert = ((await load()) as ComboFile).dev.certificate;
+      expect(typeof cert.detection_text).toBe("string");
+      expect(cert.detection_m_display).toBe("1");
+    }
+  });
+
   it("marks a twin, whose note is in its verdict text", () => {
     const c = fixCombo(menuKey("fixture-waxing", "long-in-short-out", "BTCUSDT", "futures"));
     const v = comboView(c);
