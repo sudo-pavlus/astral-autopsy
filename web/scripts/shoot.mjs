@@ -186,12 +186,17 @@ async function shootBelief(vp, dir) {
   }
   const data = beats.filter((b) => b.kind === "data");
   plateSizes.push(`${tag} beats: ${beats.length} (${data.length} from the data)`);
-  if (data.length !== 4) problems.push(`${tag} the scene has ${data.length} data beats, expected 4`);
+  // title, caveat, [calendar for a Sun-sign pick], development result, test block
+  const cal = data.findIndex((b) => /is a calendar/.test(b.text));
+  const want = cal === -1 ? 4 : 5;
+  if (data.length !== want) problems.push(`${tag} the scene has ${data.length} data beats, expected ${want}`);
   else {
+    const dev = data[want - 2], test = data[want - 1];
     if (!data[0].text.includes("“the best of the menu”")) problems.push(`${tag} the scene's first beat does not name the scene: ${data[0].text}`);
     if (!/found by browsing/.test(data[1].text)) problems.push(`${tag} the caveat is not the second scene beat: ${data[1].text}`);
-    if (!/Sharpe/.test(data[2].text) || /Sharpe/.test(data[0].text + data[1].text)) problems.push(`${tag} the development result is not the third scene beat`);
-    if (!data[3].text) problems.push(`${tag} the test block beat is empty`);
+    if (cal !== -1 && cal !== 2) problems.push(`${tag} the calendar line is not right after the caveat`);
+    if (!/Sharpe/.test(dev.text) || /Sharpe/.test(data[0].text + data[1].text)) problems.push(`${tag} the development result is not the beat before the test block`);
+    if (!test.text) problems.push(`${tag} the test block beat is empty`);
   }
   for (const b of beats) {
     if (b.kind !== "data" && /\d/.test(b.text)) problems.push(`${tag} a built-in beat shows a digit: ${b.text}`);

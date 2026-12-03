@@ -4420,9 +4420,14 @@ _MENU_T = {
                      "below 0.05 by chance alone. " + MENU_BROWSING_SENTENCE + " Its unseen years, 2024 to 2026, "
                      "follow.",
     "test_sealed": "The years 2024 to 2026 are sealed for this rule.",
-    "test_block": "In the unseen years 2024 to 2026 its Sharpe of {sharpe} is {side} the median of its own "
-                  "{n_null} shifted calendars ({median}). This is a description, not a verdict: no p-value and no "
-                  "correction is computed for these years.",
+    "test_block": "Its Sharpe went from {dev_sharpe} in 2020–2023 to {sharpe} in the unseen years 2024 to 2026; "
+                  "{money} It{still} sits{little} {side} the median of its own {n_null} shifted calendars ({median}). "
+                  "This is a description, not a verdict: no p-value and no correction is computed for these years.",
+    "test_money_lost": "over those years it lost money: the account ended below its starting stake.",
+    "test_money_made": "over those years the account ended above its starting stake.",
+    "test_money_flat": "over those years the account ended at its starting stake.",
+    "sun_calendar": "\"{label}\" is a calendar, not a moving sky event: the Sun is in these signs on about the same "
+                    "dates every year ({seasons}). The menu's Sun-sign states are seasons.",
     "test_untestable": "In the unseen years 2024 to 2026 its positions never change, so there is no Chance median "
                        "to compare with.",
     # The export's detection templates with the Holm clause replaced (menu design "Combo certificate", m = 1)
@@ -4583,17 +4588,53 @@ def _menu_cloud(d: Mapping[str, Any], bh: Mapping[str, Any]) -> dict[str, Any]:
             "buy_and_hold_milli": list(bh["milli"]), "extent_milli": [min(pos), max(allv)]}
 
 
-def _menu_test_out(test: Mapping[str, Any] | None) -> dict[str, Any]:
+# The Sun's sign dates (tropical zodiac, any year, to within a day or two): a calendar, used only in words.
+SUN_SIGN_SEASONS = {
+    "Aries": "late March–April", "Taurus": "late April–May", "Gemini": "late May–June",
+    "Cancer": "late June–July", "Leo": "late July–August", "Virgo": "late August–September",
+    "Libra": "late September–October", "Scorpio": "late October–November", "Sagittarius": "late November–December",
+    "Capricorn": "late December–January", "Aquarius": "late January–February", "Pisces": "late February–March",
+}
+
+
+def _menu_sun_calendar(state: Mapping[str, Any]) -> str | None:
+    """For a Sun-sign state, the sentence that says it is a calendar; ``None`` for every other state.
+
+    The signs are read from the state's pre-registered help text ("... (Aries, Cancer, Libra, Capricorn) ...").
+    """
+    if state.get("group") != "sun_signs":
+        return None
+    m = re.search(r"\(([^)]*)\)", state["help_text"])
+    signs = [x.strip() for x in m.group(1).split(",")] if m else []
+    if not signs or any(x not in SUN_SIGN_SEASONS for x in signs):
+        raise ExportError(f"menu: cannot read the Sun signs of state {state['id']!r} from its help text")
+    return _menu_render("sun_calendar", label=state["label"], seasons=", ".join(SUN_SIGN_SEASONS[x] for x in signs))
+
+
+def _menu_test_out(test: Mapping[str, Any] | None, dev_sharpe: float | None = None,
+                   dev_side: str | None = None) -> dict[str, Any]:
     if test is None:
         return {"status": "sealed", "text": _menu_render("test_sealed")}
     if test["untestable"]:
         return {"status": "computed", "vs_median": None, "sharpe_display": fmt_sharpe(test["sharpe"]),
                 "text": _menu_render("test_untestable"), "equity": test["equity"]}
     return {"status": "computed", "vs_median": test["vs_median"], "sharpe_display": fmt_sharpe(test["sharpe"]),
+            "dev_sharpe_display": fmt_sharpe(dev_sharpe) if dev_sharpe is not None else None,
             "null_median_display": fmt_sharpe(test["null_median"]), "n_null_display": fmt_int(int(test["n_null"])),
             "equity": test["equity"],
-            "text": _menu_render("test_block", sharpe=fmt_sharpe(test["sharpe"]), side=test["vs_median"],
-                                 n_null=fmt_int(int(test["n_null"])), median=fmt_sharpe(test["null_median"]))}
+            "text": _menu_render(
+                "test_block", sharpe=fmt_sharpe(test["sharpe"]), side=test["vs_median"],
+                dev_sharpe=fmt_sharpe(dev_sharpe) if dev_sharpe is not None else "—",
+                money=_menu_render(_menu_money_key(test)),
+                still=" still" if dev_side is not None and dev_side == test["vs_median"] else "",
+                little=" a little" if abs(float(test["sharpe"]) - float(test["null_median"])) < 0.1 else "",
+                n_null=fmt_int(int(test["n_null"])), median=fmt_sharpe(test["null_median"]))}
+
+
+def _menu_money_key(test: Mapping[str, Any]) -> str:
+    """Whether the 1x account ended below, above or at its stake over the test years (from the exported curve)."""
+    end = int(test["equity"]["milli"]["1"][-1])
+    return "test_money_lost" if end < 1000 else "test_money_made" if end > 1000 else "test_money_flat"
 
 
 def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, preregistered_on: str,
@@ -4641,6 +4682,7 @@ def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, p
             "schema": MENU_COMBO_SCHEMA, "schema_version": 1, "build_id": build_id, "key": c["key"], "id": c["id"],
             "rule_id": f"menu-{s}-{mp}", "twin_of": c["twin_of"],
             "labels": {"state": states[s]["label"], "state_help_text": states[s]["help_text"],
+                       "state_calendar_text": _menu_sun_calendar(states[s]),
                        "mapping": MENU_MAPPING_LABELS[mp], "asset": MENU_ASSET_LABELS[a], "mode": mode, "combo": label},
             "dev": {
                 "period": "dev", "start_day": "2020-01-01", "n_days": int(d["metrics"]["n_days"]) + 1,
@@ -4662,7 +4704,10 @@ def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, p
                 "multiple_testing": {"text": caveat, "n_display": n_txt, "expected_display": expected_txt,
                                      "observed_display": fmt_int(int(mt["observed"])), "min_p_display": min_p_txt},
             },
-            "test": _menu_test_out(tests.get(c["key"])),
+            "test": _menu_test_out(
+                tests.get(c["key"]), None if d["untestable"] else float(d["metrics"]["sharpe"]),
+                None if d["untestable"] or d["null_median"] is None
+                else ("above" if float(d["metrics"]["sharpe"]) > float(d["null_median"]) else "below")),
         }
         path = f"menu/combos/{c['id']}.json"
         files[path] = canonical_json(doc)
@@ -4680,7 +4725,8 @@ def menu_files(results: Mapping[str, Any], *, build_id: str, menu_sha256: str, p
         pick_out = {"key": pick["key"], "id": pick["id"], "heading": _menu_render("pick_heading"),
                     "p_display": fmt_p(int(d["k"]), int(d["n_null"])), "caveat_text": MENU_BROWSING_SENTENCE,
                     "n_display": n_txt, "expected_display": expected_txt,
-                    "before_reveal_text": _menu_render("before_reveal", n=n_txt, expected=expected_txt)}
+                    "before_reveal_text": _menu_render("before_reveal", n=n_txt, expected=expected_txt),
+                    "calendar_text": _menu_sun_calendar(states[pick["key"].split("|")[0]])}
     index = {
         "schema": MENU_INDEX_SCHEMA, "schema_version": 1, "build_id": build_id, "menu_sha256": menu_sha256,
         "preregistered_on": preregistered_on,
@@ -4817,13 +4863,14 @@ def menu_text_problems(files: Mapping[str, bytes]) -> list[Problem]:
         labels: set[str] = set()
         if isinstance(doc.get("labels"), dict):
             for s in doc["labels"].values():
-                labels.update(numbers_in(s))
+                if isinstance(s, str):
+                    labels.update(numbers_in(s))
         walk(path, doc, "", labels)
     return problems
 
 
 _MENU_TEST_KEYS = {"status", "text", "vs_median", "sharpe_display", "null_median_display", "n_null_display",
-                   "equity"}
+                   "equity", "dev_sharpe_display"}
 
 
 def menu_seal_scan(files: Mapping[str, bytes], T: int = MENU_DEV_DAYS) -> list[Problem]:

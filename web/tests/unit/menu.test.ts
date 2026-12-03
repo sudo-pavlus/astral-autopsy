@@ -332,5 +332,13 @@ describe("the scene “the best of the menu”", () => {
     expect(beats[1]!.text).toContain(r.value.multiple_testing.expected_display);
     expect(beats[1]!.text).toContain(r.value.multiple_testing.n_display);
     for (const b of beats) expect(winnerProblem(b.text), b.text).toBeNull();
+    // a Sun-sign pick says it is a calendar, after the caveat and before the reveal
+    const steps = beats.map((b) => b.step);
+    if (r.value.pick.calendar_text) {
+      expect(steps.indexOf("calendar")).toBeGreaterThan(steps.indexOf("caveat"));
+      expect(steps.indexOf("calendar")).toBeLessThan(steps.indexOf("dev"));
+    }
+    const test = beats.find((b) => b.step === "test")!;
+    expect(test.text).toContain(c.value.test.status === "computed" ? "went from" : "sealed");
   });
 });

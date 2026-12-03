@@ -51,6 +51,8 @@ export interface MenuPick {
   p_display: string;
   caveat_text: string;
   before_reveal_text: string;
+  /** for a Sun-sign pick, the sentence that says the state is a calendar (season); null otherwise */
+  calendar_text?: string | null;
   n_display?: string;
   expected_display?: string;
 }
@@ -138,7 +140,7 @@ export interface ComboFile extends Envelope<"astral-autopsy/combo"> {
   key: string;
   id: string;
   rule_id: string;
-  labels: { state: string; state_help_text: string; mapping: string; asset: string; mode: string; combo: string };
+  labels: { state: string; state_help_text: string; state_calendar_text?: string | null; mapping: string; asset: string; mode: string; combo: string };
   twin_of: string | null;
   dev: ComboDev;
   test: ComboTest;

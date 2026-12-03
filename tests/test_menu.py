@@ -756,3 +756,32 @@ def test_venus_and_mars_retrograde_match_the_sky_flags_and_published_stations(de
     assert len(runs) == len(_STATIONS[body]), runs
     for (start, end), (r, d) in zip(runs, _STATIONS[body]):
         assert _near(start, r) and _near(end, d), (body, start, end, r, d)
+
+
+# ---------------------------------------------------------------- pick wording (orchestrator, 2026-12-03)
+
+
+def test_sun_sign_state_reads_as_a_calendar():
+    from astral_autopsy import export as ex
+    state = {"id": "sun-cardinal", "group": "sun_signs", "label": "Sun in cardinal signs",
+             "help_text": "While the Sun is in a cardinal sign (Aries, Cancer, Libra, Capricorn); about four months a year."}
+    text = ex._menu_sun_calendar(state)
+    assert text is not None and "is a calendar" in text
+    assert "late March–April, late June–July, late September–October, late December–January" in text
+    assert not any(ch.isdigit() for ch in text)
+    assert ex._menu_sun_calendar({"id": "waxing-moon", "group": "moon", "label": "Waxing Moon", "help_text": "x"}) is None
+
+
+def test_test_block_says_the_sharpe_change_and_whether_money_was_lost():
+    from astral_autopsy import export as ex
+    base = {"untestable": False, "vs_median": "above", "sharpe": -0.1676, "null_median": -0.2042, "n_null": 500,
+            "equity": {"day_index": [0, 1034], "milli": {"1": [1000, 731]}}}
+    out = ex._menu_test_out(base, 0.3742, "above")
+    assert out["dev_sharpe_display"] == "0.37"
+    assert out["text"].startswith("Its Sharpe went from 0.37 in 2020–2023 to −0.17")
+    assert "it lost money" in out["text"] and "still sits a little above" in out["text"]
+    assert "description, not a verdict" in out["text"]
+    up = dict(base, equity={"day_index": [0, 1034], "milli": {"1": [1000, 1200]}}, vs_median="below")
+    out2 = ex._menu_test_out(up, 0.3742, "above")
+    assert "lost money" not in out2["text"] and "ended above its starting stake" in out2["text"]
+    assert " still " not in out2["text"]  # the side changed, so "still" would be wrong

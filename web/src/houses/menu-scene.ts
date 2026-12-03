@@ -14,7 +14,7 @@ import type { ComboFile, MenuIndex } from "../data/menu";
 
 export type ScenePart = { lit: string } | { data: string };
 export interface SceneBeat {
-  step: "title" | "caveat" | "dev" | "test";
+  step: "title" | "calendar" | "caveat" | "dev" | "test";
   parts: ScenePart[];
   text: string;
 }
@@ -39,6 +39,7 @@ export function sceneBeats(index: MenuIndex | null, combo: ComboFile | null): Sc
   const out: SceneBeat[] = [
     beat("title", { lit: `One last scene, which a browser might call ${SCENE_TITLE}. It is named here for what it is: ` }, { data: pick.heading }, { lit: "." }),
     beat("caveat", { data: pick.before_reveal_text }),
+    ...(pick.calendar_text ? [beat("calendar", { data: pick.calendar_text })] : []),
     beat(
       "dev",
       { lit: "The rule: " },
